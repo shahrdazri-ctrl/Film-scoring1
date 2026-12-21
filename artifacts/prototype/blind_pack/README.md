@@ -1,7 +1,7 @@
 # Blind listening pack (facilitator files)
 
-This folder contains a ready-to-send reviewer pack for the three short cue
-demos rendered by the current engine.
+This folder contains a ready-to-send reviewer pack for the three full 60-90 s
+blueprint cue proof demos rendered by the current engine.
 
 ## What to send
 
@@ -42,11 +42,15 @@ transfer.
 6. Reveal the cue titles and goals after all forms are in, then decide whether
    the organic and cue proof gates have enough evidence.
 
-The reviewer clips are short previews (24-28 s), shorter than
-the blueprint's 60-90 s cue proof demos. Use this pack for an early blind
-listening round and record that the full-length cue proof package and 12 scored
-cues remain open. The blind pack is only a review aid; it does not replace the
-full blueprint proof gates.
+The reviewer clips are the three full-length blueprint cue proof demos
+(72.5-80.5 s), level-matched for blind comparison. They use
+only the built prototype lanes: felt piano, mallet, membrane, plucked waveguide
+and 16-line FDN reverb. The blueprint names the third demo "hybrid action", but
+the Harmonic, Digital and Utility lanes are not built; the action demo uses the
+four built prototype lanes, so the hybrid proof gate stays open. Use this pack
+for blind composer review and record that composer ratings and the separate
+12-cue scored proof remain open. The blind pack is only a review aid; it does
+not replace the full blueprint proof gates.
 
 ## Regenerating and checking
 

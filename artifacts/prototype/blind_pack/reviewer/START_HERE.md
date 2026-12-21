@@ -1,10 +1,11 @@
-# Blind listening review: three short cues
+# Blind listening review: three cue demos
 
 Thank you for taking part in this private pre-release review.
 
-This pack has three anonymous stereo clips. Each clip is about
-24-28 seconds long. The clips were rendered offline by a
-pure-code synthesizer prototype. No recordings or samples are used.
+This pack has three anonymous stereo clips. Each clip is
+72-80 seconds long. These are full-length cue proof demos
+rendered offline by a pure-code synthesizer prototype. No recordings or samples
+are used.
 
 ## Before you listen
 
@@ -18,9 +19,9 @@ pure-code synthesizer prototype. No recordings or samples are used.
 
 | Clip | File | Length |
 |---|---|---:|
-| A | `clips/clip_A.wav` | 28.1 s |
-| B | `clips/clip_B.wav` | 24.4 s |
-| C | `clips/clip_C.wav` | 27.1 s |
+| A | `clips/clip_A.wav` | 74.3 s |
+| B | `clips/clip_B.wav` | 72.5 s |
+| C | `clips/clip_C.wav` | 80.5 s |
 
 All files are 48 kHz, 16-bit stereo WAV. `playlist.m3u` plays them in order in
 most audio players. The clips are level-matched at about -26 dBFS RMS.
@@ -45,7 +46,8 @@ For each clip, rate four statements from 1 to 5:
 Then rank the three clips from 1 (best) to 3 (least preferred), and answer the
 short questions at the end of the form. Write concrete comments where you can.
 
-Plan for about 10-15 minutes: about 2 minutes of listening plus your notes.
+The three clips total about 3.8 minutes. Plan for about
+15-20 minutes: about 4 minutes of listening plus your notes.
 
 ## Returning your review
 

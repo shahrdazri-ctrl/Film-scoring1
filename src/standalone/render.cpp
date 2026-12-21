@@ -211,7 +211,7 @@ RenderReport renderModalPluckDemo(const std::string& path) {
 }
 
 // ---------------------------------------------------------------------------
-// Short cue demos for composer review (engine-only renders)
+// Full 60-90 s blueprint cue proof demos for composer review (engine-only renders)
 // ---------------------------------------------------------------------------
 
 struct CueReport {
@@ -273,7 +273,7 @@ CueReport renderIntimateCue(const std::string& path) {
     cfg.reverbEnabled = true;
     cfg.reverbWet = 0.18f;
     cfg.width = 0.96f;
-    cfg.outputGain = 1.428f;
+    cfg.outputGain = 1.159f;
     PrototypeEngine engine(cfg);
 
     const double bpm = 72.0;
@@ -327,14 +327,81 @@ CueReport renderIntimateCue(const std::string& path) {
     add(28.0, 73, 2.8, 0.54f); add(28.5, 77, 2.2, 0.40f); add(30.0, 68, 1.4, 0.38f);
     add(30.5, 65, 1.2, 0.34f);
 
-    // Start the 0.8 s master fade 0.6 s before bar 8 ends, while the final
+    // Bars 9-16: development. G-flat major 9, F minor 9, E-flat minor 9
+    // and A-flat, with a flowing broken-chord left hand.
+    struct IntimateLeftHand {
+        int bass;
+        int arp[7];
+    };
+    static const IntimateLeftHand kDevelopment[8] = {
+        {42, {49, 53, 58, 61, 65, 61, 58}}, {42, {49, 53, 58, 61, 65, 61, 58}},
+        {41, {48, 53, 56, 60, 63, 60, 56}}, {41, {48, 53, 56, 60, 63, 60, 56}},
+        {39, {46, 51, 55, 58, 61, 58, 55}}, {39, {46, 51, 55, 58, 61, 58, 55}},
+        {44, {51, 56, 61, 63, 68, 63, 61}}, {44, {51, 56, 60, 63, 68, 63, 60}}};
+    // Bars 17-24: return. D-flat, B-flat minor, G-flat, A-flat and the
+    // final D-flat chord, with bass octaves and soft lower melody harmony.
+    static const IntimateLeftHand kReturn[8] = {
+        {37, {49, 56, 53, 61, 56, 63, 61}}, {37, {49, 56, 53, 61, 56, 63, 61}},
+        {46, {53, 58, 56, 61, 58, 65, 61}}, {46, {53, 58, 56, 61, 58, 65, 61}},
+        {42, {49, 53, 58, 61, 65, 61, 58}}, {42, {49, 53, 58, 61, 65, 61, 58}},
+        {44, {51, 56, 61, 63, 68, 63, 61}}, {37, {49, 56, 53, 61, 56, 63, 61}}};
+    static const double kArpBeat[7] = {0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5};
+    static const double kArpDur[7] = {1.85, 1.65, 1.45, 1.35, 1.25, 1.15, 1.05};
+    static const float kArpVel[7] = {0.34f, 0.30f, 0.32f, 0.34f, 0.32f, 0.34f, 0.30f};
+    static const float kDevDyn[8] = {0.95f, 0.97f, 0.98f, 1.00f, 0.98f, 1.00f, 1.04f, 1.08f};
+    static const float kRetDyn[8] = {1.04f, 1.06f, 1.08f, 1.08f, 1.06f, 1.05f, 1.04f, 0.98f};
+    for (int bar = 0; bar < 8; ++bar) {
+        const double base = 32.0 + 4.0 * bar;
+        const IntimateLeftHand& lh = kDevelopment[bar];
+        const float dyn = kDevDyn[bar];
+        add(base, lh.bass, 3.85, 0.47f * dyn);
+        for (int i = 0; i < 7; ++i) {
+            add(base + kArpBeat[i], lh.arp[i], kArpDur[i], kArpVel[i] * dyn);
+        }
+    }
+    for (int bar = 0; bar < 8; ++bar) {
+        const double base = 64.0 + 4.0 * bar;
+        const IntimateLeftHand& lh = kReturn[bar];
+        const float dyn = kRetDyn[bar];
+        add(base, lh.bass, 3.85, 0.51f * dyn);
+        add(base, lh.bass + 12, 3.5, 0.29f * dyn);
+        for (int i = 0; i < 7; ++i) {
+            add(base + kArpBeat[i], lh.arp[i], kArpDur[i], (kArpVel[i] + 0.035f) * dyn);
+        }
+    }
+    // Development melody (bars 9-16).
+    add(32.0, 70, 1.5, 0.50f); add(33.5, 73, 0.5, 0.44f); add(34.0, 77, 1.1, 0.54f); add(35.25, 75, 0.6, 0.46f);
+    add(36.0, 73, 1.2, 0.50f); add(37.25, 75, 0.75, 0.46f); add(38.0, 70, 1.2, 0.48f); add(39.25, 68, 0.75, 0.42f);
+    add(40.0, 68, 1.0, 0.48f); add(41.0, 72, 1.0, 0.54f); add(42.0, 75, 1.5, 0.56f); add(43.5, 72, 0.5, 0.46f);
+    add(44.0, 70, 1.0, 0.50f); add(45.0, 72, 0.5, 0.46f); add(46.0, 68, 1.2, 0.48f); add(47.0, 65, 1.0, 0.44f);
+    add(48.0, 70, 1.5, 0.48f); add(49.5, 73, 0.5, 0.44f); add(50.0, 68, 1.0, 0.46f); add(51.0, 66, 1.0, 0.44f);
+    add(52.0, 65, 1.0, 0.44f); add(53.0, 68, 1.0, 0.46f); add(54.0, 70, 1.5, 0.50f); add(55.5, 73, 0.5, 0.44f);
+    add(56.0, 70, 1.0, 0.50f); add(57.0, 72, 0.5, 0.46f); add(57.5, 75, 1.5, 0.56f); add(59.0, 72, 1.0, 0.48f);
+    add(60.0, 68, 1.0, 0.50f); add(61.0, 72, 1.0, 0.52f); add(62.0, 75, 1.5, 0.54f); add(63.5, 72, 0.5, 0.46f);
+    // Return melody (bars 17-24), higher and fuller.
+    add(64.0, 77, 1.5, 0.58f); add(65.5, 75, 0.5, 0.50f); add(66.0, 73, 1.5, 0.56f); add(67.5, 72, 0.5, 0.48f);
+    add(68.0, 73, 1.0, 0.56f); add(69.0, 75, 1.0, 0.54f); add(70.0, 77, 1.5, 0.60f); add(71.5, 73, 0.5, 0.50f);
+    add(72.0, 70, 1.0, 0.56f); add(73.0, 73, 1.0, 0.58f); add(74.0, 72, 1.0, 0.52f); add(75.0, 70, 1.0, 0.50f);
+    add(76.0, 73, 1.5, 0.56f); add(77.5, 72, 0.5, 0.48f); add(78.0, 70, 1.2, 0.52f); add(79.25, 68, 0.75, 0.48f);
+    add(80.0, 70, 1.0, 0.54f); add(81.0, 73, 1.0, 0.56f); add(82.0, 77, 1.5, 0.60f); add(83.5, 75, 0.5, 0.50f);
+    add(84.0, 73, 1.5, 0.56f); add(85.5, 70, 0.5, 0.48f); add(86.0, 68, 1.5, 0.52f); add(87.5, 65, 0.5, 0.44f);
+    add(88.0, 75, 1.5, 0.58f); add(89.5, 73, 0.5, 0.50f); add(90.0, 72, 1.5, 0.56f); add(91.5, 70, 0.5, 0.48f);
+    add(92.0, 73, 2.8, 0.56f); add(92.0, 77, 2.0, 0.44f); add(93.5, 68, 1.2, 0.40f); add(94.5, 65, 1.2, 0.38f); add(95.0, 63, 1.0, 0.34f);
+    // Soft lower harmony under the return melody.
+    add(64.0, 73, 1.4, 0.34f); add(66.0, 68, 1.3, 0.32f); add(68.0, 68, 0.9, 0.32f); add(70.0, 73, 1.3, 0.34f);
+    add(72.0, 65, 0.9, 0.34f); add(73.0, 68, 0.9, 0.34f); add(74.0, 65, 0.9, 0.30f); add(75.0, 65, 0.9, 0.32f);
+    add(76.0, 68, 1.3, 0.34f); add(78.0, 65, 1.0, 0.30f); add(79.25, 65, 0.7, 0.30f); add(80.0, 65, 0.9, 0.34f);
+    add(82.0, 73, 1.3, 0.32f); add(83.5, 70, 0.45, 0.30f); add(84.0, 68, 1.3, 0.32f); add(86.0, 65, 1.3, 0.30f);
+    add(87.5, 61, 0.45, 0.28f); add(88.0, 68, 1.3, 0.34f); add(90.0, 68, 1.3, 0.34f); add(92.0, 68, 1.6, 0.34f);
+
+    // Start the 0.8 s master fade 0.6 s before bar 24 ends, while the final
     // chord and reverb tail are still audible, then append 200 ms of silence.
-    const double fadeStart = leadSeconds + 32.0 * beatSeconds - 0.60;
+    const double fadeStart = leadSeconds + 96.0 * beatSeconds - 0.60;
     CueReport cue;
     cue.key = "intimate";
     cue.file = "cue_intimate.wav";
     cue.title = "Intimate";
-    cue.description = "Sparse felt-piano nocturne in D-flat major with slow broken chords, a singing melody and a close room reverb.";
+    cue.description = "Twenty-four-bar felt-piano nocturne in D-flat major: sparse broken chords and melody open, develop through F minor and E-flat minor, and return to a close Room reverb.";
     cue.instruments = "felt piano, FDN Room reverb";
     cue.tempoBpm = bpm;
     cue.reverb = "room";
@@ -358,7 +425,7 @@ CueReport renderTensionCue(const std::string& path) {
     cfg.reverbEnabled = true;
     cfg.reverbWet = 0.15f;
     cfg.width = 1.0f;
-    cfg.outputGain = 1.293f;
+    cfg.outputGain = 1.042f;
     PrototypeEngine engine(cfg);
 
     const double bpm = 104.0;
@@ -373,141 +440,228 @@ CueReport renderTensionCue(const std::string& path) {
         ++notes;
     };
 
-    // 104 BPM, twelve bars in D minor with an E-flat pedal colour. A short
-    // plucked ostinato and clock-like mallets carry the pulse; a low membrane
-    // heartbeat and sparse felt piano enter and build, then thin out.
-    static const int kChord[12][4] = {
-        {50, 57, 62, 65}, {50, 57, 62, 65}, {46, 53, 58, 62}, {46, 53, 58, 62},
-        {50, 57, 63, 69}, {50, 57, 63, 69}, {46, 53, 58, 62}, {48, 55, 60, 63},
-        {50, 57, 63, 69}, {46, 53, 58, 62}, {50, 57, 62, 69}, {50, 57, 62, 69}};
+    // 104 BPM, thirty-two bars in D minor with an E-flat colour. Plucked
+    // ostinato, clock-like mallets and a membrane heartbeat build through
+    // three eight-bar sections, peak in section three, and thin out to an
+    // open fifth.
+    static const int kChordType[32] = {
+        0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 4, 4, 5, 5, 0, 0,
+        2, 2, 1, 1, 4, 4, 5, 5, 0, 0, 1, 1, 2, 2, 0, 6};
+    static const int kPluckChord[7][4] = {
+        {50, 57, 62, 65}, {46, 53, 58, 62}, {50, 57, 63, 69}, {48, 55, 60, 63},
+        {43, 50, 55, 58}, {45, 52, 58, 61}, {50, 57, 62, 69}};
+    static const int kRoot[7] = {38, 34, 38, 36, 31, 33, 38};
     static const int kSteps[10] = {0, 2, 4, 6, 7, 8, 10, 12, 14, 15};
     static const int kIdx[10] = {0, 1, 2, 1, 3, 0, 1, 2, 3, 1};
     static const float kVel[10] = {0.62f, 0.46f, 0.55f, 0.44f, 0.34f, 0.58f, 0.44f, 0.52f, 0.46f, 0.34f};
-    static const float kBarDyn[12] = {0.82f, 0.85f, 0.88f, 0.92f, 0.95f, 0.98f,
-                                       1.00f, 1.00f, 1.06f, 1.04f, 0.85f, 0.70f};
-    for (int bar = 0; bar < 12; ++bar) {
-        for (int i = 0; i < 10; ++i) {
-            const double beat = static_cast<double>(bar * 4) + static_cast<double>(kSteps[i]) * 0.25;
-            const float vel = std::min(0.95f, kVel[i] * kBarDyn[bar]);
-            const double dur = (kSteps[i] == 0 || kSteps[i] == 8) ? 0.13 : 0.09;
-            add(kLanePluck, beat, kChord[bar][kIdx[i]], dur, vel);
+    static const int kPeakSteps[12] = {0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15};
+    static const int kPeakIdx[12] = {0, 1, 1, 2, 1, 3, 0, 1, 1, 2, 3, 1};
+    static const float kPeakVel[12] = {0.64f, 0.46f, 0.30f, 0.55f, 0.44f, 0.34f,
+                                       0.60f, 0.44f, 0.30f, 0.54f, 0.48f, 0.34f};
+    static const float kPluckDyn[32] = {
+        0.82f, 0.85f, 0.88f, 0.90f, 0.94f, 0.96f, 0.92f, 0.94f,
+        0.96f, 0.98f, 0.98f, 1.00f, 1.02f, 1.04f, 1.04f, 1.06f,
+        1.08f, 1.10f, 1.08f, 1.08f, 1.10f, 1.08f, 1.06f, 1.04f,
+        0.96f, 0.94f, 0.90f, 0.88f, 0.82f, 0.78f, 0.72f, 0.68f};
+    for (int bar = 0; bar < 32; ++bar) {
+        const double base = 4.0 * bar;
+        const int type = kChordType[bar];
+        const float dyn = kPluckDyn[bar];
+        if (bar >= 16 && bar < 24) {
+            for (int i = 0; i < 12; ++i) {
+                const double dur = (kPeakSteps[i] == 0 || kPeakSteps[i] == 8) ? 0.13 : 0.09;
+                add(kLanePluck, base + kPeakSteps[i] * 0.25, kPluckChord[type][kPeakIdx[i]], dur,
+                    std::min(0.95f, kPeakVel[i] * dyn));
+            }
+        } else if (bar == 30) {
+            static const int kS[6] = {0, 2, 4, 8, 10, 14};
+            static const int kI[6] = {0, 1, 2, 1, 3, 1};
+            static const float kV[6] = {0.56f, 0.42f, 0.46f, 0.44f, 0.38f, 0.34f};
+            for (int i = 0; i < 6; ++i) {
+                add(kLanePluck, base + kS[i] * 0.25, kPluckChord[type][kI[i]], 0.11, kV[i]);
+            }
+        } else if (bar == 31) {
+            static const int kS[4] = {0, 2, 8, 10};
+            static const int kI[4] = {0, 1, 2, 3};
+            static const float kV[4] = {0.50f, 0.38f, 0.40f, 0.32f};
+            for (int i = 0; i < 4; ++i) {
+                add(kLanePluck, base + kS[i] * 0.25, kPluckChord[type][kI[i]], 0.11, kV[i]);
+            }
+        } else {
+            for (int i = 0; i < 10; ++i) {
+                const double dur = (kSteps[i] == 0 || kSteps[i] == 8) ? 0.13 : 0.09;
+                add(kLanePluck, base + kSteps[i] * 0.25, kPluckChord[type][kIdx[i]], dur,
+                    std::min(0.95f, kVel[i] * dyn));
+            }
         }
     }
 
-    // Low membrane heartbeat: root plus offbeat ghost hits; changes root with
-    // the harmony and adds tom pickups in the middle and peak bars.
-    static const int kRoot[12] = {38, 38, 34, 34, 38, 38, 34, 36, 38, 34, 38, 38};
-    for (int bar = 0; bar < 12; ++bar) {
-        const double base = static_cast<double>(bar * 4);
-        const int root = kRoot[bar];
-        if (bar < 4) {
-            add(kLaneMembrane, base + 0.0, root, 0.48, 0.66f);
-            add(kLaneMembrane, base + 0.5, root, 0.40, 0.36f);
-            add(kLaneMembrane, base + 2.0, root, 0.48, 0.54f);
-            add(kLaneMembrane, base + 2.5, root, 0.40, 0.32f);
-        } else if (bar < 8) {
-            add(kLaneMembrane, base + 0.0, root, 0.50, 0.74f);
-            add(kLaneMembrane, base + 0.5, root, 0.40, 0.38f);
-            add(kLaneMembrane, base + 2.0, root, 0.50, 0.62f);
-            add(kLaneMembrane, base + 2.5, root, 0.40, 0.36f);
-            add(kLaneMembrane, base + 3.5, 45, 0.32, 0.30f);
-        } else if (bar < 10) {
-            add(kLaneMembrane, base + 0.0, root, 0.52, 0.88f);
-            add(kLaneMembrane, base + 0.5, root, 0.40, 0.40f);
-            add(kLaneMembrane, base + 1.0, 45, 0.34, 0.34f);
-            add(kLaneMembrane, base + 2.0, root, 0.50, 0.78f);
-            add(kLaneMembrane, base + 2.5, root, 0.40, 0.40f);
-            add(kLaneMembrane, base + 3.0, root, 0.42, 0.46f);
-            add(kLaneMembrane, base + 3.5, 45, 0.34, 0.38f);
-            add(kLaneMembrane, base + 3.75, 45, 0.28, 0.28f);
-        } else if (bar == 10) {
-            add(kLaneMembrane, base + 0.0, root, 0.50, 0.60f);
-            add(kLaneMembrane, base + 2.0, root, 0.48, 0.44f);
-            add(kLaneMembrane, base + 3.0, 45, 0.34, 0.28f);
+    // Low membrane heartbeat with tom pickups in the middle and peak bars.
+    static const float kHeartDyn[32] = {
+        0.90f, 0.92f, 0.94f, 0.96f, 0.96f, 0.98f, 0.96f, 0.98f,
+        0.98f, 1.00f, 1.00f, 1.02f, 1.02f, 1.04f, 1.04f, 1.06f,
+        1.08f, 1.08f, 1.10f, 1.10f, 1.10f, 1.08f, 1.08f, 1.06f,
+        1.00f, 0.98f, 0.94f, 0.92f, 0.86f, 0.82f, 0.72f, 0.68f};
+    for (int bar = 0; bar < 32; ++bar) {
+        const double base = 4.0 * bar;
+        const int root = kRoot[kChordType[bar]];
+        const float dyn = kHeartDyn[bar];
+        const auto hit = [&](double beat, int midi, double dur, float vel) {
+            add(kLaneMembrane, base + beat, midi, dur, std::min(0.95f, vel * dyn));
+        };
+        if (bar < 8) {
+            hit(0.0, root, 0.48, 0.66f); hit(0.5, root, 0.40, 0.36f);
+            hit(2.0, root, 0.48, 0.54f); hit(2.5, root, 0.40, 0.32f);
+        } else if (bar < 16) {
+            hit(0.0, root, 0.50, 0.74f); hit(0.5, root, 0.40, 0.38f);
+            hit(2.0, root, 0.50, 0.62f); hit(2.5, root, 0.40, 0.36f); hit(3.5, 45, 0.32, 0.30f);
+        } else if (bar < 24) {
+            hit(0.0, root, 0.52, 0.88f); hit(0.5, root, 0.40, 0.40f); hit(1.0, 45, 0.34, 0.34f);
+            hit(2.0, root, 0.50, 0.78f); hit(2.5, root, 0.40, 0.40f); hit(3.0, root, 0.42, 0.46f);
+            hit(3.5, 45, 0.34, 0.38f); hit(3.75, 45, 0.28, 0.28f);
+        } else if (bar < 28) {
+            hit(0.0, root, 0.50, 0.68f); hit(0.5, root, 0.40, 0.36f);
+            hit(2.0, root, 0.48, 0.54f); hit(2.5, root, 0.40, 0.34f); hit(3.5, 45, 0.32, 0.28f);
+        } else if (bar < 30) {
+            hit(0.0, root, 0.50, 0.60f); hit(0.5, root, 0.40, 0.34f);
+            hit(2.0, root, 0.48, 0.48f); hit(2.5, root, 0.40, 0.30f);
+        } else if (bar == 30) {
+            hit(0.0, root, 0.50, 0.78f); hit(2.0, root, 0.48, 0.58f); hit(3.0, 45, 0.34, 0.40f);
         } else {
-            add(kLaneMembrane, base + 0.0, root, 0.50, 0.52f);
-            add(kLaneMembrane, base + 2.0, root, 0.46, 0.38f);
+            hit(0.0, root, 0.50, 0.70f); hit(2.0, root, 0.46, 0.46f);
         }
     }
 
     // Clock-like mallet ticks on the offbeat eighths.
-    static const int kTickNote[12][4] = {
-        {81, 74, 81, 77}, {81, 74, 81, 77}, {82, 77, 82, 74}, {82, 77, 82, 74},
-        {81, 75, 81, 77}, {81, 75, 81, 77}, {82, 77, 82, 74}, {84, 79, 84, 75},
-        {81, 75, 81, 77}, {82, 77, 82, 74}, {81, 74, 81, 77}, {81, 74, 81, 77}};
-    static const float kTickVel[12][4] = {
-        {0.34f, 0.24f, 0.31f, 0.24f}, {0.35f, 0.25f, 0.32f, 0.25f},
-        {0.36f, 0.26f, 0.33f, 0.26f}, {0.37f, 0.27f, 0.34f, 0.27f},
-        {0.39f, 0.28f, 0.36f, 0.28f}, {0.40f, 0.29f, 0.37f, 0.29f},
-        {0.41f, 0.30f, 0.38f, 0.30f}, {0.42f, 0.31f, 0.39f, 0.31f},
-        {0.46f, 0.34f, 0.43f, 0.33f}, {0.45f, 0.33f, 0.42f, 0.32f},
-        {0.32f, 0.23f, 0.29f, 0.22f}, {0.26f, 0.19f, 0.22f, 0.17f}};
+    static const int kTickNote[7][4] = {
+        {81, 74, 81, 77}, {82, 77, 82, 74}, {81, 75, 81, 77}, {84, 79, 84, 75},
+        {82, 79, 82, 74}, {81, 76, 81, 73}, {81, 74, 81, 77}};
     static const double kTickBeat[4] = {0.5, 1.5, 2.5, 3.5};
-    for (int bar = 0; bar < 12; ++bar) {
-        const int count = bar == 11 ? 2 : 4;
+    static const float kTickVel[4] = {0.34f, 0.24f, 0.31f, 0.24f};
+    static const float kTickDyn[32] = {
+        0.78f, 0.80f, 0.82f, 0.84f, 0.86f, 0.88f, 0.86f, 0.88f,
+        0.90f, 0.92f, 0.92f, 0.94f, 0.96f, 0.98f, 0.98f, 1.00f,
+        1.04f, 1.06f, 1.08f, 1.08f, 1.10f, 1.08f, 1.06f, 1.04f,
+        0.94f, 0.90f, 0.86f, 0.82f, 0.74f, 0.70f, 0.62f, 0.50f};
+    for (int bar = 0; bar < 32; ++bar) {
+        const int type = kChordType[bar];
+        const int count = bar >= 30 ? 2 : 4;
+        const float dyn = kTickDyn[bar];
         for (int i = 0; i < count; ++i) {
-            add(kLaneMallet, static_cast<double>(bar * 4) + kTickBeat[i], kTickNote[bar][i], 0.14,
-                kTickVel[bar][i]);
+            add(kLaneMallet, 4.0 * bar + kTickBeat[i], kTickNote[type][i], 0.14,
+                std::min(0.95f, kTickVel[i] * dyn));
         }
     }
 
-    // Felt piano: sparse low pedal notes first, then chords and a short motif,
-    // peaking in bars 9-10 and returning to a quiet open fifth.
+    // Felt piano: sparse low pedal notes, then chords and a motif, peaking
+    // in bars 17-24 and thinning to an open fifth.
     add(kLanePiano, 0.0, 38, 3.8, 0.40f); add(kLanePiano, 0.0, 45, 3.6, 0.27f);
     add(kLanePiano, 4.0, 38, 3.8, 0.36f); add(kLanePiano, 4.5, 50, 2.6, 0.25f);
     add(kLanePiano, 8.0, 46, 3.8, 0.42f); add(kLanePiano, 8.0, 53, 3.6, 0.27f);
     add(kLanePiano, 12.0, 46, 3.8, 0.38f); add(kLanePiano, 12.5, 53, 2.8, 0.25f);
-    // Bar 5.
     add(kLanePiano, 16.0, 38, 3.8, 0.52f); add(kLanePiano, 16.0, 45, 3.6, 0.32f);
     add(kLanePiano, 16.5, 50, 2.8, 0.34f); add(kLanePiano, 18.0, 63, 1.2, 0.46f);
     add(kLanePiano, 19.0, 62, 1.0, 0.40f);
-    // Bar 6.
     add(kLanePiano, 20.0, 38, 3.8, 0.50f); add(kLanePiano, 20.2, 50, 2.8, 0.32f);
     add(kLanePiano, 20.5, 53, 1.0, 0.34f); add(kLanePiano, 21.5, 57, 1.0, 0.36f);
-    add(kLanePiano, 22.0, 60, 1.2, 0.44f); add(kLanePiano, 23.0, 58, 1.0, 0.40f);
-    // Bar 7.
-    add(kLanePiano, 24.0, 46, 3.8, 0.50f); add(kLanePiano, 24.5, 53, 2.5, 0.32f);
-    add(kLanePiano, 25.0, 58, 2.0, 0.34f); add(kLanePiano, 25.5, 62, 1.8, 0.38f);
-    add(kLanePiano, 26.0, 65, 1.4, 0.46f); add(kLanePiano, 27.5, 62, 0.6, 0.38f);
-    // Bar 8.
-    add(kLanePiano, 28.0, 36, 3.8, 0.44f); add(kLanePiano, 28.5, 55, 2.2, 0.32f);
-    add(kLanePiano, 29.0, 60, 2.0, 0.34f); add(kLanePiano, 29.5, 63, 1.6, 0.38f);
-    add(kLanePiano, 30.0, 67, 1.2, 0.46f); add(kLanePiano, 31.25, 63, 0.6, 0.42f);
-    // Bar 9 (peak).
-    add(kLanePiano, 32.0, 38, 1.8, 0.60f); add(kLanePiano, 32.0, 50, 1.5, 0.40f);
-    add(kLanePiano, 32.0, 57, 1.5, 0.36f); add(kLanePiano, 32.0, 62, 1.5, 0.40f);
-    add(kLanePiano, 33.5, 38, 1.8, 0.52f); add(kLanePiano, 34.0, 50, 0.9, 0.36f);
-    add(kLanePiano, 34.0, 57, 0.9, 0.34f); add(kLanePiano, 34.0, 62, 0.9, 0.38f);
-    add(kLanePiano, 34.75, 63, 0.8, 0.46f); add(kLanePiano, 35.25, 62, 0.6, 0.40f);
-    add(kLanePiano, 32.0, 69, 1.5, 0.54f); add(kLanePiano, 33.5, 67, 0.5, 0.44f);
-    add(kLanePiano, 34.0, 65, 1.0, 0.48f); add(kLanePiano, 35.0, 63, 0.5, 0.46f);
-    add(kLanePiano, 35.5, 62, 0.5, 0.42f);
-    // Bar 10 (peak).
-    add(kLanePiano, 36.0, 46, 1.8, 0.56f); add(kLanePiano, 36.0, 53, 1.5, 0.38f);
-    add(kLanePiano, 36.0, 58, 1.5, 0.36f); add(kLanePiano, 36.0, 62, 1.5, 0.40f);
-    add(kLanePiano, 37.5, 46, 1.4, 0.50f); add(kLanePiano, 38.0, 53, 0.9, 0.34f);
-    add(kLanePiano, 38.0, 58, 0.9, 0.32f); add(kLanePiano, 38.0, 62, 0.9, 0.36f);
-    add(kLanePiano, 36.0, 74, 1.0, 0.54f); add(kLanePiano, 37.0, 72, 0.5, 0.46f);
-    add(kLanePiano, 37.5, 70, 0.9, 0.48f); add(kLanePiano, 38.5, 69, 0.5, 0.44f);
-    add(kLanePiano, 39.0, 70, 0.5, 0.42f); add(kLanePiano, 39.5, 69, 0.4, 0.40f);
-    // Bar 11.
-    add(kLanePiano, 40.0, 38, 3.8, 0.52f); add(kLanePiano, 40.0, 45, 3.6, 0.32f);
-    add(kLanePiano, 40.5, 50, 2.5, 0.32f); add(kLanePiano, 41.0, 57, 2.0, 0.34f);
-    add(kLanePiano, 42.0, 62, 1.5, 0.36f); add(kLanePiano, 40.0, 65, 1.5, 0.46f);
-    add(kLanePiano, 42.0, 69, 1.2, 0.42f); add(kLanePiano, 43.25, 67, 0.5, 0.36f);
-    // Bar 12 (quiet open fifth).
-    add(kLanePiano, 44.0, 38, 3.6, 0.46f); add(kLanePiano, 44.2, 45, 3.2, 0.28f);
-    add(kLanePiano, 44.5, 50, 2.4, 0.30f); add(kLanePiano, 45.0, 57, 2.0, 0.32f);
-    add(kLanePiano, 46.0, 62, 1.2, 0.34f); add(kLanePiano, 44.0, 69, 1.5, 0.40f);
+    add(kLanePiano, 22.0, 63, 1.2, 0.44f); add(kLanePiano, 23.0, 62, 1.0, 0.40f);
+    add(kLanePiano, 24.0, 36, 3.8, 0.46f); add(kLanePiano, 24.5, 43, 2.2, 0.30f);
+    add(kLanePiano, 25.0, 48, 2.0, 0.32f); add(kLanePiano, 25.5, 51, 1.8, 0.34f);
+    add(kLanePiano, 26.0, 67, 1.2, 0.42f); add(kLanePiano, 26.5, 55, 1.5, 0.34f);
+    add(kLanePiano, 27.5, 63, 0.8, 0.38f);
+    add(kLanePiano, 28.0, 36, 3.8, 0.42f); add(kLanePiano, 28.5, 43, 2.2, 0.28f);
+    add(kLanePiano, 29.0, 48, 1.8, 0.30f); add(kLanePiano, 29.5, 55, 1.6, 0.32f);
+    add(kLanePiano, 30.0, 72, 1.2, 0.42f); add(kLanePiano, 30.0, 60, 1.2, 0.36f);
+    add(kLanePiano, 31.0, 63, 1.0, 0.36f);
 
-    // Start the 0.8 s master fade 0.6 s before bar 12 ends, while the open
+    static const int kPianoBass[7] = {38, 46, 38, 36, 31, 33, 38};
+    static const int kPianoVoicing[7][6] = {
+        {45, 50, 53, 57, 62, 65}, {53, 58, 62, 65, 70, 74}, {45, 50, 53, 57, 63, 69},
+        {43, 48, 55, 60, 63, 67}, {43, 50, 55, 58, 62, 67}, {45, 52, 57, 58, 61, 67},
+        {45, 50, 57, 62, 69, 74}};
+    static const float kBuildDyn[8] = {0.94f, 0.96f, 0.98f, 1.00f, 1.02f, 1.04f, 1.06f, 1.08f};
+    static const float kPeakDyn[8] = {1.04f, 1.06f, 1.08f, 1.08f, 1.08f, 1.06f, 1.06f, 1.04f};
+    static const float kRecedeDyn[8] = {0.98f, 0.96f, 0.92f, 0.90f, 0.86f, 0.82f, 0.74f, 0.68f};
+    for (int bar = 8; bar < 16; ++bar) {
+        const double base = 4.0 * bar;
+        const int type = kChordType[bar];
+        const float dyn = kBuildDyn[bar - 8];
+        add(kLanePiano, base, kPianoBass[type], 3.8, std::min(0.85f, 0.50f * dyn));
+        add(kLanePiano, base + 0.5, kPianoBass[type] + 12, 2.8, 0.28f * dyn);
+        add(kLanePiano, base + 2.0, kPianoVoicing[type][2], 1.6, 0.33f * dyn);
+        add(kLanePiano, base + 2.0, kPianoVoicing[type][4], 1.6, 0.36f * dyn);
+        if (bar >= 12) {
+            add(kLanePiano, base, kPianoVoicing[type][1], 1.8, 0.32f * dyn);
+            add(kLanePiano, base + 1.0, kPianoVoicing[type][3], 1.2, 0.34f * dyn);
+        }
+    }
+    for (int bar = 16; bar < 24; ++bar) {
+        const double base = 4.0 * bar;
+        const int type = kChordType[bar];
+        const float dyn = kPeakDyn[bar - 16];
+        add(kLanePiano, base, kPianoBass[type], 1.8, std::min(0.85f, 0.54f * dyn));
+        add(kLanePiano, base, kPianoVoicing[type][1], 1.6, 0.38f * dyn);
+        add(kLanePiano, base, kPianoVoicing[type][2], 1.6, 0.40f * dyn);
+        add(kLanePiano, base, kPianoVoicing[type][4], 1.6, 0.42f * dyn);
+        add(kLanePiano, base + 2.0, kPianoBass[type], 1.7, 0.46f * dyn);
+        add(kLanePiano, base + 2.0, kPianoVoicing[type][0], 1.4, 0.34f * dyn);
+        add(kLanePiano, base + 2.0, kPianoVoicing[type][3], 1.4, 0.38f * dyn);
+        add(kLanePiano, base + 2.0, kPianoVoicing[type][5], 1.4, 0.42f * dyn);
+    }
+    for (int bar = 24; bar < 30; ++bar) {
+        const double base = 4.0 * bar;
+        const int type = kChordType[bar];
+        const float dyn = kRecedeDyn[bar - 24];
+        if (bar < 28) {
+            add(kLanePiano, base, kPianoBass[type], 3.6, 0.48f * dyn);
+            add(kLanePiano, base, kPianoVoicing[type][1], 1.4, 0.36f * dyn);
+            add(kLanePiano, base, kPianoVoicing[type][3], 1.4, 0.38f * dyn);
+            add(kLanePiano, base, kPianoVoicing[type][5], 1.4, 0.40f * dyn);
+            add(kLanePiano, base + 2.0, kPianoBass[type], 1.6, 0.40f * dyn);
+            add(kLanePiano, base + 2.0, kPianoVoicing[type][2], 1.4, 0.34f * dyn);
+            add(kLanePiano, base + 2.0, kPianoVoicing[type][4], 1.4, 0.36f * dyn);
+        } else {
+            add(kLanePiano, base, kPianoBass[type], 3.7, 0.44f * dyn);
+            add(kLanePiano, base, kPianoVoicing[type][2], 1.6, 0.34f * dyn);
+            add(kLanePiano, base, kPianoVoicing[type][4], 1.6, 0.36f * dyn);
+            add(kLanePiano, base + 2.0, kPianoVoicing[type][3], 1.2, 0.32f * dyn);
+        }
+    }
+    // Felt-piano melodies for the build, peak and receding sections.
+    add(kLanePiano, 32.0, 69, 1.5, 0.46f); add(kLanePiano, 33.5, 72, 0.5, 0.42f); add(kLanePiano, 34.0, 74, 1.0, 0.46f); add(kLanePiano, 35.0, 75, 1.0, 0.48f);
+    add(kLanePiano, 36.0, 74, 1.0, 0.46f); add(kLanePiano, 37.0, 72, 1.0, 0.44f); add(kLanePiano, 38.0, 69, 1.5, 0.44f); add(kLanePiano, 39.5, 65, 0.5, 0.40f);
+    add(kLanePiano, 40.0, 70, 1.5, 0.48f); add(kLanePiano, 41.5, 74, 0.5, 0.44f); add(kLanePiano, 42.0, 79, 1.0, 0.52f); add(kLanePiano, 43.0, 77, 1.0, 0.46f);
+    add(kLanePiano, 44.0, 74, 1.0, 0.46f); add(kLanePiano, 45.0, 72, 0.5, 0.42f); add(kLanePiano, 45.5, 70, 1.0, 0.44f); add(kLanePiano, 46.5, 69, 1.0, 0.42f); add(kLanePiano, 47.5, 67, 0.5, 0.40f);
+    add(kLanePiano, 48.0, 73, 1.5, 0.50f); add(kLanePiano, 49.5, 76, 0.5, 0.46f); add(kLanePiano, 50.0, 79, 1.0, 0.52f); add(kLanePiano, 51.0, 76, 1.0, 0.46f);
+    add(kLanePiano, 52.0, 73, 1.0, 0.50f); add(kLanePiano, 53.0, 70, 1.0, 0.46f); add(kLanePiano, 54.0, 67, 1.0, 0.44f); add(kLanePiano, 55.0, 64, 1.0, 0.42f);
+    add(kLanePiano, 56.0, 74, 1.5, 0.50f); add(kLanePiano, 57.5, 72, 0.5, 0.44f); add(kLanePiano, 58.0, 69, 1.5, 0.46f); add(kLanePiano, 59.5, 65, 0.5, 0.42f);
+    add(kLanePiano, 60.0, 69, 1.0, 0.46f); add(kLanePiano, 61.0, 72, 1.0, 0.48f); add(kLanePiano, 62.0, 74, 1.0, 0.52f); add(kLanePiano, 63.0, 75, 1.0, 0.52f);
+    add(kLanePiano, 64.0, 77, 1.5, 0.58f); add(kLanePiano, 65.5, 75, 0.5, 0.52f); add(kLanePiano, 66.0, 74, 1.0, 0.54f); add(kLanePiano, 67.0, 72, 0.5, 0.48f); add(kLanePiano, 67.5, 74, 0.5, 0.50f);
+    add(kLanePiano, 68.0, 75, 1.0, 0.56f); add(kLanePiano, 69.0, 74, 0.5, 0.50f); add(kLanePiano, 69.5, 72, 0.5, 0.48f); add(kLanePiano, 70.0, 69, 1.5, 0.52f); add(kLanePiano, 71.5, 72, 0.5, 0.50f);
+    add(kLanePiano, 72.0, 74, 1.5, 0.56f); add(kLanePiano, 73.5, 77, 0.5, 0.52f); add(kLanePiano, 74.0, 79, 1.0, 0.58f); add(kLanePiano, 75.0, 77, 0.5, 0.50f); add(kLanePiano, 75.5, 74, 0.5, 0.50f);
+    add(kLanePiano, 76.0, 77, 1.5, 0.58f); add(kLanePiano, 77.5, 74, 0.5, 0.50f); add(kLanePiano, 78.0, 70, 1.0, 0.50f); add(kLanePiano, 79.0, 72, 0.5, 0.48f); add(kLanePiano, 79.5, 74, 0.5, 0.52f);
+    add(kLanePiano, 80.0, 79, 1.5, 0.60f); add(kLanePiano, 81.5, 77, 0.5, 0.52f); add(kLanePiano, 82.0, 74, 1.0, 0.54f); add(kLanePiano, 83.0, 70, 0.5, 0.48f); add(kLanePiano, 83.5, 74, 0.5, 0.52f);
+    add(kLanePiano, 84.0, 77, 1.0, 0.56f); add(kLanePiano, 85.0, 79, 1.0, 0.58f); add(kLanePiano, 86.0, 82, 1.5, 0.62f); add(kLanePiano, 87.5, 79, 0.5, 0.52f);
+    add(kLanePiano, 88.0, 76, 1.5, 0.58f); add(kLanePiano, 89.5, 79, 0.5, 0.52f); add(kLanePiano, 90.0, 82, 1.0, 0.60f); add(kLanePiano, 91.0, 81, 1.0, 0.56f);
+    add(kLanePiano, 92.0, 79, 1.0, 0.56f); add(kLanePiano, 93.0, 76, 1.0, 0.52f); add(kLanePiano, 94.0, 73, 1.0, 0.52f); add(kLanePiano, 95.0, 76, 1.0, 0.54f);
+    add(kLanePiano, 96.0, 74, 1.5, 0.52f); add(kLanePiano, 97.5, 72, 0.5, 0.46f); add(kLanePiano, 98.0, 69, 1.5, 0.48f); add(kLanePiano, 99.5, 65, 0.5, 0.42f);
+    add(kLanePiano, 100.0, 72, 1.0, 0.48f); add(kLanePiano, 101.0, 74, 1.0, 0.50f); add(kLanePiano, 102.0, 69, 1.5, 0.46f); add(kLanePiano, 103.5, 65, 0.5, 0.40f);
+    add(kLanePiano, 104.0, 70, 1.5, 0.48f); add(kLanePiano, 105.5, 74, 0.5, 0.44f); add(kLanePiano, 106.0, 77, 1.0, 0.50f); add(kLanePiano, 107.0, 74, 1.0, 0.44f);
+    add(kLanePiano, 108.0, 77, 1.0, 0.48f); add(kLanePiano, 109.0, 74, 1.0, 0.44f); add(kLanePiano, 110.0, 70, 1.5, 0.44f); add(kLanePiano, 111.5, 69, 0.5, 0.40f);
+    add(kLanePiano, 112.0, 69, 1.5, 0.46f); add(kLanePiano, 113.5, 75, 0.5, 0.42f); add(kLanePiano, 114.0, 74, 1.5, 0.46f); add(kLanePiano, 115.5, 72, 0.5, 0.40f);
+    add(kLanePiano, 116.0, 69, 1.0, 0.44f); add(kLanePiano, 117.0, 65, 1.0, 0.40f); add(kLanePiano, 118.0, 63, 1.5, 0.42f); add(kLanePiano, 119.5, 62, 0.5, 0.38f);
+    // Bars 31-32: quiet D minor arrival and open fifth.
+    add(kLanePiano, 120.0, 38, 3.8, 0.44f); add(kLanePiano, 120.5, 50, 2.4, 0.28f); add(kLanePiano, 121.0, 57, 1.8, 0.30f); add(kLanePiano, 122.5, 65, 1.2, 0.32f);
+    add(kLanePiano, 124.0, 38, 3.6, 0.46f); add(kLanePiano, 124.2, 45, 3.2, 0.28f); add(kLanePiano, 124.5, 50, 2.4, 0.30f); add(kLanePiano, 125.0, 57, 2.0, 0.30f); add(kLanePiano, 126.0, 69, 1.2, 0.34f);
+
+    // Start the 0.8 s master fade 0.6 s before bar 32 ends, while the open
     // fifth and reverb tail are still audible, then append 200 ms of silence.
-    const double fadeStart = leadSeconds + 48.0 * beatSeconds - 0.60;
+    const double fadeStart = leadSeconds + 128.0 * beatSeconds - 0.60;
     CueReport cue;
     cue.key = "tension";
     cue.file = "cue_tension.wav";
     cue.title = "Tension";
-    cue.description = "Low membrane heartbeat and a ticking mallet pulse under a muted plucked ostinato, joined by felt-piano chords that build and recede.";
+    cue.description = "Thirty-two-bar tension cue in D minor with an E-flat colour: low membrane heartbeat and ticking mallets under a muted plucked ostinato, joined by felt-piano chords that build, peak and recede to an open fifth.";
     cue.instruments = "plucked waveguide, membrane, mallet, felt piano, FDN Room reverb";
     cue.tempoBpm = bpm;
     cue.reverb = "room";
@@ -526,7 +680,7 @@ CueReport renderActionCue(const std::string& path) {
     cfg.reverbEnabled = true;
     cfg.reverbWet = 0.16f;
     cfg.width = 1.04f;
-    cfg.outputGain = 0.769f;
+    cfg.outputGain = 0.684f;
     PrototypeEngine engine(cfg);
 
     const double bpm = 120.0;
@@ -541,34 +695,64 @@ CueReport renderActionCue(const std::string& path) {
         ++notes;
     };
 
-    // 120 BPM, twelve bars: D minor (build and theme), B-flat, F, C, then a
-    // D minor arrival. All four built lanes play: 16th-note plucked pulse,
-    // membrane groove, mallet offbeat accents, felt-piano chords and melody.
-    static const int kPluckChord[12][4] = {
-        {50, 57, 62, 65}, {50, 57, 62, 65}, {50, 57, 62, 65}, {50, 57, 62, 65},
-        {46, 53, 58, 62}, {46, 53, 58, 62}, {53, 60, 65, 69}, {53, 60, 65, 69},
-        {48, 55, 60, 64}, {48, 55, 60, 64}, {50, 57, 62, 65}, {50, 57, 62, 65}};
+    // 120 BPM, thirty-six bars: D minor (build and theme), B-flat, F, C,
+    // D minor, then extended development through B-flat, G minor, A7 and
+    // D minor, and a B-flat - C - D minor coda. All four built lanes play:
+    // plucked pulse, membrane groove, mallet accents, felt-piano chords and melody.
+    static const int kChordType[36] = {
+        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 1, 1, 3, 3, 0, 0,
+        2, 2, 3, 3, 0, 0, 1, 1, 4, 4, 5, 5, 0, 0, 1, 1, 3, 0};
+    static const int kPluckChord[6][4] = {
+        {50, 57, 62, 65}, {46, 53, 58, 62}, {53, 60, 65, 69},
+        {48, 55, 60, 64}, {43, 50, 55, 58}, {45, 52, 57, 61}};
     static const int kPluckIdx[16] = {0, 1, 2, 1, 0, 1, 2, 3, 0, 1, 2, 1, 0, 2, 3, 2};
     static const float kPluckVel[16] = {0.66f, 0.40f, 0.46f, 0.40f, 0.58f, 0.40f, 0.46f, 0.50f,
                                         0.62f, 0.40f, 0.46f, 0.40f, 0.58f, 0.44f, 0.52f, 0.42f};
-    static const float kPluckDyn[12] = {0.78f, 0.86f, 0.96f, 1.00f, 0.98f, 1.00f,
-                                        0.98f, 1.00f, 1.04f, 1.06f, 0.98f, 0.88f};
-    for (int bar = 0; bar < 12; ++bar) {
-        const int steps = bar == 11 ? 4 : 16;
-        for (int step = 0; step < steps; ++step) {
-            const double beat = static_cast<double>(bar * 4) + static_cast<double>(step) * 0.25;
-            const float vel = std::min(0.95f, kPluckVel[step] * kPluckDyn[bar]);
-            const double dur = (step % 4 == 0) ? 0.12 : 0.09;
-            add(kLanePluck, beat, kPluckChord[bar][kPluckIdx[step]], dur, vel);
+    static const int kPulseSteps[8] = {0, 2, 4, 6, 8, 10, 12, 14};
+    static const int kPulseIdx[8] = {0, 1, 2, 1, 0, 1, 2, 3};
+    static const float kPulseVel[8] = {0.52f, 0.36f, 0.42f, 0.36f, 0.50f, 0.36f, 0.42f, 0.38f};
+    static const float kDyn[36] = {
+        0.82f, 0.88f, 0.92f, 0.94f, 0.96f, 0.98f, 0.98f, 1.00f,
+        1.00f, 1.00f, 1.02f, 1.02f, 1.04f, 1.04f, 1.06f, 1.06f,
+        1.06f, 1.06f, 1.08f, 1.08f, 1.08f, 1.08f, 1.06f, 1.06f,
+        1.04f, 1.04f, 1.04f, 1.04f, 1.06f, 1.06f, 1.10f, 1.10f,
+        1.06f, 1.06f, 1.08f, 1.00f};
+    for (int bar = 0; bar < 36; ++bar) {
+        const double base = 4.0 * bar;
+        const int type = kChordType[bar];
+        const float dyn = kDyn[bar];
+        if (bar == 35) {
+            static const int kS[4] = {0, 2, 8, 10};
+            static const int kI[4] = {0, 1, 2, 3};
+            static const float kV[4] = {0.66f, 0.44f, 0.42f, 0.40f};
+            for (int i = 0; i < 4; ++i) {
+                add(kLanePluck, base + kS[i] * 0.25, kPluckChord[type][kI[i]], 0.12, kV[i] * dyn);
+            }
+        } else if (bar < 2 || bar == 11) {
+            for (int i = 0; i < 8; ++i) {
+                const double dur = (kPulseSteps[i] % 4 == 0) ? 0.14 : 0.10;
+                add(kLanePluck, base + kPulseSteps[i] * 0.25, kPluckChord[type][kPulseIdx[i]], dur,
+                    std::min(0.95f, kPulseVel[i] * dyn));
+            }
+        } else {
+            for (int step = 0; step < 16; ++step) {
+                const double dur = (step % 4 == 0) ? 0.12 : 0.09;
+                add(kLanePluck, base + step * 0.25, kPluckChord[type][kPluckIdx[step]], dur,
+                    std::min(0.95f, kPluckVel[step] * dyn));
+            }
         }
     }
 
-    static const int kRoot[12] = {38, 38, 38, 38, 34, 34, 41, 41, 36, 36, 38, 38};
+    static const int kRoot[6] = {38, 34, 41, 36, 31, 33};
     auto addDrumBar = [&](int bar, const int* steps, const int* kinds, const float* vels, int count) {
         const double base = static_cast<double>(bar * 4);
+        const int root = kRoot[kChordType[bar]];
+        const float dyn = kDyn[bar];
         for (int i = 0; i < count; ++i) {
-            const int midi = kinds[i] == 0 ? kRoot[bar] : 45;
-            add(kLaneMembrane, base + static_cast<double>(steps[i]) * 0.25, midi, 0.42, vels[i]);
+            const bool kick = kinds[i] == 0;
+            const int midi = kick ? root : 45;
+            add(kLaneMembrane, base + static_cast<double>(steps[i]) * 0.25, midi, kick ? 0.42 : 0.34,
+                std::min(0.95f, vels[i] * dyn));
         }
     };
     static const int kBuildSteps[5] = {0, 6, 8, 11, 14};
@@ -585,28 +769,27 @@ CueReport renderActionCue(const std::string& path) {
     static const float kEndVel[3] = {0.92f, 0.36f, 0.68f};
     addDrumBar(0, kBuildSteps, kBuildKinds, kBuildVel, 5);
     addDrumBar(1, kBuildSteps, kBuildKinds, kBuildVel, 5);
-    for (int bar = 2; bar <= 7; ++bar) {
+    for (int bar = 2; bar <= 15; ++bar) {
         addDrumBar(bar, kFullSteps, kFullKinds, kFullVel, 7);
     }
-    addDrumBar(8, kPeakSteps, kPeakKinds, kPeakVel, 8);
-    addDrumBar(9, kPeakSteps, kPeakKinds, kPeakVel, 8);
-    addDrumBar(10, kPeakSteps, kPeakKinds, kPeakVel, 8);
-    addDrumBar(11, kEndSteps, kEndKinds, kEndVel, 3);
+    for (int bar = 16; bar <= 34; ++bar) {
+        addDrumBar(bar, kPeakSteps, kPeakKinds, kPeakVel, 8);
+    }
+    addDrumBar(35, kEndSteps, kEndKinds, kEndVel, 3);
 
     // Mallet accents on offbeat eighths, following each bar's harmony.
-    static const int kMalletNote[12][4] = {
-        {81, 74, 81, 77}, {81, 74, 81, 77}, {81, 74, 81, 77}, {81, 74, 81, 77},
-        {82, 77, 82, 74}, {82, 77, 82, 74}, {84, 77, 84, 72}, {84, 77, 84, 72},
-        {84, 79, 84, 76}, {84, 79, 84, 76}, {81, 74, 81, 77}, {81, 74, 81, 77}};
-    static const float kMalletDyn[12] = {0.80f, 0.86f, 0.94f, 0.98f, 0.98f, 1.00f,
-                                         0.98f, 1.00f, 1.04f, 1.06f, 1.00f, 0.90f};
+    static const int kMalletNote[6][4] = {
+        {81, 74, 81, 77}, {82, 77, 82, 74}, {84, 77, 84, 72},
+        {84, 79, 84, 76}, {82, 79, 82, 74}, {81, 76, 81, 73}};
     static const double kMalletBeat[4] = {0.5, 1.5, 2.5, 3.5};
     static const float kMalletVel[4] = {0.40f, 0.31f, 0.37f, 0.31f};
-    for (int bar = 0; bar < 12; ++bar) {
-        const int count = bar == 11 ? 2 : 4;
+    for (int bar = 0; bar < 36; ++bar) {
+        const int type = kChordType[bar];
+        const int count = bar == 35 ? 2 : 4;
+        const float dyn = kDyn[bar];
         for (int i = 0; i < count; ++i) {
-            add(kLaneMallet, static_cast<double>(bar * 4) + kMalletBeat[i], kMalletNote[bar][i], 0.14,
-                std::min(0.85f, kMalletVel[i] * kMalletDyn[bar]));
+            add(kLaneMallet, 4.0 * bar + kMalletBeat[i], kMalletNote[type][i], 0.14,
+                std::min(0.95f, kMalletVel[i] * dyn));
         }
     }
 
@@ -697,14 +880,73 @@ CueReport renderActionCue(const std::string& path) {
     add(kLanePiano, 44.0, 65, 3.0, 0.46f); add(kLanePiano, 44.0, 74, 2.4, 0.62f);
     add(kLanePiano, 44.0, 69, 2.6, 0.44f); add(kLanePiano, 46.0, 69, 1.2, 0.38f);
 
-    // Start the 0.8 s master fade 0.6 s before bar 12 ends, while the final
+    // Bars 13-35: extended development and coda. Rhythmic felt-piano comping
+    // follows the chord changes; the melody repeats the theme, climbs through
+    // F, C, B-flat, G minor and A7, and resolves over the final D minor hit.
+    static const int kPianoBass[6] = {38, 46, 41, 36, 43, 33};
+    static const int kPianoVoicing[6][6] = {
+        {50, 57, 62, 65, 69, 74}, {53, 58, 62, 65, 70, 74}, {53, 57, 60, 65, 69, 72},
+        {55, 60, 64, 67, 72, 76}, {50, 55, 58, 62, 67, 70}, {45, 52, 57, 61, 64, 69}};
+    for (int bar = 12; bar <= 34; ++bar) {
+        const double base = 4.0 * bar;
+        const int type = kChordType[bar];
+        const float dyn = kDyn[bar];
+        const bool peak = bar >= 16;
+        add(kLanePiano, base, kPianoBass[type], 1.5, 0.62f * dyn);
+        add(kLanePiano, base, kPianoVoicing[type][0], 0.52, 0.40f * dyn);
+        add(kLanePiano, base, kPianoVoicing[type][2], 0.52, 0.42f * dyn);
+        add(kLanePiano, base, kPianoVoicing[type][4], 0.55, 0.40f * dyn);
+        if (peak) add(kLanePiano, base, kPianoVoicing[type][5], 0.55, 0.38f * dyn);
+        add(kLanePiano, base + 1.5, kPianoVoicing[type][1], 0.40, 0.34f * dyn);
+        add(kLanePiano, base + 1.5, kPianoVoicing[type][3], 0.40, 0.36f * dyn);
+        add(kLanePiano, base + 2.5, kPianoVoicing[type][0], 0.45, 0.36f * dyn);
+        add(kLanePiano, base + 2.5, kPianoVoicing[type][2], 0.45, 0.38f * dyn);
+        add(kLanePiano, base + 2.5, kPianoVoicing[type][4], 0.45, 0.38f * dyn);
+        if (peak) add(kLanePiano, base + 2.5, kPianoVoicing[type][5], 0.45, 0.34f * dyn);
+        add(kLanePiano, base + 3.5, kPianoVoicing[type][1], 0.36, 0.32f * dyn);
+        add(kLanePiano, base + 3.5, kPianoVoicing[type][3], 0.36, 0.34f * dyn);
+        add(kLanePiano, base + 3.5, kPianoVoicing[type][5], 0.36, 0.34f * dyn);
+    }
+    // Bars 13-24 melody: B-flat, C, D minor, F, C, D minor.
+    add(kLanePiano, 48.0, 74, 0.75, 0.62f); add(kLanePiano, 48.75, 72, 0.45, 0.52f); add(kLanePiano, 49.5, 70, 0.7, 0.56f); add(kLanePiano, 50.75, 65, 0.45, 0.46f); add(kLanePiano, 51.25, 67, 0.45, 0.48f); add(kLanePiano, 51.75, 69, 0.5, 0.52f);
+    add(kLanePiano, 52.0, 74, 0.7, 0.60f); add(kLanePiano, 52.75, 77, 0.45, 0.60f); add(kLanePiano, 53.5, 74, 0.45, 0.54f); add(kLanePiano, 54.0, 70, 0.5, 0.50f); add(kLanePiano, 54.5, 72, 0.45, 0.50f); add(kLanePiano, 55.0, 74, 0.45, 0.54f); add(kLanePiano, 55.5, 77, 0.45, 0.56f);
+    add(kLanePiano, 56.0, 76, 0.75, 0.64f); add(kLanePiano, 56.75, 79, 0.45, 0.62f); add(kLanePiano, 57.5, 76, 0.7, 0.56f); add(kLanePiano, 58.75, 72, 0.45, 0.48f); add(kLanePiano, 59.25, 74, 0.45, 0.50f); add(kLanePiano, 59.75, 76, 0.5, 0.54f);
+    add(kLanePiano, 60.0, 79, 0.7, 0.64f); add(kLanePiano, 60.75, 76, 0.45, 0.56f); add(kLanePiano, 61.5, 74, 0.45, 0.52f); add(kLanePiano, 62.0, 72, 0.5, 0.50f); add(kLanePiano, 62.5, 74, 0.45, 0.52f); add(kLanePiano, 63.0, 76, 0.5, 0.56f); add(kLanePiano, 63.5, 79, 0.5, 0.60f);
+    add(kLanePiano, 64.0, 77, 0.75, 0.66f); add(kLanePiano, 64.75, 74, 0.45, 0.56f); add(kLanePiano, 65.5, 72, 0.45, 0.52f); add(kLanePiano, 66.0, 74, 0.7, 0.58f); add(kLanePiano, 67.0, 69, 0.5, 0.48f); add(kLanePiano, 67.5, 72, 0.5, 0.50f);
+    add(kLanePiano, 68.0, 74, 0.7, 0.62f); add(kLanePiano, 68.75, 77, 0.45, 0.62f); add(kLanePiano, 69.5, 81, 0.7, 0.66f); add(kLanePiano, 70.5, 79, 0.45, 0.56f); add(kLanePiano, 71.0, 77, 0.45, 0.56f); add(kLanePiano, 71.5, 74, 0.5, 0.54f);
+    add(kLanePiano, 72.0, 81, 0.75, 0.66f); add(kLanePiano, 72.75, 79, 0.45, 0.56f); add(kLanePiano, 73.5, 77, 0.7, 0.60f); add(kLanePiano, 74.75, 72, 0.45, 0.48f); add(kLanePiano, 75.25, 74, 0.45, 0.50f); add(kLanePiano, 75.75, 77, 0.5, 0.54f);
+    add(kLanePiano, 76.0, 77, 0.7, 0.62f); add(kLanePiano, 76.75, 81, 0.45, 0.64f); add(kLanePiano, 77.5, 84, 0.7, 0.68f); add(kLanePiano, 78.5, 81, 0.45, 0.58f); add(kLanePiano, 79.0, 79, 0.45, 0.56f); add(kLanePiano, 79.5, 77, 0.5, 0.56f);
+    add(kLanePiano, 80.0, 79, 0.75, 0.66f); add(kLanePiano, 80.75, 76, 0.45, 0.56f); add(kLanePiano, 81.5, 72, 0.7, 0.58f); add(kLanePiano, 82.75, 76, 0.45, 0.52f); add(kLanePiano, 83.25, 79, 0.45, 0.56f); add(kLanePiano, 83.75, 76, 0.5, 0.54f);
+    add(kLanePiano, 84.0, 79, 0.7, 0.64f); add(kLanePiano, 84.75, 84, 0.45, 0.68f); add(kLanePiano, 85.5, 82, 0.45, 0.60f); add(kLanePiano, 86.0, 79, 0.5, 0.56f); add(kLanePiano, 86.5, 76, 0.5, 0.54f); add(kLanePiano, 87.0, 79, 0.5, 0.56f); add(kLanePiano, 87.5, 84, 0.5, 0.62f);
+    add(kLanePiano, 88.0, 81, 0.75, 0.66f); add(kLanePiano, 88.75, 79, 0.45, 0.56f); add(kLanePiano, 89.5, 77, 0.7, 0.58f); add(kLanePiano, 90.75, 74, 0.45, 0.50f); add(kLanePiano, 91.25, 72, 0.45, 0.50f); add(kLanePiano, 91.75, 74, 0.5, 0.54f);
+    add(kLanePiano, 92.0, 74, 0.7, 0.62f); add(kLanePiano, 92.75, 77, 0.45, 0.62f); add(kLanePiano, 93.5, 81, 0.7, 0.66f); add(kLanePiano, 94.5, 79, 0.45, 0.56f); add(kLanePiano, 95.0, 77, 0.45, 0.56f); add(kLanePiano, 95.5, 74, 0.5, 0.54f);
+    // Bars 25-34 melody: B-flat, G minor, A7, D minor, B-flat, C.
+    add(kLanePiano, 96.0, 82, 0.75, 0.68f); add(kLanePiano, 96.75, 77, 0.45, 0.58f); add(kLanePiano, 97.5, 74, 0.7, 0.60f); add(kLanePiano, 98.75, 70, 0.45, 0.48f); add(kLanePiano, 99.25, 72, 0.45, 0.50f); add(kLanePiano, 99.75, 74, 0.5, 0.54f);
+    add(kLanePiano, 100.0, 74, 0.7, 0.62f); add(kLanePiano, 100.75, 77, 0.45, 0.62f); add(kLanePiano, 101.5, 82, 0.7, 0.68f); add(kLanePiano, 102.5, 79, 0.45, 0.58f); add(kLanePiano, 103.0, 77, 0.45, 0.56f); add(kLanePiano, 103.5, 74, 0.5, 0.54f);
+    add(kLanePiano, 104.0, 79, 0.75, 0.66f); add(kLanePiano, 104.75, 82, 0.45, 0.66f); add(kLanePiano, 105.5, 79, 0.7, 0.60f); add(kLanePiano, 106.75, 74, 0.45, 0.50f); add(kLanePiano, 107.25, 77, 0.45, 0.54f); add(kLanePiano, 107.75, 79, 0.5, 0.58f);
+    add(kLanePiano, 108.0, 82, 0.7, 0.68f); add(kLanePiano, 108.75, 79, 0.45, 0.58f); add(kLanePiano, 109.5, 77, 0.7, 0.58f); add(kLanePiano, 110.5, 74, 0.5, 0.54f); add(kLanePiano, 111.0, 72, 0.45, 0.50f); add(kLanePiano, 111.5, 70, 0.5, 0.52f);
+    add(kLanePiano, 112.0, 76, 0.75, 0.64f); add(kLanePiano, 112.75, 73, 0.45, 0.56f); add(kLanePiano, 113.5, 76, 0.7, 0.60f); add(kLanePiano, 114.75, 79, 0.45, 0.58f); add(kLanePiano, 115.25, 76, 0.45, 0.54f); add(kLanePiano, 115.75, 73, 0.5, 0.54f);
+    add(kLanePiano, 116.0, 76, 0.7, 0.62f); add(kLanePiano, 116.75, 79, 0.45, 0.62f); add(kLanePiano, 117.5, 81, 0.7, 0.66f); add(kLanePiano, 118.5, 79, 0.45, 0.58f); add(kLanePiano, 119.0, 76, 0.45, 0.56f); add(kLanePiano, 119.5, 73, 0.5, 0.56f);
+    add(kLanePiano, 120.0, 74, 0.75, 0.68f); add(kLanePiano, 120.75, 77, 0.45, 0.64f); add(kLanePiano, 121.5, 81, 0.7, 0.68f); add(kLanePiano, 122.5, 79, 0.45, 0.58f); add(kLanePiano, 123.0, 77, 0.45, 0.56f); add(kLanePiano, 123.5, 74, 0.5, 0.56f);
+    add(kLanePiano, 124.0, 74, 0.7, 0.66f); add(kLanePiano, 124.75, 77, 0.45, 0.64f); add(kLanePiano, 125.5, 81, 0.7, 0.68f); add(kLanePiano, 126.0, 84, 1.0, 0.62f); add(kLanePiano, 127.0, 77, 0.6, 0.56f); add(kLanePiano, 127.5, 74, 0.5, 0.56f);
+    add(kLanePiano, 128.0, 82, 0.7, 0.68f); add(kLanePiano, 128.75, 79, 0.45, 0.58f); add(kLanePiano, 129.5, 77, 0.7, 0.60f); add(kLanePiano, 130.75, 74, 0.45, 0.52f); add(kLanePiano, 131.25, 72, 0.45, 0.52f); add(kLanePiano, 131.75, 70, 0.5, 0.54f);
+    add(kLanePiano, 132.0, 74, 0.7, 0.62f); add(kLanePiano, 132.75, 77, 0.45, 0.62f); add(kLanePiano, 133.5, 82, 0.7, 0.68f); add(kLanePiano, 134.5, 79, 0.45, 0.58f); add(kLanePiano, 135.0, 77, 0.45, 0.56f); add(kLanePiano, 135.5, 74, 0.5, 0.54f);
+    add(kLanePiano, 136.0, 79, 0.75, 0.68f); add(kLanePiano, 136.75, 76, 0.45, 0.58f); add(kLanePiano, 137.5, 72, 0.7, 0.60f); add(kLanePiano, 138.5, 74, 0.5, 0.58f); add(kLanePiano, 139.0, 76, 0.5, 0.62f); add(kLanePiano, 139.5, 79, 0.5, 0.66f);
+    // Bar 36: final D minor chord and echo.
+    add(kLanePiano, 140.0, 38, 2.9, 0.68f); add(kLanePiano, 140.0, 50, 2.6, 0.46f);
+    add(kLanePiano, 140.0, 57, 2.6, 0.42f); add(kLanePiano, 140.0, 62, 2.6, 0.46f);
+    add(kLanePiano, 140.0, 65, 2.4, 0.44f); add(kLanePiano, 140.0, 74, 2.2, 0.60f);
+    add(kLanePiano, 140.0, 77, 1.8, 0.62f); add(kLanePiano, 142.0, 69, 0.9, 0.42f);
+    add(kLanePiano, 142.0, 62, 0.9, 0.38f);
+
+    // Start the 0.8 s master fade 0.6 s before bar 36 ends, while the final
     // chord and reverb tail are still audible, then append 200 ms of silence.
-    const double fadeStart = leadSeconds + 48.0 * beatSeconds - 0.60;
+    const double fadeStart = leadSeconds + 144.0 * beatSeconds - 0.60;
     CueReport cue;
     cue.key = "action";
     cue.file = "cue_action.wav";
     cue.title = "Action";
-    cue.description = "Driving twelve-bar action cue in D minor: plucked sixteenth-note pulse, membrane groove, mallet accents and rhythmic felt-piano chords and melody that build to a final hit.";
+    cue.description = "Thirty-six-bar action cue in D minor: plucked sixteenth-note pulse, membrane groove, mallet accents and rhythmic felt-piano chords and melody that build through B-flat, F, C, G minor and A7 to a final D minor hit.";
     cue.instruments = "felt piano, mallet, membrane, plucked waveguide, FDN Plate reverb";
     cue.tempoBpm = bpm;
     cue.reverb = "plate";

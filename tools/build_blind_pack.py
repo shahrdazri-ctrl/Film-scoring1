@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a blind composer-review pack from the rendered cue WAV files.
 
-The pack has two parts:
+These are the three full 60-90 s blueprint cue proof demos. The pack has two parts:
   reviewer/  - the only folder to send to a reviewer; neutral clip IDs and
                forms with no cue names, moods, instruments, or source files.
   answer_key.json and README.md - private facilitator files; do not send them.
@@ -33,6 +33,8 @@ DEFAULT_SEED = 0x5EEDC0DE
 CLIP_IDS = ("clip_A", "clip_B", "clip_C")
 RMS_TOLERANCE_DB = 1.0
 MAX_PEAK_LINEAR = 0.90  # about -0.92 dBFS
+BLUEPRINT_MIN_SECONDS = 60.0
+BLUEPRINT_MAX_SECONDS = 90.0
 
 RATING_COLUMNS = [
     ("overall_quality_1to5", "Overall quality"),
@@ -109,6 +111,14 @@ def read_pcm16_stats(path: Path) -> dict:
     }
 
 
+def validate_cue_duration(seconds: float, label: str) -> None:
+    if not (BLUEPRINT_MIN_SECONDS <= seconds <= BLUEPRINT_MAX_SECONDS):
+        raise ValueError(
+            f"{label} is {seconds:.2f} s; blueprint cue proof demos must be "
+            f"{BLUEPRINT_MIN_SECONDS:.0f}-{BLUEPRINT_MAX_SECONDS:.0f} s"
+        )
+
+
 def load_cues(meta_path: Path) -> list[dict]:
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     cues = meta.get("cues", [])
@@ -144,15 +154,17 @@ def reviewer_texts(clip_meta: dict[str, dict]) -> dict[str, str]:
     durations = {cid: clip_meta[cid]["durationSeconds"] for cid in CLIP_IDS}
     min_seconds = min(durations.values())
     max_seconds = max(durations.values())
+    total_seconds = sum(durations.values())
     mean_rms = sum(clip_meta[cid]["rmsDbfs"] for cid in CLIP_IDS) / len(CLIP_IDS)
 
-    start_here = f"""# Blind listening review: three short cues
+    start_here = f"""# Blind listening review: three cue demos
 
 Thank you for taking part in this private pre-release review.
 
-This pack has three anonymous stereo clips. Each clip is about
-{min_seconds:.0f}-{max_seconds:.0f} seconds long. The clips were rendered offline by a
-pure-code synthesizer prototype. No recordings or samples are used.
+This pack has three anonymous stereo clips. Each clip is
+{min_seconds:.0f}-{max_seconds:.0f} seconds long. These are full-length cue proof demos
+rendered offline by a pure-code synthesizer prototype. No recordings or samples
+are used.
 
 ## Before you listen
 
@@ -193,7 +205,8 @@ For each clip, rate four statements from 1 to 5:
 Then rank the three clips from 1 (best) to 3 (least preferred), and answer the
 short questions at the end of the form. Write concrete comments where you can.
 
-Plan for about 10-15 minutes: about 2 minutes of listening plus your notes.
+The three clips total about {total_seconds / 60.0:.1f} minutes. Plan for about
+15-20 minutes: about {total_seconds / 60.0:.0f} minutes of listening plus your notes.
 
 ## Returning your review
 
@@ -295,8 +308,8 @@ def make_facilitator_readme(clip_meta: dict[str, dict]) -> str:
     max_seconds = max(clip_meta[cid]["durationSeconds"] for cid in CLIP_IDS)
     return f"""# Blind listening pack (facilitator files)
 
-This folder contains a ready-to-send reviewer pack for the three short cue
-demos rendered by the current engine.
+This folder contains a ready-to-send reviewer pack for the three full 60-90 s
+blueprint cue proof demos rendered by the current engine.
 
 ## What to send
 
@@ -337,11 +350,15 @@ transfer.
 6. Reveal the cue titles and goals after all forms are in, then decide whether
    the organic and cue proof gates have enough evidence.
 
-The reviewer clips are short previews ({min_seconds:.0f}-{max_seconds:.0f} s), shorter than
-the blueprint's 60-90 s cue proof demos. Use this pack for an early blind
-listening round and record that the full-length cue proof package and 12 scored
-cues remain open. The blind pack is only a review aid; it does not replace the
-full blueprint proof gates.
+The reviewer clips are the three full-length blueprint cue proof demos
+({min_seconds:.1f}-{max_seconds:.1f} s), level-matched for blind comparison. They use
+only the built prototype lanes: felt piano, mallet, membrane, plucked waveguide
+and 16-line FDN reverb. The blueprint names the third demo "hybrid action", but
+the Harmonic, Digital and Utility lanes are not built; the action demo uses the
+four built prototype lanes, so the hybrid proof gate stays open. Use this pack
+for blind composer review and record that composer ratings and the separate
+12-cue scored proof remain open. The blind pack is only a review aid; it does
+not replace the full blueprint proof gates.
 
 ## Regenerating and checking
 
@@ -460,6 +477,7 @@ def validate_pack(out_dir: Path, artifacts: Path, meta_path: Path) -> tuple[dict
         if clip.read_bytes() != source.read_bytes():
             raise ValueError(f"Reviewer clip {cid} is not byte-identical to its source")
         item = read_pcm16_stats(clip)
+        validate_cue_duration(item["durationSeconds"], cid)
         if item["clippedSamples"] != 0 or item["peakLinear"] >= MAX_PEAK_LINEAR:
             raise ValueError(f"{cid} fails peak/clipping bounds")
         if item["firstSampleAbs"] > 1.0e-4 or item["lastSampleAbs"] > 1.0e-4:
@@ -482,6 +500,10 @@ def validate_pack(out_dir: Path, artifacts: Path, meta_path: Path) -> tuple[dict
         raise ValueError("Reviewer clips exceed the RMS level-match tolerance")
     if key.get("checks", {}).get("clipsShuffledRelativeToCueOrder") is not True:
         raise ValueError("Answer key does not record a shuffled assignment")
+    if key.get("checks", {}).get("allCuesWithinBlueprintDuration") is not True:
+        raise ValueError("Answer key does not record full-length blueprint cue durations")
+    if key.get("checks", {}).get("blueprintDurationRangeSeconds") != [BLUEPRINT_MIN_SECONDS, BLUEPRINT_MAX_SECONDS]:
+        raise ValueError("Answer key blueprint duration range is missing or inconsistent")
     if abs(float(key.get("checks", {}).get("rmsSpreadDb", -1.0)) - (max(spread) - min(spread))) > 0.01:
         raise ValueError("Answer key rmsSpreadDb does not match the clips")
     if sorted(seen_cues) != sorted(cue["key"] for cue in cues):
@@ -586,6 +608,7 @@ def build(args: argparse.Namespace) -> int:
         if not source.is_file():
             raise FileNotFoundError(f"Missing cue render: {source}. Run film_prototype render first.")
         item = read_pcm16_stats(source)
+        validate_cue_duration(item["durationSeconds"], str(source))
         if item["clippedSamples"] != 0:
             raise ValueError(f"{source} has {item['clippedSamples']} clipped samples")
         if item["peakLinear"] >= MAX_PEAK_LINEAR:
@@ -676,6 +699,8 @@ def build(args: argparse.Namespace) -> int:
                 "rmsToleranceDb": RMS_TOLERANCE_DB,
                 "maxPeakLinear": MAX_PEAK_LINEAR,
                 "allCuesUnclipped": True,
+                "allCuesWithinBlueprintDuration": True,
+                "blueprintDurationRangeSeconds": [BLUEPRINT_MIN_SECONDS, BLUEPRINT_MAX_SECONDS],
                 "sourceRmsDbfs": sorted(rms_values_db),
             },
         }

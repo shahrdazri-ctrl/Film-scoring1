@@ -1,7 +1,7 @@
 #EXTM3U
-#EXTINF:28,clip_A
+#EXTINF:74,clip_A
 clips/clip_A.wav
-#EXTINF:24,clip_B
+#EXTINF:72,clip_B
 clips/clip_B.wav
-#EXTINF:27,clip_C
+#EXTINF:80,clip_C
 clips/clip_C.wav

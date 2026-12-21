@@ -767,8 +767,15 @@ def analyze_transitions(meta):
     }
 
 
+CUE_PROOF_COUNT = 3
+CUE_PROOF_MIN_SECONDS = 60.0
+CUE_PROOF_MAX_SECONDS = 90.0
+CUE_PROOF_RMS_SPREAD_DB = 1.0
+
+
 def analyze_demos(meta):
     results = []
+    cue_entries = []
     for name, info in meta["demos"].items():
         sr, left, right = read_wav(ART / name)
         peak = float(max(np.max(np.abs(left)), np.max(np.abs(right))))
@@ -795,8 +802,42 @@ def analyze_demos(meta):
         if info.get("kind") == "cue":
             entry["kind"] = "cue"
             entry["cueKey"] = info.get("cueKey")
+            cue_entries.append(entry)
         results.append(entry)
-    return {"pass": all(r["pass"] for r in results), "demos": results}
+    issues = []
+    if len(cue_entries) != CUE_PROOF_COUNT:
+        issues.append(f"expected {CUE_PROOF_COUNT} cue proof demos, found {len(cue_entries)}")
+    for entry in cue_entries:
+        if not (CUE_PROOF_MIN_SECONDS <= entry["durationSeconds"] <= CUE_PROOF_MAX_SECONDS):
+            issues.append(
+                f"{entry['file']} duration {entry['durationSeconds']:.2f} s is outside "
+                f"{CUE_PROOF_MIN_SECONDS:.0f}-{CUE_PROOF_MAX_SECONDS:.0f} s"
+            )
+        if not entry["pass"]:
+            issues.append(f"{entry['file']} failed the clipping/peak check")
+    rms_spread = None
+    if cue_entries:
+        rms_values = [entry["rmsDbfs"] for entry in cue_entries]
+        rms_spread = max(rms_values) - min(rms_values)
+        if rms_spread > CUE_PROOF_RMS_SPREAD_DB:
+            issues.append(
+                f"cue RMS spread {rms_spread:.2f} dB exceeds {CUE_PROOF_RMS_SPREAD_DB:.1f} dB"
+            )
+    cue_contract = {
+        "pass": not issues,
+        "requiredCueCount": CUE_PROOF_COUNT,
+        "cueCount": len(cue_entries),
+        "minDurationSeconds": CUE_PROOF_MIN_SECONDS,
+        "maxDurationSeconds": CUE_PROOF_MAX_SECONDS,
+        "maxRmsSpreadDb": CUE_PROOF_RMS_SPREAD_DB,
+        "rmsSpreadDb": rms_spread,
+        "issues": issues,
+    }
+    return {
+        "pass": all(r["pass"] for r in results) and cue_contract["pass"],
+        "demos": results,
+        "cueProofContract": cue_contract,
+    }
 
 
 def expected_active_voices(b):
@@ -1567,9 +1608,11 @@ def main():
         "demo_renders",
         "Prototype sanity",
         "PASS" if demos["pass"] else "FAIL",
-        "Demos render to 16-bit stereo WAV with no clipping and sensible level",
+        "Demos render to 16-bit stereo WAV with no clipping and sensible level; three cue proof demos must be 60-90 s and level-matched within 1.0 dB RMS",
         demos,
-        "Demos are rendered outputs only; no recorded audio is loaded by the engine.",
+        "Demos are rendered outputs only; no recorded audio is loaded by the engine. "
+        "Cue entries (kind=cue) must number three, each last 60-90 s, be unclipped, "
+        "and stay within 1.0 dB RMS spread.",
     )
 
     counts = {}
