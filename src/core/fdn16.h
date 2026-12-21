@@ -1,0 +1,102 @@
+#pragma once
+
+#include "core/dsp_util.h"
+
+#include <array>
+#include <cstddef>
+#include <vector>
+
+namespace proto {
+
+// Parameters for the 16-line feedback-delay-network reverb. All time constants
+// are independent of sample rate once prepared.
+struct ReverbConfig {
+    std::array<int, 16> baseDelays{
+        1553, 1789, 1999, 2153, 2339, 2503, 2711, 2861,
+        3067, 3253, 3469, 3659, 3863, 4091, 4327, 4519}; // prime samples at 48 kHz
+    float rt60 = 3.0f;                // seconds
+    float size = 1.0f;                // 0.2..1.35 multiplier on line lengths
+    float damping = 0.42f;            // 0 = bright, 1 = dark (high-frequency loss)
+    float preDelaySeconds = 0.022f;
+    float diffusion = 0.65f;          // input all-pass strength 0..0.9
+    float modulationDepthMs = 0.40f;  // slow delay modulation depth
+    float modulationRateHz = 0.23f;   // base rate; lines use slightly different rates
+    float lowCutHz = 110.0f;          // input high-pass corner
+    float inputGain = 0.25f;
+    float outputGain = 1.0f;
+    // Note: custom baseDelays are clamped in prepare()/configureDerived() so
+    // the effective delay (base plus LFO swing) stays in [2, stride-2] for the
+    // current sample rate, size, and modulation depth.
+};
+
+ReverbConfig makeRoomConfig();
+ReverbConfig makeHallConfig();
+ReverbConfig makePlateConfig();
+
+// 16-line feedback-delay-network algorithmic reverb. No convolution and no
+// stored impulse responses.
+//
+// Signal flow per sample:
+//   mono input sum -> pre-delay -> one-pole high-pass -> 4 all-pass diffusers
+//   -> orthogonally signed injection -> 16 delay lines with slow LFO
+//   modulation -> per-line damping -> Householder feedback (y - sum/8)
+//   -> line T60 gains -> orthogonally signed stereo wet output.
+class FdnReverb16 {
+public:
+    FdnReverb16() = default;
+
+    void prepare(double sampleRate);
+    void setConfig(const ReverbConfig& config);
+    const ReverbConfig& config() const { return config_; }
+    void reset();
+
+    // Adds wet reverb into wetL/wetR (caller zeroes them first). Inputs may be
+    // null to process silence.
+    void addSamples(const float* inL, const float* inR, float* wetL, float* wetR, int frames);
+
+    double sampleRate() const { return sampleRate_; }
+    double lineBaseDelaySamples(int line) const;
+    double lineT60Gain(int line) const;
+    float statePeak() const;
+    bool isStateFinite() const;
+    int lineBufferStride() const { return stride_; }
+    // Heap bytes owned by this reverb (line, pre-delay, and all-pass buffers).
+    std::size_t memoryBytes() const;
+
+private:
+    void configureDerived();
+    void clearState();
+
+    double sampleRate_ = 48000.0;
+    ReverbConfig config_{};
+    bool prepared_ = false;
+
+    int stride_ = 8192;
+    std::vector<float> lineBuf_{};
+    std::array<double, 16> baseDelaySamples_{};
+    std::array<float, 16> lineGain_{};
+    std::array<float, 16> dampCoeff_{};
+    std::array<float, 16> dampState_{};
+    std::array<float, 16> rawRead_{};
+    std::array<float, 16> fb_{};
+    std::array<float, 16> lfoDepth_{};
+    std::array<float, 16> lfoInc_{};
+    std::array<float, 16> lfoPhase_{};
+    int writeIndex_ = 0;
+
+    std::vector<float> preRing_{};
+    int preSize_ = 1;
+    int prePos_ = 0;
+    int preDelaySamples_ = 0;
+    float hpState_ = 0.0f;
+    float hpCoeff_ = 0.0f;
+
+    std::array<std::vector<float>, 4> apBuf_{};
+    std::array<int, 4> apLen_{};
+    std::array<int, 4> apPos_{};
+    std::array<float, 4> apG_{};
+
+    std::array<float, 2048> sineTable_{};
+};
+
+} // namespace proto

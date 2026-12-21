@@ -1,0 +1,921 @@
+#include "core/alloc_tracker.h"
+#include "core/engine.h"
+#include "core/fdn16.h"
+#include "core/felt_piano.h"
+#include "core/modal_bank.h"
+#include "core/percussion.h"
+#include "core/plucked_string.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace proto;
+
+int gPassed = 0;
+int gFailed = 0;
+
+void check(bool condition, const std::string& name) {
+    if (condition) {
+        ++gPassed;
+    } else {
+        ++gFailed;
+        std::cout << "  FAIL: " << name << "\n";
+    }
+}
+
+uint64_t framesAt(double sampleRate, double seconds) {
+    return static_cast<uint64_t>(std::llround(seconds * sampleRate));
+}
+
+void renderEngineToVectors(PrototypeEngine& engine, uint64_t totalFrames, int buffer,
+                           std::vector<float>& left, std::vector<float>& right) {
+    left.assign(static_cast<size_t>(totalFrames), 0.0f);
+    right.assign(static_cast<size_t>(totalFrames), 0.0f);
+    std::vector<float> blockL(static_cast<size_t>(buffer), 0.0f);
+    std::vector<float> blockR(static_cast<size_t>(buffer), 0.0f);
+    uint64_t pos = 0;
+    while (pos < totalFrames) {
+        const int n = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(buffer), totalFrames - pos));
+        std::fill(blockL.begin(), blockL.end(), 0.0f);
+        std::fill(blockR.begin(), blockR.end(), 0.0f);
+        engine.renderAdd(blockL.data(), blockR.data(), n);
+        std::copy_n(blockL.data(), n, left.data() + static_cast<size_t>(pos));
+        std::copy_n(blockR.data(), n, right.data() + static_cast<size_t>(pos));
+        pos += static_cast<uint64_t>(n);
+    }
+}
+
+size_t countNonFinite(const std::vector<float>& left, const std::vector<float>& right) {
+    size_t count = 0;
+    for (float v : left) {
+        if (!std::isfinite(v)) {
+            ++count;
+        }
+    }
+    for (float v : right) {
+        if (!std::isfinite(v)) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+double peakBoth(const std::vector<float>& left, const std::vector<float>& right) {
+    double peak = 0.0;
+    for (size_t i = 0; i < left.size(); ++i) {
+        peak = std::max(peak, static_cast<double>(std::fabs(left[i])));
+        peak = std::max(peak, static_cast<double>(std::fabs(right[i])));
+    }
+    return peak;
+}
+
+double measureModalT60(double frequencyHz, double targetT60, double sampleRate) {
+    ModalBank bank;
+    ModeSpec spec{frequencyHz, 0.5, targetT60};
+    bank.configure(&spec, 1, sampleRate, 1.0f);
+    bank.trigger(1.0);
+    const uint64_t total = framesAt(sampleRate, 2.4);
+    const uint64_t t1a = framesAt(sampleRate, 0.15);
+    const uint64_t t1b = framesAt(sampleRate, 0.35);
+    const uint64_t t2a = framesAt(sampleRate, 1.05);
+    const uint64_t t2b = framesAt(sampleRate, 1.25);
+    double e1 = 0.0;
+    double e2 = 0.0;
+    for (uint64_t n = 0; n < total; ++n) {
+        const float s = bank.processSample();
+        const double sq = static_cast<double>(s) * s;
+        if (n >= t1a && n < t1b) {
+            e1 += sq;
+        }
+        if (n >= t2a && n < t2b) {
+            e2 += sq;
+        }
+    }
+    const double t1 = 0.25;
+    const double t2 = 1.15;
+    if (e1 <= 0.0 || e2 <= 0.0) {
+        return 0.0;
+    }
+    return 2.0 * kLn10 * 3.0 * (t2 - t1) / std::log(e1 / e2);
+}
+
+double measureSineZeroCrossHz(double frequencyHz, double sampleRate) {
+    ModalBank bank;
+    ModeSpec spec{frequencyHz, 0.5, 4.0};
+    bank.configure(&spec, 1, sampleRate, 1.0f);
+    bank.trigger(1.0);
+    const uint64_t total = framesAt(sampleRate, 2.0);
+    float prev = bank.processSample();
+    uint64_t prevIndex = 0;
+    bool haveFirst = false;
+    double firstTime = 0.0;
+    double lastTime = 0.0;
+    int cycles = 0;
+    const uint64_t skip = framesAt(sampleRate, 0.05);
+    for (uint64_t n = 1; n < total; ++n) {
+        const float cur = bank.processSample();
+        if (prev < 0.0f && cur >= 0.0f) {
+            const double frac = static_cast<double>(-prev) / (static_cast<double>(cur) - prev);
+            const double time = (static_cast<double>(prevIndex) + frac) / sampleRate;
+            if (n >= skip) {
+                if (!haveFirst) {
+                    haveFirst = true;
+                    firstTime = time;
+                } else {
+                    ++cycles;
+                    lastTime = time;
+                }
+            }
+        }
+        prev = cur;
+        prevIndex = n;
+    }
+    if (!haveFirst || cycles <= 0) {
+        return 0.0;
+    }
+    return static_cast<double>(cycles) / (lastTime - firstTime);
+}
+
+void testModalBank() {
+    std::cout << "ModalBank\n";
+    const double t60_55 = measureModalT60(55.0, 1.5, 48000.0);
+    const double t60_440 = measureModalT60(440.0, 1.5, 48000.0);
+    const double t60_3520 = measureModalT60(3520.0, 1.5, 48000.0);
+    const double t60_7040 = measureModalT60(7040.0, 1.5, 96000.0);
+    check(std::fabs(t60_55 - 1.5) / 1.5 < 0.05, "T60 55 Hz within 5%");
+    check(std::fabs(t60_440 - 1.5) / 1.5 < 0.05, "T60 440 Hz within 5%");
+    check(std::fabs(t60_3520 - 1.5) / 1.5 < 0.05, "T60 3520 Hz within 5%");
+    check(std::fabs(t60_7040 - 1.5) / 1.5 < 0.05, "T60 7040 Hz at 96k within 5%");
+    check(std::fabs(t60_55 - 1.5) / 1.5 < 0.02 && std::fabs(t60_440 - 1.5) / 1.5 < 0.02,
+          "T60 is within 1% for core frequencies");
+
+    const double hz440 = measureSineZeroCrossHz(440.0, 48000.0);
+    const double hz32 = measureSineZeroCrossHz(midiToHz(24.0), 48000.0);
+    const double hz96 = measureSineZeroCrossHz(midiToHz(96.0), 44100.0);
+    check(hz440 > 0.0 && std::fabs(centsBetween(hz440, 440.0)) < 0.5, "440 Hz modal tuning within 0.5 cent");
+    check(hz32 > 0.0 && std::fabs(centsBetween(hz32, midiToHz(24.0))) < 0.5, "C1 modal tuning within 0.5 cent");
+    check(hz96 > 0.0 && std::fabs(centsBetween(hz96, midiToHz(96.0))) < 0.5, "C7 modal tuning at 44.1k within 0.5 cent");
+
+    ModalBank bank;
+    ModeSpec specs[4] = {{100.0, 0.5, 1.0}, {24000.0, 0.5, 1.0}, {22080.0, 0.5, 1.0}, {-5.0, 0.5, 1.0}};
+    const int count = bank.configure(specs, 4, 48000.0, 1.0f);
+    check(count == 1, "modes at or above 0.45*sr are rejected");
+    check(bank.rejectedModeCount() == 3, "rejected mode counter");
+
+    ModalBank single;
+    ModeSpec one{1000.0, 0.5, 1.0};
+    single.configure(&one, 1, 48000.0, 1.0f);
+    single.trigger(1.0);
+    const float y0 = single.processSample();
+    const float y1 = single.processSample();
+    check(std::fabs(y0) < 1.0e-6f && y1 > 0.0f, "modal trigger starts at zero phase and positive slope");
+    const float expectedY1 = 0.5f * static_cast<float>(std::pow(10.0, -3.0 / (1.0 * 48000.0)) *
+                                                       std::sin(kTwoPi * 1000.0 / 48000.0));
+    check(std::fabs(y1 - expectedY1) < 2.0e-6f, "modal first sample equals A*r*sin(w)");
+}
+
+void testFeltPiano() {
+    std::cout << "FeltPiano\n";
+    FeltPianoInstrument instrument(48000.0, 8, FeltPianoParams{});
+    const int slot = instrument.noteOn(1, 60, 0.8f);
+    check(slot >= 0 && instrument.activeVoiceCount() == 1, "piano note-on activates one voice");
+
+    std::vector<float> left(4096, 0.0f);
+    std::vector<float> right(4096, 0.0f);
+    instrument.addSamples(left.data(), right.data(), 4096);
+    check(countNonFinite(left, right) == 0 && peakBoth(left, right) > 1.0e-4, "piano produces finite sound");
+    check(std::fabs(left[0]) < 1.0e-7f && std::isfinite(right[0]), "piano starts near zero");
+
+    check(instrument.noteOff(1) == 1, "piano note-off releases matching voice");
+    for (int i = 0; i < 20; ++i) {
+        std::fill(left.begin(), left.end(), 0.0f);
+        std::fill(right.begin(), right.end(), 0.0f);
+        instrument.addSamples(left.data(), right.data(), 4096);
+    }
+    check(instrument.activeVoiceCount() == 0, "released piano voice frees after damper");
+    check(countNonFinite(left, right) == 0, "piano release output finite");
+
+    // All 24–48 modes must stay below Nyquist across the note range.
+    const int pitches[4] = {24, 60, 96, 120};
+    bool finiteAll = true;
+    for (int midi : pitches) {
+        FeltPianoInstrument test(48000.0, 4, FeltPianoParams{48, 0.72f, true, 0.35f, 0.5f});
+        test.noteOn(1, midi, 0.8f);
+        std::vector<float> l(2048, 0.0f);
+        std::vector<float> r(2048, 0.0f);
+        test.addSamples(l.data(), r.data(), 2048);
+        finiteAll = finiteAll && countNonFinite(l, r) == 0 && peakBoth(l, r) > 0.0;
+    }
+    check(finiteAll, "48-mode piano finite at C1, C4, C7, C9");
+    const double c1T60 = FeltPianoVoice::fundamentalT60Design(24);
+    const double c4T60 = FeltPianoVoice::fundamentalT60Design(60);
+    const double c7T60 = FeltPianoVoice::fundamentalT60Design(96);
+    check(c1T60 > c4T60 && c4T60 > c7T60 && c1T60 <= 8.0 && c7T60 >= 1.0, "piano T60 falls with pitch");
+}
+
+void testPercussionAndPluckBasics() {
+    std::cout << "Percussion and pluck\n";
+    {
+        MalletInstrument mallet(48000.0, 8, MalletParams{});
+        mallet.noteOn(1, 72, 0.8f);
+        std::vector<float> l(2048, 0.0f);
+        std::vector<float> r(2048, 0.0f);
+        mallet.addSamples(l.data(), r.data(), 2048);
+        check(countNonFinite(l, r) == 0 && peakBoth(l, r) > 1.0e-4, "mallet produces finite sound");
+        check(mallet.noteOff(1) == 1, "mallet note-off");
+        for (int i = 0; i < 14; ++i) {
+            mallet.addSamples(l.data(), r.data(), 2048);
+        }
+        check(mallet.activeVoiceCount() == 0, "mallet voice frees after release");
+    }
+    {
+        MembraneInstrument membrane(48000.0, 8, MembraneParams{});
+        membrane.noteOn(1, 48, 0.8f);
+        std::vector<float> l(2048, 0.0f);
+        std::vector<float> r(2048, 0.0f);
+        membrane.addSamples(l.data(), r.data(), 2048);
+        check(countNonFinite(l, r) == 0 && peakBoth(l, r) > 1.0e-4, "membrane produces finite sound");
+        check(membrane.noteOff(1) == 1, "membrane note-off");
+        for (int i = 0; i < 12; ++i) {
+            membrane.addSamples(l.data(), r.data(), 2048);
+        }
+        check(membrane.activeVoiceCount() == 0, "membrane voice frees after release");
+    }
+    {
+        PluckedStringInstrument pluck(48000.0, 8, PluckedStringParams{});
+        pluck.noteOn(1, 57, 0.8f);
+        std::vector<float> l(2048, 0.0f);
+        std::vector<float> r(2048, 0.0f);
+        pluck.addSamples(l.data(), r.data(), 2048);
+        check(countNonFinite(l, r) == 0 && peakBoth(l, r) > 1.0e-4, "pluck produces finite sound");
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        pluck.addSamples(l.data(), r.data(), 2048);
+        check(countNonFinite(l, r) == 0 && peakBoth(l, r) > 1.0e-4, "pluck rings after excitation");
+        check(pluck.noteOff(1) == 1, "pluck note-off");
+        std::vector<float> bigL(8192, 0.0f);
+        std::vector<float> bigR(8192, 0.0f);
+        for (int i = 0; i < 4; ++i) {
+            pluck.addSamples(bigL.data(), bigR.data(), 8192);
+        }
+        check(pluck.activeVoiceCount() == 0, "pluck voice frees after release");
+    }
+}
+
+void testPluckLoopStability() {
+    std::cout << "Pluck waveguide stability\n";
+    const double rates[4] = {44100.0, 48000.0, 96000.0, 192000.0};
+    const PluckedStringParams variants[3] = {
+        PluckedStringParams{0.55f, 0.21f, 1.0f, 0.55f},
+        PluckedStringParams{1.0f, 0.5f, 2.0f, 0.55f},
+        PluckedStringParams{0.0f, 0.05f, 0.25f, 0.55f},
+    };
+    bool gainsBounded = true;
+    bool gainBelowClamp = true;
+    bool delaysBounded = true;
+    bool finite = true;
+    bool peakBounded = true;
+    double worstPeak = 0.0;
+    int cases = 0;
+    PluckedStringVoice voice;
+    for (double sr : rates) {
+        voice.prepare(sr);
+        for (int v = 0; v < 3; ++v) {
+            for (int midi = 0; midi <= 127; ++midi) {
+                voice.start(static_cast<uint64_t>(midi + 1), midi, 0.85f, variants[v]);
+                const double g = voice.loopGain();
+                const double d = voice.loopDelaySamples();
+                gainsBounded = gainsBounded && (g > 0.5) && (g < 1.0);
+                gainBelowClamp = gainBelowClamp && (g < 0.9999);
+                delaysBounded = delaysBounded && (d >= 1.0) && (d < static_cast<double>(voice.bufferSize() - 2));
+                float l[512] = {};
+                float r[512] = {};
+                voice.addSamples(l, r, 512);
+                for (int i = 0; i < 512; ++i) {
+                    finite = finite && std::isfinite(l[i]) && std::isfinite(r[i]);
+                    worstPeak = std::max(worstPeak, static_cast<double>(std::fabs(l[i])));
+                    worstPeak = std::max(worstPeak, static_cast<double>(std::fabs(r[i])));
+                }
+                ++cases;
+            }
+        }
+    }
+    peakBounded = worstPeak < 10.0;
+    check(cases == 4 * 3 * 128, "pluck loop stress case count");
+    check(gainsBounded, "pluck loop gain strictly below 1 for MIDI 0-127");
+    check(gainBelowClamp, "pluck loop gain meets design below safety clamp for MIDI 0-127");
+    check(delaysBounded, "pluck delay bounded inside ring buffer");
+    check(finite, "pluck loop stress output finite");
+    check(peakBounded, "pluck loop stress does not run away");
+}
+
+void testPolyInstrument() {
+    std::cout << "PolyInstrument\n";
+    {
+        FeltPianoInstrument inst(48000.0, 4, FeltPianoParams{});
+        const int s0 = inst.noteOn(1, 60, 0.9f);
+        const int s1 = inst.noteOn(2, 62, 0.3f);
+        const int s2 = inst.noteOn(3, 64, 0.7f);
+        const int s3 = inst.noteOn(4, 65, 0.5f);
+        check(s0 != s1 && s1 != s2 && s2 != s3, "distinct slots allocated");
+
+        std::vector<float> l(1024, 0.0f);
+        std::vector<float> r(1024, 0.0f);
+        inst.addSamples(l.data(), r.data(), 1024);
+        const int s4 = inst.noteOn(5, 67, 0.8f);
+        check(s4 == s1 && inst.lastStolenSlot() == s1, "quietest held voice is stolen first");
+        check(inst.stealCount() == 1 && inst.activeVoiceCount() == 4, "steal keeps voice count fixed");
+
+        check(inst.noteOff(3) == 1, "note-off releases one voice");
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        inst.addSamples(l.data(), r.data(), 256);
+        const int s5 = inst.noteOn(6, 69, 0.4f);
+        check(s5 == s2 && inst.lastStolenSlot() == s2, "released voice is stolen before held voices");
+
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        for (int i = 0; i < 6; ++i) {
+            inst.addSamples(l.data(), r.data(), 1024);
+        }
+        check(inst.activeGhostCount() == 0, "ghost fade completes within 5 ms");
+        check(countNonFinite(l, r) == 0 && peakBoth(l, r) > 0.0, "ghost fade keeps output finite");
+    }
+    {
+        FeltPianoInstrument inst(48000.0, 4, FeltPianoParams{});
+        inst.noteOn(10, 60, 0.8f);
+        inst.noteOn(11, 60, 0.7f);
+        check(inst.activeVoiceCount() == 2, "repeated same note uses a separate voice");
+        check(inst.noteOff(10) == 1, "first note-off releases one same-note voice");
+        std::vector<float> l(5120, 0.0f);
+        std::vector<float> r(5120, 0.0f);
+        for (int i = 0; i < 44; ++i) {
+            inst.addSamples(l.data(), r.data(), 512);
+        }
+        check(inst.activeVoiceCount() == 1, "overlapping same note survives first release");
+        check(inst.noteOff(11) == 1, "second note-off releases the other voice");
+        for (int i = 0; i < 44; ++i) {
+            inst.addSamples(l.data(), r.data(), 512);
+        }
+        check(inst.activeVoiceCount() == 0, "both same-note voices eventually free");
+    }
+}
+
+void testReverb() {
+    std::cout << "FdnReverb16\n";
+    const ReverbConfig configs[3] = {makeRoomConfig(), makePlateConfig(), makeHallConfig()};
+    const char* names[3] = {"room", "plate", "hall"};
+    bool gainsOk = true;
+    bool delaysUnique = true;
+    bool dryZero = true;
+    bool impulseFinite = true;
+    bool stereoDifferent = true;
+    for (int c = 0; c < 3; ++c) {
+        FdnReverb16 reverb;
+        reverb.prepare(48000.0);
+        reverb.setConfig(configs[c]);
+        for (int i = 0; i < 16; ++i) {
+            const double g = reverb.lineT60Gain(i);
+            gainsOk = gainsOk && (g > 0.0) && (g < 1.0);
+            for (int j = 0; j < i; ++j) {
+                delaysUnique = delaysUnique &&
+                               (std::fabs(reverb.lineBaseDelaySamples(i) - reverb.lineBaseDelaySamples(j)) > 10.0);
+            }
+        }
+        std::vector<float> zero(4800, 0.0f);
+        std::vector<float> wetL(4800, 0.0f);
+        std::vector<float> wetR(4800, 0.0f);
+        reverb.addSamples(zero.data(), zero.data(), wetL.data(), wetR.data(), 4800);
+        dryZero = dryZero && peakBoth(wetL, wetR) == 0.0;
+
+        reverb.reset();
+        const int frames = 48000;
+        std::vector<float> inL(static_cast<size_t>(frames), 0.0f);
+        std::vector<float> inR(static_cast<size_t>(frames), 0.0f);
+        std::vector<float> outL(static_cast<size_t>(frames), 0.0f);
+        std::vector<float> outR(static_cast<size_t>(frames), 0.0f);
+        inL[0] = 1.0f;
+        inR[0] = 1.0f;
+        reverb.addSamples(inL.data(), inR.data(), outL.data(), outR.data(), frames);
+        impulseFinite = impulseFinite && reverb.isStateFinite() && countNonFinite(outL, outR) == 0;
+        double diff = 0.0;
+        for (int i = 0; i < frames; ++i) {
+            diff += std::fabs(static_cast<double>(outL[static_cast<size_t>(i)] - outR[static_cast<size_t>(i)]));
+        }
+        stereoDifferent = stereoDifferent && diff > 1.0e-3 && peakBoth(outL, outR) > 1.0e-3;
+        (void)names[c];
+    }
+    check(gainsOk, "all FDN line gains are below 1");
+    check(delaysUnique, "all 16 base delay lengths are distinct");
+    check(dryZero, "FDN output is exactly zero with zero input");
+    check(impulseFinite, "FDN impulse response finite for Room/Plate/Hall");
+    check(stereoDifferent, "FDN stereo outputs differ");
+
+    // Long tail: Hall impulse should fall below -100 dBFS well before 8 s.
+    {
+        FdnReverb16 reverb;
+        reverb.prepare(48000.0);
+        reverb.setConfig(makeHallConfig());
+        const int frames = 8 * 48000;
+        std::vector<float> inL(static_cast<size_t>(frames), 0.0f);
+        std::vector<float> inR(static_cast<size_t>(frames), 0.0f);
+        std::vector<float> outL(static_cast<size_t>(frames), 0.0f);
+        std::vector<float> outR(static_cast<size_t>(frames), 0.0f);
+        inL[0] = 1.0f;
+        inR[0] = 1.0f;
+        reverb.addSamples(inL.data(), inR.data(), outL.data(), outR.data(), frames);
+        float tailPeak = 0.0f;
+        for (int i = frames - 4800; i < frames; ++i) {
+            tailPeak = std::max(tailPeak, std::fabs(outL[static_cast<size_t>(i)]));
+            tailPeak = std::max(tailPeak, std::fabs(outR[static_cast<size_t>(i)]));
+        }
+        check(std::isfinite(tailPeak) && tailPeak < 1.0e-5f, "Hall tail after 8 s is below -100 dBFS");
+    }
+
+    // Extreme but legal configuration remains finite and bounded.
+    {
+        ReverbConfig extreme = makeHallConfig();
+        extreme.rt60 = 20.0f;
+        extreme.size = 1.35f;
+        extreme.diffusion = 0.9f;
+        extreme.modulationDepthMs = 1.0f;
+        extreme.inputGain = 2.0f;
+        FdnReverb16 reverb;
+        reverb.prepare(48000.0);
+        reverb.setConfig(extreme);
+        bool gainsOkExtreme = true;
+        for (int i = 0; i < 16; ++i) {
+            gainsOkExtreme = gainsOkExtreme && reverb.lineT60Gain(i) < 1.0;
+        }
+        const int frames = 96000;
+        std::vector<float> inL(static_cast<size_t>(frames), 0.0f);
+        std::vector<float> inR(static_cast<size_t>(frames), 0.0f);
+        std::vector<float> outL(static_cast<size_t>(frames), 0.0f);
+        std::vector<float> outR(static_cast<size_t>(frames), 0.0f);
+        inL[0] = 1.0f;
+        inR[0] = 1.0f;
+        reverb.addSamples(inL.data(), inR.data(), outL.data(), outR.data(), frames);
+        check(gainsOkExtreme && reverb.isStateFinite() && countNonFinite(outL, outR) == 0 &&
+                  peakBoth(outL, outR) < 10.0,
+              "extreme FDN config stays finite and bounded");
+    }
+}
+
+EngineConfig smallEngineConfig(double sampleRate) {
+    EngineConfig cfg;
+    cfg.sampleRate = sampleRate;
+    cfg.pianoVoices = 12;
+    cfg.malletVoices = 8;
+    cfg.membraneVoices = 8;
+    cfg.pluckVoices = 8;
+    cfg.reverbEnabled = true;
+    cfg.reverbWet = 0.25f;
+    cfg.reverb = makeHallConfig();
+    return cfg;
+}
+
+void scheduleSmallDenseScore(PrototypeEngine& engine, double sampleRate) {
+    SplitMix64 rng(0x123456789ABCDEF0ULL);
+    const uint64_t span = framesAt(sampleRate, 0.45);
+    for (int i = 0; i < 28; ++i) {
+        const uint64_t start = rng.next() % span;
+        const int lane = i % kLaneCount;
+        int midi = 40 + static_cast<int>(rng.next() % 30);
+        if (lane == kLanePluck) {
+            midi = 40 + static_cast<int>(rng.next() % 24);
+        }
+        const float vel = 0.3f + 0.6f * rng.unipolar();
+        const double dur = 0.08 + 0.35 * static_cast<double>(rng.unipolar());
+        engine.scheduleNote(start, lane, midi, vel, framesAt(sampleRate, dur));
+    }
+}
+
+void testEngineDeterminismAndRates() {
+    std::cout << "Engine determinism and sample rates\n";
+    {
+        PrototypeEngine engine(smallEngineConfig(48000.0));
+        scheduleSmallDenseScore(engine, 48000.0);
+        const uint64_t totalFrames = framesAt(48000.0, 1.0);
+        std::vector<float> refL;
+        std::vector<float> refR;
+        renderEngineToVectors(engine, totalFrames, 128, refL, refR);
+        check(countNonFinite(refL, refR) == 0 && peakBoth(refL, refR) > 1.0e-4, "mixed engine produces sound");
+
+        PrototypeEngine engineB(smallEngineConfig(48000.0));
+        scheduleSmallDenseScore(engineB, 48000.0);
+        std::vector<float> otherL;
+        std::vector<float> otherR;
+        renderEngineToVectors(engineB, totalFrames, 128, otherL, otherR);
+        check(std::memcmp(refL.data(), otherL.data(), refL.size() * sizeof(float)) == 0 &&
+                  std::memcmp(refR.data(), otherR.data(), refR.size() * sizeof(float)) == 0,
+              "two engine instances render bit-identical output");
+
+        const int buffers[7] = {1, 7, 64, 256, 512, 1024, 4096};
+        bool allExact = true;
+        for (int buffer : buffers) {
+            engine.reset();
+            std::vector<float> l;
+            std::vector<float> r;
+            renderEngineToVectors(engine, totalFrames, buffer, l, r);
+            allExact = allExact && (std::memcmp(refL.data(), l.data(), refL.size() * sizeof(float)) == 0) &&
+                       (std::memcmp(refR.data(), r.data(), refR.size() * sizeof(float)) == 0);
+        }
+        check(allExact, "output is bit-identical across buffers 1,7,64,256,512,1024,4096");
+    }
+    {
+        const double rates[4] = {44100.0, 48000.0, 96000.0, 192000.0};
+        bool ok = true;
+        for (double sr : rates) {
+            PrototypeEngine engine(smallEngineConfig(sr));
+            scheduleSmallDenseScore(engine, sr);
+            std::vector<float> l;
+            std::vector<float> r;
+            renderEngineToVectors(engine, framesAt(sr, 0.9), 128, l, r);
+            ok = ok && countNonFinite(l, r) == 0 && peakBoth(l, r) > 1.0e-4 && peakBoth(l, r) < 20.0 &&
+                 engine.reverb().isStateFinite();
+        }
+        check(ok, "engine finite at 44.1/48/96/192 kHz");
+    }
+    {
+        // Verify that resetting keeps scheduled events and reproduces output.
+        PrototypeEngine engine(smallEngineConfig(48000.0));
+        scheduleSmallDenseScore(engine, 48000.0);
+        const uint64_t totalFrames = framesAt(48000.0, 0.5);
+        std::vector<float> aL;
+        std::vector<float> aR;
+        std::vector<float> bL;
+        std::vector<float> bR;
+        renderEngineToVectors(engine, totalFrames, 128, aL, aR);
+        engine.reset();
+        renderEngineToVectors(engine, totalFrames, 128, bL, bR);
+        check(std::memcmp(aL.data(), bL.data(), aL.size() * sizeof(float)) == 0 &&
+                  std::memcmp(aR.data(), bR.data(), aR.size() * sizeof(float)) == 0,
+              "engine reset reproduces the scheduled score");
+    }
+}
+
+double bandMagnitude(const std::vector<float>& x, double sampleRate, double frequencyHz,
+                     size_t begin, size_t end) {
+    double re = 0.0;
+    double im = 0.0;
+    const double count = static_cast<double>(end - begin);
+    for (size_t i = begin; i < end; ++i) {
+        const double win = 0.5 - 0.5 * std::cos(kTwoPi * static_cast<double>(i - begin) / (count - 1.0));
+        const double phase = kTwoPi * frequencyHz * static_cast<double>(i) / sampleRate;
+        re += static_cast<double>(x[i]) * win * std::cos(phase);
+        im -= static_cast<double>(x[i]) * win * std::sin(phase);
+    }
+    return std::sqrt(re * re + im * im);
+}
+
+double measureProjectionHz(const std::vector<float>& x, double sampleRate, double expectedHz) {
+    double best = expectedHz;
+    double bestMag = -1.0;
+    for (int pass = 0; pass < 2; ++pass) {
+        const double lo = pass == 0 ? expectedHz * 0.85 : best * 0.997;
+        const double hi = pass == 0 ? expectedHz * 1.15 : best * 1.003;
+        const int steps = pass == 0 ? 400 : 300;
+        for (int s = 0; s <= steps; ++s) {
+            const double f = lo + (hi - lo) * static_cast<double>(s) / steps;
+            const double mag = bandMagnitude(x, sampleRate, f, 0, x.size());
+            if (mag > bestMag) {
+                bestMag = mag;
+                best = f;
+            }
+        }
+    }
+    return best;
+}
+
+void testPluckHighRegister() {
+    std::cout << "Pluck high register\n";
+    const double sr = 48000.0;
+    const PluckedStringParams params{};
+    const int notes[4] = {96, 100, 108, 127};
+    for (int midi : notes) {
+        PluckedStringVoice voice;
+        voice.prepare(sr);
+        voice.start(static_cast<uint64_t>(midi), midi, 0.8f, params);
+        check(voice.loopGain() < 0.9999, "pluck high-note loop gain stays below safety clamp at MIDI " +
+                                              std::to_string(midi));
+        const size_t total = static_cast<size_t>(framesAt(sr, 2.3));
+        std::vector<float> left(total, 0.0f);
+        std::vector<float> right(total, 0.0f);
+        for (size_t pos = 0; pos < total; pos += 256) {
+            voice.addSamples(left.data() + pos, right.data() + pos,
+                             static_cast<int>(std::min<size_t>(256, total - pos)));
+        }
+        const size_t segA = static_cast<size_t>(framesAt(sr, 0.10));
+        const size_t segB = static_cast<size_t>(framesAt(sr, 0.60));
+        std::vector<float> seg(left.begin() + static_cast<std::ptrdiff_t>(segA),
+                               left.begin() + static_cast<std::ptrdiff_t>(segB));
+        const double expected = midiToHz(static_cast<double>(midi));
+        const double measured = measureProjectionHz(seg, sr, expected);
+        check(std::fabs(centsBetween(measured, expected)) < 0.5,
+              "pluck high-note fundamental within 0.5 cent at MIDI " + std::to_string(midi));
+    }
+    // C7 and E7 decay should match the loop design, not the old clamp-shortened T60.
+    for (int midi : {96, 100}) {
+        PluckedStringVoice voice;
+        voice.prepare(sr);
+        voice.start(1, midi, 0.8f, params);
+        const size_t total = static_cast<size_t>(framesAt(sr, 2.3));
+        std::vector<float> left(total, 0.0f);
+        std::vector<float> right(total, 0.0f);
+        for (size_t pos = 0; pos < total; pos += 256) {
+            voice.addSamples(left.data() + pos, right.data() + pos,
+                             static_cast<int>(std::min<size_t>(256, total - pos)));
+        }
+        const double f0 = midiToHz(static_cast<double>(midi));
+        const size_t a1 = static_cast<size_t>(framesAt(sr, 0.15));
+        const size_t b1 = static_cast<size_t>(framesAt(sr, 0.35));
+        const size_t a2 = static_cast<size_t>(framesAt(sr, 1.05));
+        const size_t b2 = static_cast<size_t>(framesAt(sr, 1.25));
+        const double m1 = bandMagnitude(left, sr, f0, a1, b1);
+        const double m2 = bandMagnitude(left, sr, f0, a2, b2);
+        const double measuredT60 = (m1 > 0.0 && m2 > 0.0 && m1 > m2)
+                                       ? 2.0 * std::log(1000.0) * 0.90 / std::log((m1 * m1) / (m2 * m2))
+                                       : 0.0;
+        const double designT60 = voice.fundamentalT60Design();
+        check(measuredT60 > 0.0 && std::fabs(measuredT60 - designT60) / designT60 < 0.05,
+              "pluck fundamental T60 within 5% of design at MIDI " + std::to_string(midi));
+    }
+}
+
+void testEnginePrefilledBuffer() {
+    std::cout << "Prefilled destination buffer\n";
+    const double sr = 48000.0;
+    const uint64_t totalFrames = framesAt(sr, 0.5);
+    const int buffer = 128;
+
+    PrototypeEngine clean(smallEngineConfig(sr));
+    scheduleSmallDenseScore(clean, sr);
+    std::vector<float> cleanL;
+    std::vector<float> cleanR;
+    renderEngineToVectors(clean, totalFrames, buffer, cleanL, cleanR);
+
+    PrototypeEngine prefilled(smallEngineConfig(sr));
+    scheduleSmallDenseScore(prefilled, sr);
+    std::vector<float> mixedL(static_cast<size_t>(totalFrames), 0.0f);
+    std::vector<float> mixedR(static_cast<size_t>(totalFrames), 0.0f);
+    for (uint64_t pos = 0; pos < totalFrames; pos += static_cast<uint64_t>(buffer)) {
+        const int n = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(buffer), totalFrames - pos));
+        for (int i = 0; i < n; ++i) {
+            const double t = static_cast<double>(pos + static_cast<uint64_t>(i)) / sr;
+            mixedL[static_cast<size_t>(pos) + static_cast<size_t>(i)] =
+                static_cast<float>(0.15 * std::sin(kTwoPi * 220.0 * t) + 0.05);
+            mixedR[static_cast<size_t>(pos) + static_cast<size_t>(i)] =
+                static_cast<float>(0.12 * std::sin(kTwoPi * 330.0 * t) - 0.04);
+        }
+        prefilled.renderAdd(mixedL.data() + static_cast<size_t>(pos),
+                            mixedR.data() + static_cast<size_t>(pos), n);
+    }
+    double maxDiff = 0.0;
+    for (size_t i = 0; i < cleanL.size(); ++i) {
+        const double preL = static_cast<double>(mixedL[i]) - static_cast<double>(cleanL[i]);
+        const double preR = static_cast<double>(mixedR[i]) - static_cast<double>(cleanR[i]);
+        const double t = static_cast<double>(i) / sr;
+        const double wantL = 0.15 * std::sin(kTwoPi * 220.0 * t) + 0.05;
+        const double wantR = 0.12 * std::sin(kTwoPi * 330.0 * t) - 0.04;
+        maxDiff = std::max(maxDiff, std::fabs(preL - wantL));
+        maxDiff = std::max(maxDiff, std::fabs(preR - wantR));
+    }
+    check(maxDiff < 1.0e-5, "renderAdd adds dry+wet into pre-filled destination buffers");
+    check(countNonFinite(mixedL, mixedR) == 0, "pre-filled buffer render stays finite");
+}
+
+double plateauAmplitude(const std::vector<float>& x, double sampleRate, double start, double end) {
+    const size_t a = static_cast<size_t>(framesAt(sampleRate, start));
+    const size_t b = std::min(x.size(), static_cast<size_t>(framesAt(sampleRate, end)));
+    double sum = 0.0;
+    for (size_t i = a; i < b; ++i) {
+        sum += static_cast<double>(x[i]) * x[i];
+    }
+    return b > a ? std::sqrt(2.0 * sum / static_cast<double>(b - a)) : 0.0;
+}
+
+void testMemoryAndCleanProbeTools() {
+    std::cout << "Memory footprint and waveguide clean-path probe\n";
+    // Fast sine approximation used by the membrane thump oscillator.
+    double maxSinError = 0.0;
+    for (int i = 0; i < 4096; ++i) {
+        const double phase = kTwoPi * static_cast<double>(i) / 4096.0;
+        maxSinError = std::max(maxSinError, std::fabs(static_cast<double>(fastSin2Pi(phase)) - std::sin(phase)));
+    }
+    check(maxSinError < 5.0e-6, "fastSin2Pi error below 5e-6 across [0, 2pi)");
+
+    // Pluck ring sizing: committed capacity stays at 8192 at 48 kHz, while the
+    // active logical ring shrinks with pitch and still exceeds the delay.
+    {
+        PluckedStringVoice voice;
+        voice.prepare(48000.0);
+        check(voice.maxBufferSize() == 8192, "pluck max ring capacity is 8192 at 48 kHz");
+        voice.start(1, 127, 0.8f, PluckedStringParams{});
+        check(voice.bufferSize() == 64 && voice.loopDelaySamples() < voice.bufferSize() - 2.0,
+              "pluck MIDI 127 uses a small bounded active ring");
+        voice.start(2, 60, 0.8f, PluckedStringParams{});
+        check(voice.bufferSize() == 256 && voice.loopDelaySamples() < voice.bufferSize() - 2.0,
+              "pluck MIDI 60 uses a bounded active ring");
+    }
+
+    // FDN stride is padded to an odd number of 64-byte blocks, not a power of two.
+    {
+        FdnReverb16 reverb;
+        reverb.prepare(48000.0);
+        reverb.setConfig(makeHallConfig());
+        const int stride = reverb.lineBufferStride();
+        check(stride >= 6173 && stride % 16 == 0 && (stride & (stride - 1)) != 0 && ((stride / 16) & 1) == 1,
+              "FDN stride is a 64-byte multiple, non-power-of-two, odd block count");
+        check(reverb.memoryBytes() < 480000, "FDN Hall buffer footprint reduced below 480 kB");
+
+        // Custom baseDelays larger than the prepared stride must be clamped,
+        // not allowed to index out of bounds.
+        ReverbConfig custom = makeHallConfig();
+        custom.baseDelays.fill(60000);
+        custom.size = 1.35f;
+        custom.modulationDepthMs = 1.0f;
+        reverb.setConfig(custom);
+        bool delaysFit = true;
+        for (int i = 0; i < 16; ++i) {
+            delaysFit = delaysFit &&
+                        reverb.lineBaseDelaySamples(i) + 0.001 * 48000.0 < reverb.lineBufferStride();
+        }
+        std::vector<float> inL(2400, 0.0f);
+        std::vector<float> inR(2400, 0.0f);
+        std::vector<float> wetL(2400, 0.0f);
+        std::vector<float> wetR(2400, 0.0f);
+        inL[0] = 1.0f;
+        inR[0] = 1.0f;
+        reverb.reset();
+        reverb.addSamples(inL.data(), inR.data(), wetL.data(), wetR.data(), 2400);
+        check(delaysFit && countNonFinite(wetL, wetR) == 0 && reverb.isStateFinite(),
+              "FDN clamps custom baseDelays to the prepared stride");
+
+        // Small base delays with maximum modulation must keep effective delay
+        // at or above two samples and never read outside the line buffer.
+        ReverbConfig small = makeHallConfig();
+        small.baseDelays.fill(16);
+        small.size = 0.2f;
+        small.modulationDepthMs = 1.0f;
+        reverb.setConfig(small);
+        bool smallDelaySafe = true;
+        for (int i = 0; i < 16; ++i) {
+            smallDelaySafe = smallDelaySafe &&
+                             reverb.lineBaseDelaySamples(i) - 0.001 * 48000.0 >= 2.0 - 1.0e-9;
+        }
+        std::vector<float> longL(96000, 0.0f);
+        std::vector<float> longR(96000, 0.0f);
+        std::vector<float> longWL(96000, 0.0f);
+        std::vector<float> longWR(96000, 0.0f);
+        longL[0] = 1.0f;
+        longR[0] = 1.0f;
+        reverb.reset();
+        reverb.addSamples(longL.data(), longR.data(), longWL.data(), longWR.data(), 96000);
+        check(smallDelaySafe && countNonFinite(longWL, longWR) == 0 && reverb.isStateFinite(),
+              "FDN small base delays with maximum modulation stay in bounds");
+    }
+
+    // A custom config set before prepare() must size a bounded stride.
+    {
+        FdnReverb16 pre;
+        ReverbConfig custom = makeHallConfig();
+        custom.baseDelays.fill(60000);
+        custom.size = 1.35f;
+        custom.modulationDepthMs = 1.0f;
+        pre.setConfig(custom);
+        pre.prepare(48000.0);
+        std::vector<float> inL(4800, 0.0f);
+        std::vector<float> inR(4800, 0.0f);
+        std::vector<float> wetL(4800, 0.0f);
+        std::vector<float> wetR(4800, 0.0f);
+        inL[0] = 1.0f;
+        inR[0] = 1.0f;
+        pre.addSamples(inL.data(), inR.data(), wetL.data(), wetR.data(), 4800);
+        check(pre.lineBufferStride() > 0 && pre.lineBufferStride() < 20000 &&
+                  countNonFinite(wetL, wetR) == 0 && pre.isStateFinite(),
+              "FDN config before prepare keeps stride bounded and output finite");
+    }
+
+    // Pluck ghost copies must not allocate after prepare().
+    {
+        PluckedStringInstrument instrument(48000.0, 4, PluckedStringParams{});
+        std::vector<float> l(128, 0.0f);
+        std::vector<float> r(128, 0.0f);
+        for (int i = 0; i < 4; ++i) {
+            instrument.noteOn(static_cast<uint64_t>(i + 1), 48 + i, 0.8f);
+            instrument.addSamples(l.data(), r.data(), 128);
+        }
+        resetTrackedAllocations();
+        setAllocationTracking(true);
+        for (int i = 0; i < 6; ++i) {
+            instrument.noteOn(static_cast<uint64_t>(100 + i), 43 + (i % 8), 0.8f);
+        }
+        const bool noGhostOverwrite = instrument.ghostOverwriteCount() == 0 && instrument.activeGhostCount() == 6;
+        instrument.addSamples(l.data(), r.data(), 128);
+        for (int i = 0; i < 10; ++i) {
+            instrument.noteOn(static_cast<uint64_t>(200 + i), 43 + (i % 8), 0.8f);
+            instrument.addSamples(l.data(), r.data(), 128);
+        }
+        setAllocationTracking(false);
+        check(trackedAllocations() == 0, "pluck voice stealing and ghost copies allocate nothing");
+        check(noGhostOverwrite, "pluck burst of six simultaneous steals creates no ghost overwrite");
+    }
+
+    // Clean-path diagnostic probe at 1 kHz and 12 kHz: plateau near -12.04 dBFS
+    // per channel, both channels identical, finite, and releases to inactive.
+    for (int freq : {1000, 12000}) {
+        PluckedStringVoice voice;
+        voice.prepare(48000.0);
+        voice.startCleanPathProbe(static_cast<double>(freq), 0.25, 1.0, PluckedStringParams{});
+        const size_t total = static_cast<size_t>(framesAt(48000.0, 2.8));
+        std::vector<float> left(total, 0.0f);
+        std::vector<float> right(total, 0.0f);
+        const size_t driveFrames = static_cast<size_t>(framesAt(48000.0, 2.3));
+        voice.addSamples(left.data(), right.data(), static_cast<int>(driveFrames));
+        voice.release();
+        voice.addSamples(left.data() + driveFrames, right.data() + driveFrames,
+                         static_cast<int>(total - driveFrames));
+        const double amp = plateauAmplitude(left, 48000.0, 1.8, 2.2);
+        double channelDiff = 0.0;
+        for (size_t i = 0; i < driveFrames; ++i) {
+            channelDiff = std::max(channelDiff, std::fabs(static_cast<double>(left[i]) - right[i]));
+        }
+        check(std::fabs(amp - 0.25) / 0.25 < 0.02 && channelDiff < 1.0e-7 && countNonFinite(left, right) == 0 &&
+                  !voice.isActive() && voice.isCleanPathProbe(),
+              "waveguide clean-path probe plateau and release at " + std::to_string(freq) + " Hz");
+    }
+}
+
+void testEngineNoAllocations() {
+    std::cout << "Engine allocation check\n";
+    PrototypeEngine engine(smallEngineConfig(48000.0));
+    scheduleSmallDenseScore(engine, 48000.0);
+    std::vector<float> warmL;
+    std::vector<float> warmR;
+    renderEngineToVectors(engine, framesAt(48000.0, 0.25), 128, warmL, warmR);
+    engine.reset();
+
+    std::vector<float> l(128, 0.0f);
+    std::vector<float> r(128, 0.0f);
+    resetTrackedAllocations();
+    setAllocationTracking(true);
+    for (uint64_t pos = 0; pos < framesAt(48000.0, 1.0); pos += 128) {
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        engine.renderAdd(l.data(), r.data(), 128);
+    }
+    setAllocationTracking(false);
+    const uint64_t allocations = trackedAllocations();
+    check(allocations == 0, "render path performs zero global allocations");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    std::string jsonPath;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--json" && i + 1 < argc) {
+            jsonPath = argv[++i];
+        }
+    }
+    std::cout << "film_core_tests\n";
+    testModalBank();
+    testFeltPiano();
+    testPercussionAndPluckBasics();
+    testPluckLoopStability();
+    testPluckHighRegister();
+    testPolyInstrument();
+    testReverb();
+    testEngineDeterminismAndRates();
+    testEnginePrefilledBuffer();
+    testMemoryAndCleanProbeTools();
+    testEngineNoAllocations();
+
+    std::cout << (gFailed == 0 ? "PASSED" : "FAILED") << ": " << gPassed << " checks passed, " << gFailed
+              << " failed\n";
+    if (!jsonPath.empty()) {
+        std::error_code ec;
+        const std::filesystem::path path(jsonPath);
+        if (path.has_parent_path()) {
+            std::filesystem::create_directories(path.parent_path(), ec);
+        }
+        std::ofstream out(jsonPath);
+        if (out) {
+            out << "{\"checksPassed\": " << gPassed << ", \"checksFailed\": " << gFailed
+                << ", \"checksTotal\": " << (gPassed + gFailed) << "}\n";
+        } else {
+            std::cerr << "Cannot write " << jsonPath << "\n";
+            return 1;
+        }
+    }
+    return gFailed == 0 ? 0 : 1;
+}

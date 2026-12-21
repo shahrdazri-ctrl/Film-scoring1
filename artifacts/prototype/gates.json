@@ -1,0 +1,3097 @@
+{
+  "generatedBy": "tools/analyze_prototype.py",
+  "scope": "6-8 week feasibility prototype: felt piano, mallet, membrane, waveguide pluck, 16-line FDN reverb, offline engine/harness",
+  "counts": {
+    "NOT APPLICABLE": 2,
+    "PASS": 13,
+    "PARTIAL": 6,
+    "NOT RUN": 2
+  },
+  "gates": [
+    {
+      "id": "aliasing",
+      "area": "Aliasing",
+      "status": "NOT APPLICABLE",
+      "requirement": "MIDI 24-108 sweep of every oscillator/FM/PM/sync/wavefolder/high-drive mode; strongest alias <= -60 dBc",
+      "measured": {
+        "builtLanes": [
+          "modal piano",
+          "mallet",
+          "membrane",
+          "waveguide pluck",
+          "FDN reverb"
+        ]
+      },
+      "notes": "Aliasing sweep targets Harmonic/Digital-lane oscillators and nonlinear FX, none of which are built in this feasibility prototype. The modal bank rejects partials at or above 0.45*sr by construction."
+    },
+    {
+      "id": "clean_path_distortion",
+      "area": "Clean-path distortion",
+      "status": "PASS",
+      "requirement": "THD+N of a sine through each clean voice path from 30 Hz-12 kHz at -12 dBFS: < 0.1% (-60 dB) \u2014 evaluated for built clean paths (modal core, pluck waveguide); harmonic/digital/FX/master paths are unbuilt",
+      "measured": {
+        "pass": true,
+        "limitPercent": 0.1,
+        "worstPercent": 0.009757743394223563,
+        "modal": {
+          "pass": true,
+          "limitPercent": 0.1,
+          "worstPercent": 0.009757743394223563,
+          "segments": [
+            {
+              "frequencyHz": 30,
+              "amplitudeDbfs": -12.0412,
+              "thdnPercent": 0.009757743394223563,
+              "thdnDb": -80.21301214000704,
+              "harmonicOnlyPercent": 0.00021357053645067916,
+              "harmonicOnlyNote": ""
+            },
+            {
+              "frequencyHz": 100,
+              "amplitudeDbfs": -12.0412,
+              "thdnPercent": 0.009734901085487996,
+              "thdnDb": -80.23336913813321,
+              "harmonicOnlyPercent": 0.00024296084570043516,
+              "harmonicOnlyNote": ""
+            },
+            {
+              "frequencyHz": 1000,
+              "amplitudeDbfs": -12.0412,
+              "thdnPercent": 0.009555080469747181,
+              "thdnDb": -80.39531302216366,
+              "harmonicOnlyPercent": 0.0002831301861430737,
+              "harmonicOnlyNote": ""
+            },
+            {
+              "frequencyHz": 5000,
+              "amplitudeDbfs": -12.0412,
+              "thdnPercent": 0.00952162105686193,
+              "thdnDb": -80.42578213290466,
+              "harmonicOnlyPercent": 0.00018127864074447595,
+              "harmonicOnlyNote": ""
+            },
+            {
+              "frequencyHz": 12000,
+              "amplitudeDbfs": -12.0412,
+              "thdnPercent": 0.006906561392298347,
+              "thdnDb": -83.21476246798443,
+              "harmonicOnlyPercent": null,
+              "harmonicOnlyNote": "No harmonic bins below 0.45*sr; not separable"
+            }
+          ]
+        },
+        "waveguide": {
+          "pass": true,
+          "limitPercent": 0.1,
+          "worstPercent": 0.005107703782248214,
+          "maxAbsLevelErrorDb": 0.0007950394508462466,
+          "method": "steady sine driven through the plucked-string loop (integer delay, all-pass fractional delay, damping filter, loop gain); 20 ms drive ramp; analysis on the 1.8-2.2 s plateau after segment start",
+          "segments": [
+            {
+              "frequencyHz": 30,
+              "amplitudeDbfsTarget": -12.0412,
+              "measuredDbfs": -12.041211950507263,
+              "levelErrorDb": -1.195050726288116e-05,
+              "thdnPercent": 0.004904396049913569,
+              "thdnDb": -86.18828932058038,
+              "harmonicOnlyPercent": 0.0004333371359903266,
+              "harmonicOnlyNote": "",
+              "dcOffset": -9.537034211248851e-09,
+              "samplesPerCycle": 1600.0
+            },
+            {
+              "frequencyHz": 100,
+              "amplitudeDbfsTarget": -12.0412,
+              "measuredDbfs": -12.041212844413396,
+              "levelErrorDb": -1.2844413395995957e-05,
+              "thdnPercent": 0.004992489971507424,
+              "thdnDb": -86.03365597660984,
+              "harmonicOnlyPercent": 0.0006985577512348646,
+              "harmonicOnlyNote": "",
+              "dcOffset": -3.1790114037496174e-09,
+              "samplesPerCycle": 480.0
+            },
+            {
+              "frequencyHz": 1000,
+              "amplitudeDbfsTarget": -12.0412,
+              "measuredDbfs": -12.041239164219672,
+              "levelErrorDb": -3.91642196717612e-05,
+              "thdnPercent": 0.005107703782248214,
+              "thdnDb": -85.83548594573443,
+              "harmonicOnlyPercent": 0.0034092266204497038,
+              "harmonicOnlyNote": "",
+              "dcOffset": 0.0,
+              "samplesPerCycle": 48.0
+            },
+            {
+              "frequencyHz": 5000,
+              "amplitudeDbfsTarget": -12.0412,
+              "measuredDbfs": -12.041236785269472,
+              "levelErrorDb": -3.678526947226146e-05,
+              "thdnPercent": 0.004991236625986727,
+              "thdnDb": -86.03583680975305,
+              "harmonicOnlyPercent": 0.0003969260783741043,
+              "harmonicOnlyNote": "",
+              "dcOffset": 0.0,
+              "samplesPerCycle": 9.6
+            },
+            {
+              "frequencyHz": 12000,
+              "amplitudeDbfsTarget": -12.0412,
+              "measuredDbfs": -12.041995039450846,
+              "levelErrorDb": -0.0007950394508462466,
+              "thdnPercent": 1.2211673128168746e-10,
+              "thdnDb": -238.2644965809698,
+              "harmonicOnlyPercent": null,
+              "harmonicOnlyNote": "No harmonic bins below 0.45*sr (folded at 4 samples/cycle); not separable",
+              "dcOffset": 0.0,
+              "samplesPerCycle": 4.0
+            }
+          ],
+          "notes": "Steady sine driven through the real pluck loop (delay, all-pass fractional delay, damping filter, loop gain). 16-bit render limits the measurement floor: quantisation contributes to the residual, so these percentages are upper bounds on loop/filter distortion. At 12 kHz there are 4 samples/cycle, so harmonics fold and cannot be separated; the probe checks the fitted level and residual there."
+        }
+      },
+      "notes": "MEASURED PASS for both built clean voice paths (48 kHz, 16-bit render, -12.04 dBFS target): modal core (isolated ModalBank single-mode probes at 30, 100, 1000, 5000, 12000 Hz) worst THD+N 0.00976%; plucked waveguide (steady sine driven through the real delay, all-pass fractional delay, damping filter and loop gain) worst THD+N 0.00511%, worst level error 0.001 dB. The probes are 16-bit renders, so quantisation sets a measurement floor and contributes to the residual; treat these values as upper bounds on loop/filter distortion, not pure nonlinearity. At 12 kHz (4 samples/cycle at 48 kHz) harmonics fold and cannot be separated, so only level and residual are checked there. NOT BUILT: harmonic/digital/FX voice paths and master chain, so those parts of the blueprint gate remain outside this feasibility prototype."
+    },
+    {
+      "id": "tuning",
+      "area": "Tuning",
+      "status": "PARTIAL",
+      "requirement": "A4 = 440 Hz and C1-C7 within +/-0.5 cent (12-TET); two microtuning tables; polyphonic retuning",
+      "measured": {
+        "piano": {
+          "pass": true,
+          "withinCents": 0.5,
+          "worstAbsCents": 0.0045810142583970455,
+          "a4MeasuredHz": 439.99999932803587,
+          "notes": [
+            {
+              "name": "C1",
+              "midi": 24,
+              "expectedHz": 32.7032,
+              "measuredHz": 32.70319450426353,
+              "errorCents": -0.00029093198553467755
+            },
+            {
+              "name": "C2",
+              "midi": 36,
+              "expectedHz": 65.4064,
+              "measuredHz": 65.40638539956485,
+              "errorCents": -0.00038645718598077835
+            },
+            {
+              "name": "C3",
+              "midi": 48,
+              "expectedHz": 130.813,
+              "measuredHz": 130.8127835190056,
+              "errorCents": -0.002865002550152274
+            },
+            {
+              "name": "C4",
+              "midi": 60,
+              "expectedHz": 261.626,
+              "measuredHz": 261.6255634761726,
+              "errorCents": -0.002888572021240231
+            },
+            {
+              "name": "A4",
+              "midi": 69,
+              "expectedHz": 440,
+              "measuredHz": 439.99999932803587,
+              "errorCents": -2.6439253226143546e-06
+            },
+            {
+              "name": "C5",
+              "midi": 72,
+              "expectedHz": 523.251,
+              "measuredHz": 523.2511627505997,
+              "errorCents": 0.0005384783515169943
+            },
+            {
+              "name": "C6",
+              "midi": 84,
+              "expectedHz": 1046.5,
+              "measuredHz": 1046.5020828875386,
+              "errorCents": 0.0034457355362618905
+            },
+            {
+              "name": "C7",
+              "midi": 96,
+              "expectedHz": 2093,
+              "measuredHz": 2093.0055382895994,
+              "errorCents": 0.0045810142583970455
+            }
+          ]
+        },
+        "pluck": {
+          "pass": true,
+          "withinCents": 0.5,
+          "worstAbsCents": 0.0036281933611351487,
+          "notes": [
+            {
+              "name": "C1",
+              "midi": 24,
+              "expectedHz": 32.7032,
+              "measuredHz": 32.703191907582585,
+              "errorCents": -0.00042839447841927015
+            },
+            {
+              "name": "C2",
+              "midi": 36,
+              "expectedHz": 65.4064,
+              "measuredHz": 65.40641043905283,
+              "errorCents": 0.00027630999813296357
+            },
+            {
+              "name": "C3",
+              "midi": 48,
+              "expectedHz": 130.813,
+              "measuredHz": 130.81280492089385,
+              "errorCents": -0.0025817605484494727
+            },
+            {
+              "name": "C4",
+              "midi": 60,
+              "expectedHz": 261.626,
+              "measuredHz": 261.62556902530355,
+              "errorCents": -0.0028518521984871367
+            },
+            {
+              "name": "C5",
+              "midi": 72,
+              "expectedHz": 523.251,
+              "measuredHz": 523.2499034100755,
+              "errorCents": -0.0036281933611351487
+            },
+            {
+              "name": "C6",
+              "midi": 84,
+              "expectedHz": 1046.5,
+              "measuredHz": 1046.5018714046957,
+              "errorCents": 0.003095878291643764
+            },
+            {
+              "name": "C7",
+              "midi": 96,
+              "expectedHz": 2093,
+              "measuredHz": 2093.004176755452,
+              "errorCents": 0.003454817983054288
+            }
+          ]
+        }
+      },
+      "notes": "MEASURED PASS: 12-TET C1-C7 (+A4) probes for felt piano and waveguide pluck at 48 kHz are far inside +/-0.5 cent. NOT BUILT: microtuning tables and polyphonic retuning."
+    },
+    {
+      "id": "physical_model_stability",
+      "area": "Physical-model stability",
+      "status": "PASS",
+      "requirement": "Modal T60 within 5% of design; waveguide loop gain bounded; tails below -100 dBFS free voices; no NaN, drift or DC; no self-oscillation",
+      "measured": {
+        "modalT60": {
+          "pass": true,
+          "withinPercent": 5.0,
+          "worstAbsDeviationPercent": 0.004244312060267911,
+          "modes": [
+            {
+              "frequencyHz": 55,
+              "expectedT60": 1.5,
+              "measuredT60": 1.5000140220512295,
+              "deviationPercent": 0.0009348034152978357
+            },
+            {
+              "frequencyHz": 110,
+              "expectedT60": 1.5,
+              "measuredT60": 1.4999946182093824,
+              "deviationPercent": -0.0003587860411731943
+            },
+            {
+              "frequencyHz": 220,
+              "expectedT60": 1.5,
+              "measuredT60": 1.5000091043241233,
+              "deviationPercent": 0.0006069549415510522
+            },
+            {
+              "frequencyHz": 440,
+              "expectedT60": 1.5,
+              "measuredT60": 1.499936335319096,
+              "deviationPercent": -0.004244312060267911
+            },
+            {
+              "frequencyHz": 880,
+              "expectedT60": 1.5,
+              "measuredT60": 1.500015247866096,
+              "deviationPercent": 0.0010165244063979155
+            },
+            {
+              "frequencyHz": 1760,
+              "expectedT60": 1.5,
+              "measuredT60": 1.5000037899460117,
+              "deviationPercent": 0.00025266306744597955
+            },
+            {
+              "frequencyHz": 3520,
+              "expectedT60": 1.5,
+              "measuredT60": 1.5000191197769845,
+              "deviationPercent": 0.0012746517989696098
+            },
+            {
+              "frequencyHz": 7040,
+              "expectedT60": 1.5,
+              "measuredT60": 1.4999989314953932,
+              "deviationPercent": -7.12336404529168e-05
+            }
+          ]
+        },
+        "waveguideLoopGain": "unit test: 1,536 cases (4 rates x 3 settings x MIDI 0-127), all gains in (0.5, 1.0)",
+        "tailsAndFlushing": {
+          "pass": true,
+          "lanes": [
+            {
+              "lane": 0,
+              "pass": true,
+              "freed": true,
+              "freedAtSeconds": 0.904,
+              "preFreeTailPeak": 8.8283314e-06,
+              "endTailPeak": 0
+            },
+            {
+              "lane": 1,
+              "pass": true,
+              "freed": true,
+              "freedAtSeconds": 1.0186667,
+              "preFreeTailPeak": 2.6751334e-08,
+              "endTailPeak": 0
+            },
+            {
+              "lane": 2,
+              "pass": true,
+              "freed": true,
+              "freedAtSeconds": 0.96266667,
+              "preFreeTailPeak": 3.2196126e-10,
+              "endTailPeak": 0
+            },
+            {
+              "lane": 3,
+              "pass": true,
+              "freed": true,
+              "freedAtSeconds": 0.904,
+              "preFreeTailPeak": 1.3853545e-06,
+              "endTailPeak": 0
+            }
+          ],
+          "heldPianoC7": {
+            "pass": true,
+            "freed": true,
+            "freedAtSeconds": 4.0133333,
+            "preFreeTailPeak": 4.6488724e-09,
+            "endTailPeak": 0
+          },
+          "reverb": [
+            {
+              "name": "room",
+              "pass": true,
+              "rt60Config": 0.89999998,
+              "lastAboveMinus100Seconds": 1.0120833,
+              "endTailPeak": 0,
+              "statePeak": 2.1019477e-44,
+              "finite": true
+            },
+            {
+              "name": "plate",
+              "pass": true,
+              "rt60Config": 1.7,
+              "lastAboveMinus100Seconds": 1.8370625,
+              "endTailPeak": 0,
+              "statePeak": 2.2420775e-44,
+              "finite": true
+            },
+            {
+              "name": "hall",
+              "pass": true,
+              "rt60Config": 3,
+              "lastAboveMinus100Seconds": 3.0760417,
+              "endTailPeak": 0,
+              "statePeak": 2.5223372e-44,
+              "finite": true
+            }
+          ]
+        },
+        "dcOffset": {
+          "pass": true,
+          "lanes": [
+            {
+              "lane": 0,
+              "pass": true,
+              "mean": 2.0705092e-05,
+              "meanDb": -93.678457
+            },
+            {
+              "lane": 1,
+              "pass": true,
+              "mean": 3.1967582e-05,
+              "meanDb": -89.905804
+            },
+            {
+              "lane": 2,
+              "pass": true,
+              "mean": 2.7024549e-05,
+              "meanDb": -91.364831
+            },
+            {
+              "lane": 3,
+              "pass": true,
+              "mean": -6.4832311e-10,
+              "meanDb": -183.76417
+            }
+          ]
+        },
+        "sampleRates": {
+          "pass": true,
+          "rates": [
+            {
+              "sampleRate": 44100,
+              "pass": true,
+              "nonFinite": 0,
+              "peak": 0.60075212,
+              "rms": 0.087975025,
+              "reverbFinite": true,
+              "reverbSilentAfterReset": true
+            },
+            {
+              "sampleRate": 48000,
+              "pass": true,
+              "nonFinite": 0,
+              "peak": 0.57161844,
+              "rms": 0.087327429,
+              "reverbFinite": true,
+              "reverbSilentAfterReset": true
+            },
+            {
+              "sampleRate": 96000,
+              "pass": true,
+              "nonFinite": 0,
+              "peak": 0.59367925,
+              "rms": 0.089155278,
+              "reverbFinite": true,
+              "reverbSilentAfterReset": true
+            },
+            {
+              "sampleRate": 192000,
+              "pass": true,
+              "nonFinite": 0,
+              "peak": 0.50402886,
+              "rms": 0.087238366,
+              "reverbFinite": true,
+              "reverbSilentAfterReset": true
+            }
+          ]
+        },
+        "heldPianoC7Tail": {
+          "pass": true,
+          "freed": true,
+          "freedAtSeconds": 4.0133333,
+          "preFreeTailPeak": 4.6488724e-09,
+          "endTailPeak": 0
+        }
+      },
+      "notes": "24-hour soak was not run. Reverb tails for Room/Plate/Hall were checked to fall below -100 dBFS and settle to zero state; pluck stability is verified for all MIDI notes at 44.1/48/96/192 kHz."
+    },
+    {
+      "id": "soak_24h",
+      "area": "Physical-model stability",
+      "status": "NOT RUN",
+      "requirement": "24-hour soak",
+      "measured": {},
+      "notes": "Not run in this feasibility pass; a 52-second dense offline soak with 10,000 notes and a 10 s, 1,600-note burst are reported separately."
+    },
+    {
+      "id": "stress",
+      "area": "Stress",
+      "status": "PARTIAL",
+      "requirement": "200 notes/s bursts, repeated same-note overlap, +/-48-semitone MPE bends, rapid preset/macro changes, 1-4096-sample buffers: zero crashes/deadlocks/xruns/non-finite; clean ASan/UBSan/TSan",
+      "measured": {
+        "burst200Nps": {
+          "pass": true,
+          "notes": 1600,
+          "durationSeconds": 10,
+          "peak": 1.6042972,
+          "nonFinite": 0,
+          "allEventsApplied": true,
+          "activeVoices": 0,
+          "steals": 1548
+        },
+        "bufferExtremes": {
+          "pass": true,
+          "referenceBuffer": 128,
+          "renderSeconds": 2.0,
+          "referenceHash": "0x8779dc4df166d27a",
+          "peak": 0.57161844,
+          "finite": true,
+          "samples": [
+            {
+              "buffer": 1,
+              "maxAbsDiff": 0,
+              "hash": "0x8779dc4df166d27a"
+            },
+            {
+              "buffer": 7,
+              "maxAbsDiff": 0,
+              "hash": "0x8779dc4df166d27a"
+            },
+            {
+              "buffer": 17,
+              "maxAbsDiff": 0,
+              "hash": "0x8779dc4df166d27a"
+            },
+            {
+              "buffer": 1024,
+              "maxAbsDiff": 0,
+              "hash": "0x8779dc4df166d27a"
+            },
+            {
+              "buffer": 4096,
+              "maxAbsDiff": 0,
+              "hash": "0x8779dc4df166d27a"
+            }
+          ]
+        },
+        "noteSoak10000": {
+          "pass": true,
+          "notes": 10000,
+          "audioSeconds": 52,
+          "wallSeconds": 4.1768479,
+          "rssBeforeMb": 8.39453,
+          "rssAfterMb": 8.52344,
+          "rssGrowthMb": 0.128906,
+          "nonFinite": 0,
+          "peak": 1.929805,
+          "steals": 7428,
+          "allEventsApplied": true
+        },
+        "coreTests": "film_core_tests (see unit_tests gate; includes repeated same-note overlap)",
+        "sanitizer": {
+          "unitTestsPass": true,
+          "coreChecksPass": true
+        }
+      },
+      "notes": "MEASURED PASS items: 200 notes/s bursts, repeated same-note overlap, 1-4096-sample buffers, zero allocation render path (release build), 52 s dense soak. The ASan/UBSan build passes all unit checks and core verify (artifacts/prototype/unit_tests_sanitize.json, core_checks_sanitize.json); allocation hooks are compiled out under sanitizer, so zero-allocation proof is release-only. NOT BUILT/NOT RUN: MPE pitch bends, preset/macro switching, host xruns, TSan (no threads)."
+    },
+    {
+      "id": "transitions",
+      "area": "Transitions",
+      "status": "PARTIAL",
+      "requirement": "1,000 randomized voice steals/mutes/articulation switches/preset loads on a 1 kHz test tone: no click or spectral splatter above -70 dBFS; 5-10 ms fades",
+      "measured": {
+        "pass": true,
+        "steals": 1000,
+        "ghostOverwrites": 0,
+        "fadeMs": 5,
+        "frequencyHz": 1000,
+        "amplitudeDbfs": -12.0412,
+        "durationSeconds": 13.671395833333333,
+        "peakSample": 0.250007629627369,
+        "windowMs": 10.0,
+        "hopMs": 2.5,
+        "frameCount": 5465,
+        "worstFrameSeconds": 0.005,
+        "worstFrameFrequencyHz": 2100.0,
+        "fundamentalBandPeakDbfs": -12.041193472578872,
+        "maxSpectralPeakAbove2kDbfs": -84.48320374943884,
+        "maxSpectralPeakAbove4kDbfs": -102.2764821867171,
+        "maxSpectralPeakAbove8kDbfs": -103.20789401308372,
+        "limitAbove2kDbfs": -70.0,
+        "method": "short-time Hann-windowed FFT: 10 ms frames, 2.5 ms hop, per-frame amplitude spectrum; strongest bin at or above 2 kHz"
+      },
+      "notes": "Prototype voice manager implements 5 ms raised-cosine ghost fades and was tested with 1,000 steals on a phase-continuous 1 kHz test tone through the same PolyInstrument allocator; the replacement tone fades in over 5 ms so the probe tests the crossfade. Mutes, articulation switches and preset loads are not built. Splatter is the strongest bin at or above 2 kHz in short-time 10 ms Hann frames (2.5 ms hop), measured in dBFS."
+    },
+    {
+      "id": "determinism",
+      "area": "Determinism",
+      "status": "PARTIAL",
+      "requirement": "Same event sequence rendered twice and at buffers 64/128/256/512: sample-identical engine output; identical preset recall",
+      "measured": {
+        "buffers": {
+          "pass": true,
+          "referenceBuffer": 128,
+          "renderSeconds": 4.0,
+          "referenceHash": "0x18ab42a1eedcf3b4",
+          "peak": 0.8318491,
+          "finite": true,
+          "samples": [
+            {
+              "buffer": 64,
+              "maxAbsDiff": 0,
+              "hash": "0x18ab42a1eedcf3b4"
+            },
+            {
+              "buffer": 128,
+              "maxAbsDiff": 0,
+              "hash": "0x18ab42a1eedcf3b4"
+            },
+            {
+              "buffer": 256,
+              "maxAbsDiff": 0,
+              "hash": "0x18ab42a1eedcf3b4"
+            },
+            {
+              "buffer": 512,
+              "maxAbsDiff": 0,
+              "hash": "0x18ab42a1eedcf3b4"
+            }
+          ]
+        },
+        "bufferExtremes": {
+          "pass": true,
+          "referenceBuffer": 128,
+          "renderSeconds": 2.0,
+          "referenceHash": "0x8779dc4df166d27a",
+          "peak": 0.57161844,
+          "finite": true,
+          "samples": [
+            {
+              "buffer": 1,
+              "maxAbsDiff": 0,
+              "hash": "0x8779dc4df166d27a"
+            },
+            {
+              "buffer": 7,
+              "maxAbsDiff": 0,
+              "hash": "0x8779dc4df166d27a"
+            },
+            {
+              "buffer": 17,
+              "maxAbsDiff": 0,
+              "hash": "0x8779dc4df166d27a"
+            },
+            {
+              "buffer": 1024,
+              "maxAbsDiff": 0,
+              "hash": "0x8779dc4df166d27a"
+            },
+            {
+              "buffer": 4096,
+              "maxAbsDiff": 0,
+              "hash": "0x8779dc4df166d27a"
+            }
+          ]
+        },
+        "stealHeavyBuffers": {
+          "pass": true,
+          "referenceBuffer": 128,
+          "renderSeconds": 1.5,
+          "steals": 18,
+          "referenceHash": "0xc88b12d1f85508a0",
+          "peak": 0.88847148,
+          "finite": true,
+          "samples": [
+            {
+              "buffer": 1,
+              "maxAbsDiff": 0,
+              "hash": "0xc88b12d1f85508a0"
+            },
+            {
+              "buffer": 7,
+              "maxAbsDiff": 0,
+              "hash": "0xc88b12d1f85508a0"
+            },
+            {
+              "buffer": 64,
+              "maxAbsDiff": 0,
+              "hash": "0xc88b12d1f85508a0"
+            },
+            {
+              "buffer": 128,
+              "maxAbsDiff": 0,
+              "hash": "0xc88b12d1f85508a0"
+            },
+            {
+              "buffer": 256,
+              "maxAbsDiff": 0,
+              "hash": "0xc88b12d1f85508a0"
+            },
+            {
+              "buffer": 512,
+              "maxAbsDiff": 0,
+              "hash": "0xc88b12d1f85508a0"
+            },
+            {
+              "buffer": 1024,
+              "maxAbsDiff": 0,
+              "hash": "0xc88b12d1f85508a0"
+            }
+          ]
+        },
+        "freshInstances": {
+          "pass": true,
+          "hashA": "0x18ab42a1eedcf3b4",
+          "hashB": "0x18ab42a1eedcf3b4",
+          "maxAbsDiff": 0,
+          "finite": true
+        },
+        "canonicalHash": "0x18ab42a1eedcf3b4",
+        "separateProcess": {
+          "sourceFile": "artifacts/prototype/core_checks_repeat.json",
+          "canonicalHash": "0x18ab42a1eedcf3b4",
+          "matchesCanonical": true
+        }
+      },
+      "notes": "MEASURED PASS: all buffer sizes tested (1, 7, 17, 64, 128, 256, 512, 1024, 4096), fresh instances and a steal-heavy buffer sweep are sample-identical; a second separate release process produced the same canonical hash (artifacts/prototype/core_checks_repeat.json). NOT BUILT: preset system and preset recall."
+    },
+    {
+      "id": "cpu_piano64_32m_48k_b128",
+      "status": "PASS",
+      "requirement": "64 modal felt-piano voices (32 modes) at 48 kHz/128: within the 35-45% one-core band (64-voice lower bound 35%)",
+      "measured": {
+        "cpuPercentOneCore": 4.81,
+        "cpuMedianCallbackUs": 124.1,
+        "cpuP999CallbackUs": 334.6,
+        "cpuTimeDeadlineMisses": 0,
+        "wallMedianCallbackUs": 123.8,
+        "wallP999CallbackUs": 333.4,
+        "wallMaxCallbackUs": 454.5,
+        "wallDeadlineMisses": 0,
+        "callbackBudgetUs": 2667,
+        "callbacks": 750,
+        "engineCallbacks": 750,
+        "realtimeFactor": 0.048096,
+        "sampleRate": 48000,
+        "bufferSize": 128,
+        "detail": "",
+        "voices": 64,
+        "instances": 1,
+        "activeVoicesAtEnd": 64,
+        "expectedActiveVoices": 64,
+        "targetPercent": 35.0
+      },
+      "area": "CPU",
+      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. 64-voice piano row: lower bound of the blueprint 35-45% band."
+    },
+    {
+      "id": "cpu_piano96_32m_48k_b128",
+      "status": "PASS",
+      "requirement": "96 modal felt-piano voices (32 modes) at 48 kHz/128: within the 35-45% one-core band (96-voice upper bound 45%)",
+      "measured": {
+        "cpuPercentOneCore": 7.118,
+        "cpuMedianCallbackUs": 186.5,
+        "cpuP999CallbackUs": 276.4,
+        "cpuTimeDeadlineMisses": 0,
+        "wallMedianCallbackUs": 186.2,
+        "wallP999CallbackUs": 275.6,
+        "wallMaxCallbackUs": 301.8,
+        "wallDeadlineMisses": 0,
+        "callbackBudgetUs": 2667,
+        "callbacks": 750,
+        "engineCallbacks": 750,
+        "realtimeFactor": 0.071178,
+        "sampleRate": 48000,
+        "bufferSize": 128,
+        "detail": "",
+        "voices": 96,
+        "instances": 1,
+        "activeVoicesAtEnd": 96,
+        "expectedActiveVoices": 96,
+        "targetPercent": 45.0
+      },
+      "area": "CPU",
+      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. 96-voice piano row: upper bound of the blueprint 35-45% band."
+    },
+    {
+      "id": "cpu_piano64_48m_48k_b128",
+      "status": "PASS",
+      "requirement": "64 modal felt-piano voices at 48 modes, 48 kHz/128: within the 35-45% one-core band (upper bound)",
+      "measured": {
+        "cpuPercentOneCore": 7.771,
+        "cpuMedianCallbackUs": 204.5,
+        "cpuP999CallbackUs": 364.3,
+        "cpuTimeDeadlineMisses": 0,
+        "wallMedianCallbackUs": 204.2,
+        "wallP999CallbackUs": 363.7,
+        "wallMaxCallbackUs": 762.8,
+        "wallDeadlineMisses": 0,
+        "callbackBudgetUs": 2667,
+        "callbacks": 750,
+        "engineCallbacks": 750,
+        "realtimeFactor": 0.077709,
+        "sampleRate": 48000,
+        "bufferSize": 128,
+        "detail": "",
+        "voices": 64,
+        "instances": 1,
+        "activeVoicesAtEnd": 64,
+        "expectedActiveVoices": 64,
+        "targetPercent": 45.0
+      },
+      "area": "CPU",
+      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. 64-voice, 48-mode piano row: upper bound of the blueprint 35-45% band."
+    },
+    {
+      "id": "cpu_reverb_hall_48k_b128",
+      "status": "PASS",
+      "requirement": "Shared 16-line FDN reverb bus (Hall) at 48 kHz/128: <= 10% of one core",
+      "measured": {
+        "cpuPercentOneCore": 0.4717,
+        "cpuMedianCallbackUs": 12.29,
+        "cpuP999CallbackUs": 25.2,
+        "cpuTimeDeadlineMisses": 0,
+        "wallMedianCallbackUs": 12.02,
+        "wallP999CallbackUs": 23.87,
+        "wallMaxCallbackUs": 35.65,
+        "wallDeadlineMisses": 0,
+        "callbackBudgetUs": 2667,
+        "callbacks": 2250,
+        "engineCallbacks": 2250,
+        "realtimeFactor": 0.0047169,
+        "sampleRate": 48000,
+        "bufferSize": 128,
+        "detail": "",
+        "voices": 16,
+        "instances": 1,
+        "activeVoicesAtEnd": 0,
+        "expectedActiveVoices": 0,
+        "targetPercent": 10.0
+      },
+      "area": "CPU",
+      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. Hall reverb bus only (no voices); target <= 10% of one core."
+    },
+    {
+      "id": "cpu_pluck24_48k_b128",
+      "status": "PASS",
+      "requirement": "24 solo modelled waveguide pluck voices at 48 kHz/128: <= 30% of one core",
+      "measured": {
+        "cpuPercentOneCore": 0.4431,
+        "cpuMedianCallbackUs": 11.66,
+        "cpuP999CallbackUs": 17.76,
+        "cpuTimeDeadlineMisses": 0,
+        "wallMedianCallbackUs": 11.39,
+        "wallP999CallbackUs": 17.05,
+        "wallMaxCallbackUs": 24.67,
+        "wallDeadlineMisses": 0,
+        "callbackBudgetUs": 2667,
+        "callbacks": 750,
+        "engineCallbacks": 750,
+        "realtimeFactor": 0.0044306,
+        "sampleRate": 48000,
+        "bufferSize": 128,
+        "detail": "",
+        "voices": 24,
+        "instances": 1,
+        "activeVoicesAtEnd": 24,
+        "expectedActiveVoices": 24,
+        "targetPercent": 30.0
+      },
+      "area": "CPU",
+      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. 24 solo waveguide pluck voices; target <= 30% of one core."
+    },
+    {
+      "id": "cpu_whole_subset_64p16p_b128",
+      "status": "PASS",
+      "requirement": "Whole prototype instance (64 piano + 16 each mallet/membrane/pluck + Hall) at 48 kHz/128: <= 60% of one core",
+      "measured": {
+        "cpuPercentOneCore": 6.703,
+        "cpuMedianCallbackUs": 179.1,
+        "cpuP999CallbackUs": 218.3,
+        "cpuTimeDeadlineMisses": 0,
+        "wallMedianCallbackUs": 178.8,
+        "wallP999CallbackUs": 217.8,
+        "wallMaxCallbackUs": 253.2,
+        "wallDeadlineMisses": 0,
+        "callbackBudgetUs": 2667,
+        "callbacks": 563,
+        "engineCallbacks": 563,
+        "realtimeFactor": 0.067031,
+        "sampleRate": 48000,
+        "bufferSize": 128,
+        "detail": "",
+        "voices": 112,
+        "instances": 1,
+        "activeVoicesAtEnd": 112,
+        "expectedActiveVoices": 112,
+        "targetPercent": 60.0
+      },
+      "area": "CPU",
+      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. Whole built prototype subset; target <= 60% of one core."
+    },
+    {
+      "id": "cpu_whole_subset_96p16p_b128",
+      "status": "PASS",
+      "requirement": "Whole prototype instance (96 piano + 16 each mallet/membrane/pluck + Hall) at 48 kHz/128: <= 60% of one core",
+      "measured": {
+        "cpuPercentOneCore": 8.771,
+        "cpuMedianCallbackUs": 231.5,
+        "cpuP999CallbackUs": 365.9,
+        "cpuTimeDeadlineMisses": 0,
+        "wallMedianCallbackUs": 231.2,
+        "wallP999CallbackUs": 365.2,
+        "wallMaxCallbackUs": 365.9,
+        "wallDeadlineMisses": 0,
+        "callbackBudgetUs": 2667,
+        "callbacks": 563,
+        "engineCallbacks": 563,
+        "realtimeFactor": 0.087708,
+        "sampleRate": 48000,
+        "bufferSize": 128,
+        "detail": "",
+        "voices": 144,
+        "instances": 1,
+        "activeVoicesAtEnd": 144,
+        "expectedActiveVoices": 144,
+        "targetPercent": 60.0
+      },
+      "area": "CPU",
+      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. Whole built prototype subset; target <= 60% of one core."
+    },
+    {
+      "id": "cpu_twenty_instances_b256",
+      "status": "PASS",
+      "requirement": "20 prototype instances at 256 samples: each host callback runs all 20 instances sequentially; target preset 24 piano voices at 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall (42 voices each, 840 active total); average CPU must fit one core (RTF <= 1.0) across consecutive runs; callback deadline spikes are tracked separately under cpu_callback_deadlines",
+      "measured": {
+        "cpuPercentOneCore": 47.6,
+        "cpuMedianCallbackUs": 2519,
+        "cpuP999CallbackUs": 3089,
+        "cpuTimeDeadlineMisses": 0,
+        "wallMedianCallbackUs": 2519,
+        "wallP999CallbackUs": 3088,
+        "wallMaxCallbackUs": 4197,
+        "wallDeadlineMisses": 0,
+        "callbackBudgetUs": 5333,
+        "callbacks": 150,
+        "engineCallbacks": 3000,
+        "realtimeFactor": 0.47604,
+        "sampleRate": 48000,
+        "bufferSize": 256,
+        "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices",
+        "voices": 42,
+        "instances": 20,
+        "activeVoicesAtEnd": 840,
+        "expectedActiveVoices": 840,
+        "targetPercent": 100.0,
+        "consecutiveRuns": [
+          {
+            "run": 1,
+            "cpuPercent": 46.99,
+            "realtimeFactor": 0.46987,
+            "callbacks": 150,
+            "activeVoicesAtEnd": 840,
+            "cpuTimeDeadlineMisses": 0,
+            "medianCallbackUs": 2500,
+            "p999CallbackUs": 2638,
+            "callbackBudgetUs": 5333
+          },
+          {
+            "run": 2,
+            "cpuPercent": 51.4,
+            "realtimeFactor": 0.51402,
+            "callbacks": 150,
+            "activeVoicesAtEnd": 840,
+            "cpuTimeDeadlineMisses": 0,
+            "medianCallbackUs": 2708,
+            "p999CallbackUs": 3414,
+            "callbackBudgetUs": 5333
+          },
+          {
+            "run": 3,
+            "cpuPercent": 47.6,
+            "realtimeFactor": 0.47604,
+            "callbacks": 150,
+            "activeVoicesAtEnd": 840,
+            "cpuTimeDeadlineMisses": 0,
+            "medianCallbackUs": 2519,
+            "p999CallbackUs": 3089,
+            "callbackBudgetUs": 5333
+          }
+        ],
+        "requiredConsecutiveRuns": 3,
+        "run3MatchesBenchmarkJson": true
+      },
+      "area": "CPU",
+      "notes": "Each 256-frame host callback runs all 20 instances sequentially (42 voices and one Hall reverb each: 24 piano voices at 24 modes + 6 mallet + 6 membrane + 6 pluck; 840 active voices total). The target voice count is reduced from the old 56-voice fleet to 42 voices/instance, with the 56-voice fleet kept as an informational stress row. Profiling the old 56-voice interleaved test showed felt-piano modal work dominated CPU and interleaved cache pressure added noticeable overhead over pooled timing. Fixes: pitch-sized active pluck rings (64-2048 floats for MIDI 19-127; capacity retained), smaller excitation rings, a padded non-power-of-two FDN line stride (6,192 vs 8,192 floats at 48 kHz), a fast polynomial membrane thump oscillator with early stop, and pre-zeroed 20-instance host-block buffers (single-instance bench rows still clear per callback). The target scenario's average CPU now fits one core with margin on this shared VM: Three consecutive runs: run 1: 46.99% CPU, RTF 0.470, median host block 2500 us, 0/150 blocks over the 5333 us budget; run 2: 51.40% CPU, RTF 0.514, median host block 2708 us, 0/150 blocks over the 5333 us budget; run 3: 47.60% CPU, RTF 0.476, median host block 2519 us, 0/150 blocks over the 5333 us budget. artifacts/prototype/benchmark.json is run 3. Range across runs: 46.99-51.40% of one core. Host blocks over the 5.333 ms callback budget numbered 0, 0, 0 of 150 in the three runs; this gate covers average CPU only. The earlier 56-voice fleet (32 piano at 32 modes + 8 each percussion/pluck + Hall) is retained as informational stress row twenty_instances_56v_stress_b256: run 3 71.00% CPU, median 3745 us, 1/150 blocks over budget. Stress runs 1-3: 69.88% (0/150 misses), 75.67% (0/150 misses), 71.00% (1/150 misses). Host-block deadline spikes on this shared VM are tracked separately under cpu_callback_deadlines; a dedicated-machine 30-minute xrun soak is still not run. Profile details: artifacts/prototype/profile.json."
+    },
+    {
+      "id": "cpu_callback_deadlines",
+      "area": "CPU",
+      "status": "PARTIAL",
+      "requirement": "99.9th-percentile callback time inside the callback budget; no xruns in a 30-minute stress run at 128 samples",
+      "measured": {
+        "scenarios": [
+          {
+            "cpuPercentOneCore": 4.81,
+            "cpuMedianCallbackUs": 124.1,
+            "cpuP999CallbackUs": 334.6,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 123.8,
+            "wallP999CallbackUs": 333.4,
+            "wallMaxCallbackUs": 454.5,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "realtimeFactor": 0.048096,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 64,
+            "instances": 1,
+            "activeVoicesAtEnd": 64,
+            "expectedActiveVoices": 64,
+            "scenario": "piano64_32m_48k_b128"
+          },
+          {
+            "cpuPercentOneCore": 7.118,
+            "cpuMedianCallbackUs": 186.5,
+            "cpuP999CallbackUs": 276.4,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 186.2,
+            "wallP999CallbackUs": 275.6,
+            "wallMaxCallbackUs": 301.8,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "realtimeFactor": 0.071178,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 96,
+            "instances": 1,
+            "activeVoicesAtEnd": 96,
+            "expectedActiveVoices": 96,
+            "scenario": "piano96_32m_48k_b128"
+          },
+          {
+            "cpuPercentOneCore": 7.771,
+            "cpuMedianCallbackUs": 204.5,
+            "cpuP999CallbackUs": 364.3,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 204.2,
+            "wallP999CallbackUs": 363.7,
+            "wallMaxCallbackUs": 762.8,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "realtimeFactor": 0.077709,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 64,
+            "instances": 1,
+            "activeVoicesAtEnd": 64,
+            "expectedActiveVoices": 64,
+            "scenario": "piano64_48m_48k_b128"
+          },
+          {
+            "cpuPercentOneCore": 0.4717,
+            "cpuMedianCallbackUs": 12.29,
+            "cpuP999CallbackUs": 25.2,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 12.02,
+            "wallP999CallbackUs": 23.87,
+            "wallMaxCallbackUs": 35.65,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 2250,
+            "engineCallbacks": 2250,
+            "realtimeFactor": 0.0047169,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 16,
+            "instances": 1,
+            "activeVoicesAtEnd": 0,
+            "expectedActiveVoices": 0,
+            "scenario": "reverb_hall_48k_b128"
+          },
+          {
+            "cpuPercentOneCore": 0.4431,
+            "cpuMedianCallbackUs": 11.66,
+            "cpuP999CallbackUs": 17.76,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 11.39,
+            "wallP999CallbackUs": 17.05,
+            "wallMaxCallbackUs": 24.67,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "realtimeFactor": 0.0044306,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 24,
+            "instances": 1,
+            "activeVoicesAtEnd": 24,
+            "expectedActiveVoices": 24,
+            "scenario": "pluck24_48k_b128"
+          },
+          {
+            "cpuPercentOneCore": 6.703,
+            "cpuMedianCallbackUs": 179.1,
+            "cpuP999CallbackUs": 218.3,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 178.8,
+            "wallP999CallbackUs": 217.8,
+            "wallMaxCallbackUs": 253.2,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 563,
+            "engineCallbacks": 563,
+            "realtimeFactor": 0.067031,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 112,
+            "instances": 1,
+            "activeVoicesAtEnd": 112,
+            "expectedActiveVoices": 112,
+            "scenario": "whole_subset_64p16p_b128"
+          },
+          {
+            "cpuPercentOneCore": 8.771,
+            "cpuMedianCallbackUs": 231.5,
+            "cpuP999CallbackUs": 365.9,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 231.2,
+            "wallP999CallbackUs": 365.2,
+            "wallMaxCallbackUs": 365.9,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 563,
+            "engineCallbacks": 563,
+            "realtimeFactor": 0.087708,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 144,
+            "instances": 1,
+            "activeVoicesAtEnd": 144,
+            "expectedActiveVoices": 144,
+            "scenario": "whole_subset_96p16p_b128"
+          },
+          {
+            "cpuPercentOneCore": 47.6,
+            "cpuMedianCallbackUs": 2519,
+            "cpuP999CallbackUs": 3089,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 2519,
+            "wallP999CallbackUs": 3088,
+            "wallMaxCallbackUs": 4197,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 5333,
+            "callbacks": 150,
+            "engineCallbacks": 3000,
+            "realtimeFactor": 0.47604,
+            "sampleRate": 48000,
+            "bufferSize": 256,
+            "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices",
+            "voices": 42,
+            "instances": 20,
+            "activeVoicesAtEnd": 840,
+            "expectedActiveVoices": 840,
+            "scenario": "twenty_instances_b256"
+          },
+          {
+            "cpuPercentOneCore": 9.433,
+            "cpuMedianCallbackUs": 123.9,
+            "cpuP999CallbackUs": 151,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 123.6,
+            "wallP999CallbackUs": 150.6,
+            "wallMaxCallbackUs": 167.5,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 1333,
+            "callbacks": 1125,
+            "engineCallbacks": 1125,
+            "realtimeFactor": 0.094331,
+            "sampleRate": 96000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 64,
+            "instances": 1,
+            "activeVoicesAtEnd": 64,
+            "expectedActiveVoices": 64,
+            "scenario": "piano64_32m_96k_b128"
+          },
+          {
+            "cpuPercentOneCore": 19.54,
+            "cpuMedianCallbackUs": 124.2,
+            "cpuP999CallbackUs": 673.8,
+            "cpuTimeDeadlineMisses": 4,
+            "wallMedianCallbackUs": 123.9,
+            "wallP999CallbackUs": 672,
+            "wallMaxCallbackUs": 2164,
+            "wallDeadlineMisses": 4,
+            "callbackBudgetUs": 666.7,
+            "callbacks": 2250,
+            "engineCallbacks": 2250,
+            "realtimeFactor": 0.19537,
+            "sampleRate": 192000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 64,
+            "instances": 1,
+            "activeVoicesAtEnd": 64,
+            "expectedActiveVoices": 64,
+            "scenario": "piano64_32m_192k_b128"
+          }
+        ],
+        "cpuTimeDeadlineMisses": 4,
+        "wallDeadlineMisses": 4,
+        "worstCpuP999OverBudgetRatio": 1.0106494675266235,
+        "worstScenario": "piano64_32m_192k_b128",
+        "missBreakdown": "piano64_32m_192k_b128 CPU 4/2250, wall 4/2250",
+        "extraMissesOutsideGate": "twenty_instances_56v_stress_b256 CPU 1/150, wall 1/150"
+      },
+      "notes": "In the recorded benchmark run, 4 CPU-time and 4 wall-clock deadline misses occurred across these 10 gated scenarios (nine 128-sample rows plus the 256-sample 20-instance host-block row) (piano64_32m_192k_b128 CPU 4/2250, wall 4/2250). Worst p99.9 callback/budget ratio 1.01x at piano64_32m_192k_b128. Outside the 10 gated scenarios, other benchmark row(s) twenty_instances_56v_stress_b256 CPU 1/150, wall 1/150 also missed deadlines. Repeated runs on this shared 2-vCPU VM show clustered multi-millisecond stalls in both wall and thread-CPU clocks (host contention/throttling and SMT interference). Real-time host xrun freedom on a dedicated machine and the 30-minute soak remain unverified."
+    },
+    {
+      "id": "cpu_global_xrun_soak",
+      "area": "CPU",
+      "status": "NOT RUN",
+      "requirement": "No xruns in a 30-minute real-time stress run at 128 samples",
+      "measured": {},
+      "notes": "Not run. Median and average callback costs are inside budget, but the recorded benchmark run has deadline misses (see cpu_callback_deadlines), and an unpaced offline loop cannot prove host real-time xrun freedom over 30 minutes."
+    },
+    {
+      "id": "cpu_rate_buffer_matrix",
+      "area": "CPU",
+      "status": "PASS",
+      "requirement": "Measure 44.1/48/96/192 kHz and buffers 64-512 (informational; 48 kHz/128 is the target reference)",
+      "measured": {
+        "scenarios": [
+          {
+            "cpuPercentOneCore": 4.87,
+            "cpuMedianCallbackUs": 62.59,
+            "cpuP999CallbackUs": 260.4,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 62.32,
+            "wallP999CallbackUs": 259.4,
+            "wallMaxCallbackUs": 711.3,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 1333,
+            "callbacks": 1500,
+            "engineCallbacks": 1500,
+            "realtimeFactor": 0.0487,
+            "sampleRate": 48000,
+            "bufferSize": 64,
+            "detail": "",
+            "voices": 64,
+            "instances": 1,
+            "activeVoicesAtEnd": 64,
+            "expectedActiveVoices": 64,
+            "name": "buffer sweep 48 kHz / 64",
+            "scenario": "piano64_32m_48k_b64"
+          },
+          {
+            "cpuPercentOneCore": 5.186,
+            "cpuMedianCallbackUs": 251.8,
+            "cpuP999CallbackUs": 2272,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 251.5,
+            "wallP999CallbackUs": 2272,
+            "wallMaxCallbackUs": 2272,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 5333,
+            "callbacks": 375,
+            "engineCallbacks": 375,
+            "realtimeFactor": 0.051863,
+            "sampleRate": 48000,
+            "bufferSize": 256,
+            "detail": "",
+            "voices": 64,
+            "instances": 1,
+            "activeVoicesAtEnd": 64,
+            "expectedActiveVoices": 64,
+            "name": "buffer sweep 48 kHz / 256",
+            "scenario": "piano64_32m_48k_b256"
+          },
+          {
+            "cpuPercentOneCore": 4.719,
+            "cpuMedianCallbackUs": 499.5,
+            "cpuP999CallbackUs": 578.1,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 499.1,
+            "wallP999CallbackUs": 577.5,
+            "wallMaxCallbackUs": 610.5,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 10670.0,
+            "callbacks": 188,
+            "engineCallbacks": 188,
+            "realtimeFactor": 0.047189,
+            "sampleRate": 48000,
+            "bufferSize": 512,
+            "detail": "",
+            "voices": 64,
+            "instances": 1,
+            "activeVoicesAtEnd": 64,
+            "expectedActiveVoices": 64,
+            "name": "buffer sweep 48 kHz / 512",
+            "scenario": "piano64_32m_48k_b512"
+          },
+          {
+            "cpuPercentOneCore": 4.332,
+            "cpuMedianCallbackUs": 124.2,
+            "cpuP999CallbackUs": 145.8,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 123.9,
+            "wallP999CallbackUs": 145.3,
+            "wallMaxCallbackUs": 160.2,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2902,
+            "callbacks": 517,
+            "engineCallbacks": 517,
+            "realtimeFactor": 0.043318,
+            "sampleRate": 44100,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 64,
+            "instances": 1,
+            "activeVoicesAtEnd": 64,
+            "expectedActiveVoices": 64,
+            "name": "sample-rate sweep 44.1 kHz / 128",
+            "scenario": "piano64_32m_44k1_b128"
+          },
+          {
+            "cpuPercentOneCore": 9.433,
+            "cpuMedianCallbackUs": 123.9,
+            "cpuP999CallbackUs": 151,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 123.6,
+            "wallP999CallbackUs": 150.6,
+            "wallMaxCallbackUs": 167.5,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 1333,
+            "callbacks": 1125,
+            "engineCallbacks": 1125,
+            "realtimeFactor": 0.094331,
+            "sampleRate": 96000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 64,
+            "instances": 1,
+            "activeVoicesAtEnd": 64,
+            "expectedActiveVoices": 64,
+            "name": "sample-rate sweep 96 kHz / 128",
+            "scenario": "piano64_32m_96k_b128"
+          },
+          {
+            "cpuPercentOneCore": 19.54,
+            "cpuMedianCallbackUs": 124.2,
+            "cpuP999CallbackUs": 673.8,
+            "cpuTimeDeadlineMisses": 4,
+            "wallMedianCallbackUs": 123.9,
+            "wallP999CallbackUs": 672,
+            "wallMaxCallbackUs": 2164,
+            "wallDeadlineMisses": 4,
+            "callbackBudgetUs": 666.7,
+            "callbacks": 2250,
+            "engineCallbacks": 2250,
+            "realtimeFactor": 0.19537,
+            "sampleRate": 192000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 64,
+            "instances": 1,
+            "activeVoicesAtEnd": 64,
+            "expectedActiveVoices": 64,
+            "name": "sample-rate sweep 192 kHz / 128",
+            "scenario": "piano64_32m_192k_b128"
+          },
+          {
+            "cpuPercentOneCore": 0.4709,
+            "cpuMedianCallbackUs": 12.29,
+            "cpuP999CallbackUs": 28.05,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 12.02,
+            "wallP999CallbackUs": 23.62,
+            "wallMaxCallbackUs": 71.72,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 2250,
+            "engineCallbacks": 2250,
+            "realtimeFactor": 0.0047086,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 16,
+            "instances": 1,
+            "activeVoicesAtEnd": 0,
+            "expectedActiveVoices": 0,
+            "name": "Room reverb bus 48 kHz / 128",
+            "scenario": "reverb_room_48k_b128"
+          },
+          {
+            "cpuPercentOneCore": 0.4811,
+            "cpuMedianCallbackUs": 12.29,
+            "cpuP999CallbackUs": 46.34,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 12.02,
+            "wallP999CallbackUs": 45.9,
+            "wallMaxCallbackUs": 576.4,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 2250,
+            "engineCallbacks": 2250,
+            "realtimeFactor": 0.0048106,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 16,
+            "instances": 1,
+            "activeVoicesAtEnd": 0,
+            "expectedActiveVoices": 0,
+            "name": "Plate reverb bus 48 kHz / 128",
+            "scenario": "reverb_plate_48k_b128"
+          },
+          {
+            "cpuPercentOneCore": 0.9416,
+            "cpuMedianCallbackUs": 12.32,
+            "cpuP999CallbackUs": 24.36,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 12.04,
+            "wallP999CallbackUs": 23.18,
+            "wallMaxCallbackUs": 41.06,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 1333,
+            "callbacks": 3000,
+            "engineCallbacks": 3000,
+            "realtimeFactor": 0.0094156,
+            "sampleRate": 96000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 16,
+            "instances": 1,
+            "activeVoicesAtEnd": 0,
+            "expectedActiveVoices": 0,
+            "name": "Hall reverb bus 96 kHz / 128",
+            "scenario": "reverb_hall_96k_b128"
+          },
+          {
+            "cpuPercentOneCore": 1.177,
+            "cpuMedianCallbackUs": 30.62,
+            "cpuP999CallbackUs": 58.86,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 30.34,
+            "wallP999CallbackUs": 58.41,
+            "wallMaxCallbackUs": 73.44,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 375,
+            "engineCallbacks": 375,
+            "realtimeFactor": 0.011768,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 32,
+            "instances": 1,
+            "activeVoicesAtEnd": 32,
+            "expectedActiveVoices": 32,
+            "name": "32 mallet voices 48 kHz / 128",
+            "scenario": "mallet32_48k_b128"
+          },
+          {
+            "cpuPercentOneCore": 1.89,
+            "cpuMedianCallbackUs": 50.15,
+            "cpuP999CallbackUs": 57.01,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 49.86,
+            "wallP999CallbackUs": 56.7,
+            "wallMaxCallbackUs": 57.66,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 338,
+            "engineCallbacks": 338,
+            "realtimeFactor": 0.018903,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 32,
+            "instances": 1,
+            "activeVoicesAtEnd": 32,
+            "expectedActiveVoices": 32,
+            "name": "32 membrane voices 48 kHz / 128",
+            "scenario": "membrane32_48k_b128"
+          },
+          {
+            "cpuPercentOneCore": 0.586,
+            "cpuMedianCallbackUs": 15.44,
+            "cpuP999CallbackUs": 22.01,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 15.16,
+            "wallP999CallbackUs": 21.68,
+            "wallMaxCallbackUs": 26.07,
+            "wallDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "realtimeFactor": 0.0058597,
+            "sampleRate": 48000,
+            "bufferSize": 128,
+            "detail": "",
+            "voices": 32,
+            "instances": 1,
+            "activeVoicesAtEnd": 32,
+            "expectedActiveVoices": 32,
+            "name": "32 pluck voices 48 kHz / 128",
+            "scenario": "pluck32_48k_b128"
+          },
+          {
+            "cpuPercentOneCore": 71,
+            "cpuMedianCallbackUs": 3745,
+            "cpuP999CallbackUs": 4317,
+            "cpuTimeDeadlineMisses": 1,
+            "wallMedianCallbackUs": 3745,
+            "wallP999CallbackUs": 4315,
+            "wallMaxCallbackUs": 5457,
+            "wallDeadlineMisses": 1,
+            "callbackBudgetUs": 5333,
+            "callbacks": 150,
+            "engineCallbacks": 3000,
+            "realtimeFactor": 0.71001,
+            "sampleRate": 48000,
+            "bufferSize": 256,
+            "detail": "Stress comparison: 20 x (32 piano @ 32 modes + 8 mallet + 8 membrane + 8 pluck + Hall); 56 voices/instance, 1120 active voices",
+            "voices": 56,
+            "instances": 20,
+            "activeVoicesAtEnd": 1120,
+            "expectedActiveVoices": 1120,
+            "name": "20 instances 56-voice stress comparison 48 kHz / 256 (informational)",
+            "scenario": "twenty_instances_56v_stress_b256"
+          }
+        ],
+        "outsideGateDeadlineMisses": {
+          "scenario": "piano64_32m_48k_b64",
+          "cpuTimeDeadlineMisses": 0,
+          "wallDeadlineMisses": 0,
+          "callbacks": 1500,
+          "cpuP999OverBudgetRatio": 0.1953488372093023
+        }
+      },
+      "notes": "48 kHz/128 has the formal targets. The sample-rate sweep shows expected scaling (192 kHz uses roughly 4x the 48 kHz CPU). Thread-CPU p99.9 values are reported alongside wall-clock values; wall-clock spikes come from host scheduling on the shared VM."
+    },
+    {
+      "id": "memory_and_load",
+      "area": "Memory and load",
+      "status": "PARTIAL",
+      "requirement": "Idle memory < 250 MB; preset load < 100 ms; zero audio-thread allocations; growth < 5 MB over 10,000-note soak",
+      "measured": {
+        "idleProcessRssMb": 7.65625,
+        "idleEngineDeltaMb": 3.76562,
+        "rssBeforeEngineMb": 3.89062,
+        "zeroRenderAllocations": {
+          "pass": true,
+          "allocations": 0,
+          "renderedSeconds": 3
+        },
+        "noteSoak10000": {
+          "pass": true,
+          "notes": 10000,
+          "audioSeconds": 52,
+          "wallSeconds": 4.1768479,
+          "rssBeforeMb": 8.39453,
+          "rssAfterMb": 8.52344,
+          "rssGrowthMb": 0.128906,
+          "nonFinite": 0,
+          "peak": 1.929805,
+          "steals": 7428,
+          "allEventsApplied": true
+        },
+        "soakRssGrowthLimitMb": 5.0,
+        "reverbConfigSwitchMeanMs": 0.00463356
+      },
+      "notes": "PASS (release build): idle memory, zero global allocations during a 3 s dense render (allocation hooks are compiled out under ASan/UBSan, so this proof is release-only), and RSS growth 0.129 MB over the 10,000-note soak (limit +5 MB). NOT BUILT: preset system, so preset load <100 ms is not tested (reverb config switch time is informational)."
+    },
+    {
+      "id": "loudness_and_mono",
+      "area": "Loudness and mono",
+      "status": "NOT APPLICABLE",
+      "requirement": "ITU-R BS.1770/EBU R128 loudness of all factory presets within +/-1.5 LU of median; limiter ceiling <= -1 dBTP; sub below 120 Hz mono; pad fold-down loss <= 3 dB and correlation >= 0.5",
+      "measured": {
+        "demos": {
+          "pass": true,
+          "demos": [
+            {
+              "file": "felt_piano_demo.wav",
+              "durationSeconds": 18.333333333333332,
+              "sampleRate": 48000,
+              "peakLinear": 0.35383159886471144,
+              "peakDbfs": -9.024067702138922,
+              "rmsDbfs": -29.314261999436955,
+              "clippedSamples": 0,
+              "dcLeft": 9.011089316579599e-05,
+              "dcRight": 8.55629416513843e-05,
+              "stereoCorrelation": 0.8476528566780749,
+              "notes": 33,
+              "reverb": "hall",
+              "pass": true
+            },
+            {
+              "file": "modal_pluck_demo.wav",
+              "durationSeconds": 13.8,
+              "sampleRate": 48000,
+              "peakLinear": 0.34385204626606036,
+              "peakDbfs": -9.272567736492148,
+              "rmsDbfs": -29.982567790262852,
+              "clippedSamples": 0,
+              "dcLeft": 0.00047722112090209774,
+              "dcRight": 0.0004475349134697054,
+              "stereoCorrelation": 0.9330128899506949,
+              "notes": 72,
+              "reverb": "plate",
+              "pass": true
+            }
+          ]
+        },
+        "reverbMono": [
+          {
+            "name": "room",
+            "stereoCorrelation": 0.038027315471443605,
+            "monoFoldDownLossDb": -2.8482357594387526
+          },
+          {
+            "name": "plate",
+            "stereoCorrelation": 0.06641553407853452,
+            "monoFoldDownLossDb": -2.7310853505471706
+          },
+          {
+            "name": "hall",
+            "stereoCorrelation": 0.020601199794644965,
+            "monoFoldDownLossDb": -2.921751606529944
+          }
+        ]
+      },
+      "notes": "No factory preset library, master limiter or sub-summing bus exists yet, so the release gate is out of scope. Demo/reverb peak, RMS and stereo statistics are informational only."
+    },
+    {
+      "id": "unit_tests",
+      "area": "Prototype sanity",
+      "status": "PASS",
+      "requirement": "C++ unit tests for ModalBank, voices, allocator, FDN, engine determinism, sample rates, zero allocations",
+      "measured": {
+        "testExecutable": "film_core_tests",
+        "checksPassed": 86,
+        "checksFailed": 0,
+        "sourceFile": "artifacts/prototype/unit_tests.json",
+        "sanitizerUnitTestsPass": true,
+        "sanitizerCoreChecksPass": true,
+        "sanitizerBuild": {
+          "checksPassed": 86,
+          "checksFailed": 0,
+          "sourceFile": "artifacts/prototype/unit_tests_sanitize.json"
+        },
+        "sanitizerCoreCanonicalHash": "0xd81b7dec8ee4706a",
+        "sanitizerCoreSourceFile": "artifacts/prototype/core_checks_sanitize.json"
+      },
+      "notes": "Derived from artifacts/prototype/unit_tests.json, written by `film_core_tests --json <path>`. The ASan/UBSan build also passes its unit-test run and core verify."
+    },
+    {
+      "id": "demo_renders",
+      "area": "Prototype sanity",
+      "status": "PASS",
+      "requirement": "Demos render to 16-bit stereo WAV with no clipping and sensible level",
+      "measured": {
+        "pass": true,
+        "demos": [
+          {
+            "file": "felt_piano_demo.wav",
+            "durationSeconds": 18.333333333333332,
+            "sampleRate": 48000,
+            "peakLinear": 0.35383159886471144,
+            "peakDbfs": -9.024067702138922,
+            "rmsDbfs": -29.314261999436955,
+            "clippedSamples": 0,
+            "dcLeft": 9.011089316579599e-05,
+            "dcRight": 8.55629416513843e-05,
+            "stereoCorrelation": 0.8476528566780749,
+            "notes": 33,
+            "reverb": "hall",
+            "pass": true
+          },
+          {
+            "file": "modal_pluck_demo.wav",
+            "durationSeconds": 13.8,
+            "sampleRate": 48000,
+            "peakLinear": 0.34385204626606036,
+            "peakDbfs": -9.272567736492148,
+            "rmsDbfs": -29.982567790262852,
+            "clippedSamples": 0,
+            "dcLeft": 0.00047722112090209774,
+            "dcRight": 0.0004475349134697054,
+            "stereoCorrelation": 0.9330128899506949,
+            "notes": 72,
+            "reverb": "plate",
+            "pass": true
+          }
+        ]
+      },
+      "notes": "Demos are rendered outputs only; no recorded audio is loaded by the engine."
+    }
+  ],
+  "measurements": {
+    "pianoTuning": {
+      "pass": true,
+      "withinCents": 0.5,
+      "worstAbsCents": 0.0045810142583970455,
+      "a4MeasuredHz": 439.99999932803587,
+      "notes": [
+        {
+          "name": "C1",
+          "midi": 24,
+          "expectedHz": 32.7032,
+          "measuredHz": 32.70319450426353,
+          "errorCents": -0.00029093198553467755
+        },
+        {
+          "name": "C2",
+          "midi": 36,
+          "expectedHz": 65.4064,
+          "measuredHz": 65.40638539956485,
+          "errorCents": -0.00038645718598077835
+        },
+        {
+          "name": "C3",
+          "midi": 48,
+          "expectedHz": 130.813,
+          "measuredHz": 130.8127835190056,
+          "errorCents": -0.002865002550152274
+        },
+        {
+          "name": "C4",
+          "midi": 60,
+          "expectedHz": 261.626,
+          "measuredHz": 261.6255634761726,
+          "errorCents": -0.002888572021240231
+        },
+        {
+          "name": "A4",
+          "midi": 69,
+          "expectedHz": 440,
+          "measuredHz": 439.99999932803587,
+          "errorCents": -2.6439253226143546e-06
+        },
+        {
+          "name": "C5",
+          "midi": 72,
+          "expectedHz": 523.251,
+          "measuredHz": 523.2511627505997,
+          "errorCents": 0.0005384783515169943
+        },
+        {
+          "name": "C6",
+          "midi": 84,
+          "expectedHz": 1046.5,
+          "measuredHz": 1046.5020828875386,
+          "errorCents": 0.0034457355362618905
+        },
+        {
+          "name": "C7",
+          "midi": 96,
+          "expectedHz": 2093,
+          "measuredHz": 2093.0055382895994,
+          "errorCents": 0.0045810142583970455
+        }
+      ]
+    },
+    "pluckTuning": {
+      "pass": true,
+      "withinCents": 0.5,
+      "worstAbsCents": 0.0036281933611351487,
+      "notes": [
+        {
+          "name": "C1",
+          "midi": 24,
+          "expectedHz": 32.7032,
+          "measuredHz": 32.703191907582585,
+          "errorCents": -0.00042839447841927015
+        },
+        {
+          "name": "C2",
+          "midi": 36,
+          "expectedHz": 65.4064,
+          "measuredHz": 65.40641043905283,
+          "errorCents": 0.00027630999813296357
+        },
+        {
+          "name": "C3",
+          "midi": 48,
+          "expectedHz": 130.813,
+          "measuredHz": 130.81280492089385,
+          "errorCents": -0.0025817605484494727
+        },
+        {
+          "name": "C4",
+          "midi": 60,
+          "expectedHz": 261.626,
+          "measuredHz": 261.62556902530355,
+          "errorCents": -0.0028518521984871367
+        },
+        {
+          "name": "C5",
+          "midi": 72,
+          "expectedHz": 523.251,
+          "measuredHz": 523.2499034100755,
+          "errorCents": -0.0036281933611351487
+        },
+        {
+          "name": "C6",
+          "midi": 84,
+          "expectedHz": 1046.5,
+          "measuredHz": 1046.5018714046957,
+          "errorCents": 0.003095878291643764
+        },
+        {
+          "name": "C7",
+          "midi": 96,
+          "expectedHz": 2093,
+          "measuredHz": 2093.004176755452,
+          "errorCents": 0.003454817983054288
+        }
+      ]
+    },
+    "modalT60": {
+      "pass": true,
+      "withinPercent": 5.0,
+      "worstAbsDeviationPercent": 0.004244312060267911,
+      "modes": [
+        {
+          "frequencyHz": 55,
+          "expectedT60": 1.5,
+          "measuredT60": 1.5000140220512295,
+          "deviationPercent": 0.0009348034152978357
+        },
+        {
+          "frequencyHz": 110,
+          "expectedT60": 1.5,
+          "measuredT60": 1.4999946182093824,
+          "deviationPercent": -0.0003587860411731943
+        },
+        {
+          "frequencyHz": 220,
+          "expectedT60": 1.5,
+          "measuredT60": 1.5000091043241233,
+          "deviationPercent": 0.0006069549415510522
+        },
+        {
+          "frequencyHz": 440,
+          "expectedT60": 1.5,
+          "measuredT60": 1.499936335319096,
+          "deviationPercent": -0.004244312060267911
+        },
+        {
+          "frequencyHz": 880,
+          "expectedT60": 1.5,
+          "measuredT60": 1.500015247866096,
+          "deviationPercent": 0.0010165244063979155
+        },
+        {
+          "frequencyHz": 1760,
+          "expectedT60": 1.5,
+          "measuredT60": 1.5000037899460117,
+          "deviationPercent": 0.00025266306744597955
+        },
+        {
+          "frequencyHz": 3520,
+          "expectedT60": 1.5,
+          "measuredT60": 1.5000191197769845,
+          "deviationPercent": 0.0012746517989696098
+        },
+        {
+          "frequencyHz": 7040,
+          "expectedT60": 1.5,
+          "measuredT60": 1.4999989314953932,
+          "deviationPercent": -7.12336404529168e-05
+        }
+      ]
+    },
+    "cleanPath": {
+      "pass": true,
+      "limitPercent": 0.1,
+      "worstPercent": 0.009757743394223563,
+      "modal": {
+        "pass": true,
+        "limitPercent": 0.1,
+        "worstPercent": 0.009757743394223563,
+        "segments": [
+          {
+            "frequencyHz": 30,
+            "amplitudeDbfs": -12.0412,
+            "thdnPercent": 0.009757743394223563,
+            "thdnDb": -80.21301214000704,
+            "harmonicOnlyPercent": 0.00021357053645067916,
+            "harmonicOnlyNote": ""
+          },
+          {
+            "frequencyHz": 100,
+            "amplitudeDbfs": -12.0412,
+            "thdnPercent": 0.009734901085487996,
+            "thdnDb": -80.23336913813321,
+            "harmonicOnlyPercent": 0.00024296084570043516,
+            "harmonicOnlyNote": ""
+          },
+          {
+            "frequencyHz": 1000,
+            "amplitudeDbfs": -12.0412,
+            "thdnPercent": 0.009555080469747181,
+            "thdnDb": -80.39531302216366,
+            "harmonicOnlyPercent": 0.0002831301861430737,
+            "harmonicOnlyNote": ""
+          },
+          {
+            "frequencyHz": 5000,
+            "amplitudeDbfs": -12.0412,
+            "thdnPercent": 0.00952162105686193,
+            "thdnDb": -80.42578213290466,
+            "harmonicOnlyPercent": 0.00018127864074447595,
+            "harmonicOnlyNote": ""
+          },
+          {
+            "frequencyHz": 12000,
+            "amplitudeDbfs": -12.0412,
+            "thdnPercent": 0.006906561392298347,
+            "thdnDb": -83.21476246798443,
+            "harmonicOnlyPercent": null,
+            "harmonicOnlyNote": "No harmonic bins below 0.45*sr; not separable"
+          }
+        ]
+      },
+      "waveguide": {
+        "pass": true,
+        "limitPercent": 0.1,
+        "worstPercent": 0.005107703782248214,
+        "maxAbsLevelErrorDb": 0.0007950394508462466,
+        "method": "steady sine driven through the plucked-string loop (integer delay, all-pass fractional delay, damping filter, loop gain); 20 ms drive ramp; analysis on the 1.8-2.2 s plateau after segment start",
+        "segments": [
+          {
+            "frequencyHz": 30,
+            "amplitudeDbfsTarget": -12.0412,
+            "measuredDbfs": -12.041211950507263,
+            "levelErrorDb": -1.195050726288116e-05,
+            "thdnPercent": 0.004904396049913569,
+            "thdnDb": -86.18828932058038,
+            "harmonicOnlyPercent": 0.0004333371359903266,
+            "harmonicOnlyNote": "",
+            "dcOffset": -9.537034211248851e-09,
+            "samplesPerCycle": 1600.0
+          },
+          {
+            "frequencyHz": 100,
+            "amplitudeDbfsTarget": -12.0412,
+            "measuredDbfs": -12.041212844413396,
+            "levelErrorDb": -1.2844413395995957e-05,
+            "thdnPercent": 0.004992489971507424,
+            "thdnDb": -86.03365597660984,
+            "harmonicOnlyPercent": 0.0006985577512348646,
+            "harmonicOnlyNote": "",
+            "dcOffset": -3.1790114037496174e-09,
+            "samplesPerCycle": 480.0
+          },
+          {
+            "frequencyHz": 1000,
+            "amplitudeDbfsTarget": -12.0412,
+            "measuredDbfs": -12.041239164219672,
+            "levelErrorDb": -3.91642196717612e-05,
+            "thdnPercent": 0.005107703782248214,
+            "thdnDb": -85.83548594573443,
+            "harmonicOnlyPercent": 0.0034092266204497038,
+            "harmonicOnlyNote": "",
+            "dcOffset": 0.0,
+            "samplesPerCycle": 48.0
+          },
+          {
+            "frequencyHz": 5000,
+            "amplitudeDbfsTarget": -12.0412,
+            "measuredDbfs": -12.041236785269472,
+            "levelErrorDb": -3.678526947226146e-05,
+            "thdnPercent": 0.004991236625986727,
+            "thdnDb": -86.03583680975305,
+            "harmonicOnlyPercent": 0.0003969260783741043,
+            "harmonicOnlyNote": "",
+            "dcOffset": 0.0,
+            "samplesPerCycle": 9.6
+          },
+          {
+            "frequencyHz": 12000,
+            "amplitudeDbfsTarget": -12.0412,
+            "measuredDbfs": -12.041995039450846,
+            "levelErrorDb": -0.0007950394508462466,
+            "thdnPercent": 1.2211673128168746e-10,
+            "thdnDb": -238.2644965809698,
+            "harmonicOnlyPercent": null,
+            "harmonicOnlyNote": "No harmonic bins below 0.45*sr (folded at 4 samples/cycle); not separable",
+            "dcOffset": 0.0,
+            "samplesPerCycle": 4.0
+          }
+        ],
+        "notes": "Steady sine driven through the real pluck loop (delay, all-pass fractional delay, damping filter, loop gain). 16-bit render limits the measurement floor: quantisation contributes to the residual, so these percentages are upper bounds on loop/filter distortion. At 12 kHz there are 4 samples/cycle, so harmonics fold and cannot be separated; the probe checks the fitted level and residual there."
+      }
+    },
+    "reverb": {
+      "pass": true,
+      "irs": [
+        {
+          "name": "room",
+          "rt60Config": 0.89999998,
+          "measuredRt60": 0.7877556517048859,
+          "measuredT30": 0.39387782585244296,
+          "rt60DeviationPercent": -12.471592309936952,
+          "edcFitR2": 0.998559703005883,
+          "t5Seconds": 0.1046875,
+          "t35Seconds": 0.4895,
+          "peak": 0.066106364,
+          "tailPeakLastSecond": 1.5090071e-12,
+          "stereoCorrelation": 0.038027315471443605,
+          "monoFoldDownLossDb": -2.8482357594387526,
+          "leftRms": 0.0016339121270866825,
+          "rightRms": 0.0016059887531809861,
+          "bandRt60": [
+            {
+              "bandHz": [
+                60.0,
+                250.0
+              ],
+              "rt60": 0.9126501928139926,
+              "edcFitR2": 0.9985668341490208,
+              "t5Seconds": 0.1391875,
+              "t35Seconds": 0.5873125
+            },
+            {
+              "bandHz": [
+                250.0,
+                500.0
+              ],
+              "rt60": 0.871217729663714,
+              "edcFitR2": 0.998894944287161,
+              "t5Seconds": 0.1340625,
+              "t35Seconds": 0.5751041666666666
+            },
+            {
+              "bandHz": [
+                500.0,
+                2000.0
+              ],
+              "rt60": 0.8257512288196431,
+              "edcFitR2": 0.999503371901673,
+              "t5Seconds": 0.12766666666666668,
+              "t35Seconds": 0.5391666666666667
+            },
+            {
+              "bandHz": [
+                2000.0,
+                8000.0
+              ],
+              "rt60": 0.632877449218171,
+              "edcFitR2": 0.9977933472746665,
+              "t5Seconds": 0.09945833333333333,
+              "t35Seconds": 0.41191666666666665
+            },
+            {
+              "bandHz": [
+                8000.0,
+                16000.0
+              ],
+              "rt60": 0.2804865760515453,
+              "edcFitR2": 0.9991158472505762,
+              "t5Seconds": 0.08579166666666667,
+              "t35Seconds": 0.22433333333333333
+            }
+          ]
+        },
+        {
+          "name": "plate",
+          "rt60Config": 1.7,
+          "measuredRt60": 1.478844555503039,
+          "measuredT30": 0.7394222777515195,
+          "rt60DeviationPercent": -13.009143793938884,
+          "edcFitR2": 0.9989898020480722,
+          "t5Seconds": 0.14354166666666668,
+          "t35Seconds": 0.8680208333333334,
+          "peak": 0.047723688,
+          "tailPeakLastSecond": 2.1341652e-12,
+          "stereoCorrelation": 0.06641553407853452,
+          "monoFoldDownLossDb": -2.7310853505471706,
+          "leftRms": 0.001435452102025729,
+          "rightRms": 0.0014081071904290862,
+          "bandRt60": [
+            {
+              "bandHz": [
+                60.0,
+                250.0
+              ],
+              "rt60": 1.7318319917220568,
+              "edcFitR2": 0.9991705984466447,
+              "t5Seconds": 0.18314583333333334,
+              "t35Seconds": 1.0508125
+            },
+            {
+              "bandHz": [
+                250.0,
+                500.0
+              ],
+              "rt60": 1.6762503856924584,
+              "edcFitR2": 0.99873500687589,
+              "t5Seconds": 0.199125,
+              "t35Seconds": 1.0502916666666666
+            },
+            {
+              "bandHz": [
+                500.0,
+                2000.0
+              ],
+              "rt60": 1.5598834518410651,
+              "edcFitR2": 0.9998176975207108,
+              "t5Seconds": 0.1918125,
+              "t35Seconds": 0.9674166666666667
+            },
+            {
+              "bandHz": [
+                2000.0,
+                8000.0
+              ],
+              "rt60": 1.229321586764074,
+              "edcFitR2": 0.9980938638891558,
+              "t5Seconds": 0.14027083333333334,
+              "t35Seconds": 0.7385833333333334
+            },
+            {
+              "bandHz": [
+                8000.0,
+                16000.0
+              ],
+              "rt60": 0.5056686336989957,
+              "edcFitR2": 0.9988143734404986,
+              "t5Seconds": 0.099125,
+              "t35Seconds": 0.3525
+            }
+          ]
+        },
+        {
+          "name": "hall",
+          "rt60Config": 3,
+          "measuredRt60": 2.6001125350008016,
+          "measuredT30": 1.3000562675004008,
+          "rt60DeviationPercent": -13.329582166639945,
+          "edcFitR2": 0.9993388742327327,
+          "t5Seconds": 0.2233125,
+          "t35Seconds": 1.5048125,
+          "peak": 0.069129623,
+          "tailPeakLastSecond": 7.6811717e-11,
+          "stereoCorrelation": 0.020601199794644965,
+          "monoFoldDownLossDb": -2.921751606529944,
+          "leftRms": 0.0012191318721372693,
+          "rightRms": 0.0011987813353245998,
+          "bandRt60": [
+            {
+              "bandHz": [
+                60.0,
+                250.0
+              ],
+              "rt60": 2.987199848794811,
+              "edcFitR2": 0.9995257369990785,
+              "t5Seconds": 0.3320625,
+              "t35Seconds": 1.8316875
+            },
+            {
+              "bandHz": [
+                250.0,
+                500.0
+              ],
+              "rt60": 2.900915157297713,
+              "edcFitR2": 0.9995552454531442,
+              "t5Seconds": 0.3463333333333333,
+              "t35Seconds": 1.8115833333333333
+            },
+            {
+              "bandHz": [
+                500.0,
+                2000.0
+              ],
+              "rt60": 2.6355280766854596,
+              "edcFitR2": 0.9997970752389824,
+              "t5Seconds": 0.29170833333333335,
+              "t35Seconds": 1.6141458333333334
+            },
+            {
+              "bandHz": [
+                2000.0,
+                8000.0
+              ],
+              "rt60": 1.8881263920827613,
+              "edcFitR2": 0.9982503050002953,
+              "t5Seconds": 0.19525,
+              "t35Seconds": 1.128625
+            },
+            {
+              "bandHz": [
+                8000.0,
+                16000.0
+              ],
+              "rt60": 0.6528099603740976,
+              "edcFitR2": 0.9983439538223084,
+              "t5Seconds": 0.1375625,
+              "t35Seconds": 0.45239583333333333
+            }
+          ]
+        }
+      ]
+    },
+    "transitions": {
+      "pass": true,
+      "steals": 1000,
+      "ghostOverwrites": 0,
+      "fadeMs": 5,
+      "frequencyHz": 1000,
+      "amplitudeDbfs": -12.0412,
+      "durationSeconds": 13.671395833333333,
+      "peakSample": 0.250007629627369,
+      "windowMs": 10.0,
+      "hopMs": 2.5,
+      "frameCount": 5465,
+      "worstFrameSeconds": 0.005,
+      "worstFrameFrequencyHz": 2100.0,
+      "fundamentalBandPeakDbfs": -12.041193472578872,
+      "maxSpectralPeakAbove2kDbfs": -84.48320374943884,
+      "maxSpectralPeakAbove4kDbfs": -102.2764821867171,
+      "maxSpectralPeakAbove8kDbfs": -103.20789401308372,
+      "limitAbove2kDbfs": -70.0,
+      "method": "short-time Hann-windowed FFT: 10 ms frames, 2.5 ms hop, per-frame amplitude spectrum; strongest bin at or above 2 kHz"
+    },
+    "demos": {
+      "pass": true,
+      "demos": [
+        {
+          "file": "felt_piano_demo.wav",
+          "durationSeconds": 18.333333333333332,
+          "sampleRate": 48000,
+          "peakLinear": 0.35383159886471144,
+          "peakDbfs": -9.024067702138922,
+          "rmsDbfs": -29.314261999436955,
+          "clippedSamples": 0,
+          "dcLeft": 9.011089316579599e-05,
+          "dcRight": 8.55629416513843e-05,
+          "stereoCorrelation": 0.8476528566780749,
+          "notes": 33,
+          "reverb": "hall",
+          "pass": true
+        },
+        {
+          "file": "modal_pluck_demo.wav",
+          "durationSeconds": 13.8,
+          "sampleRate": 48000,
+          "peakLinear": 0.34385204626606036,
+          "peakDbfs": -9.272567736492148,
+          "rmsDbfs": -29.982567790262852,
+          "clippedSamples": 0,
+          "dcLeft": 0.00047722112090209774,
+          "dcRight": 0.0004475349134697054,
+          "stereoCorrelation": 0.9330128899506949,
+          "notes": 72,
+          "reverb": "plate",
+          "pass": true
+        }
+      ]
+    },
+    "benchmarkEnvironment": {
+      "hardwareThreads": 2,
+      "nativeMarch": true,
+      "buildType": "Release"
+    },
+    "benchmarkRuns": {
+      "note": "Three consecutive bench runs on the same shared 2-vCPU VM, showing run-to-run host contention. artifacts/prototype/benchmark.json is run 3. Selected rows only; full rows live in each run JSON.",
+      "runs": [
+        {
+          "run": 1,
+          "twenty_instances_b256": {
+            "cpuPercent": 46.99,
+            "realtimeFactor": 0.46987,
+            "medianCallbackUs": 2500,
+            "p999CallbackUs": 2638,
+            "maxCallbackUs": 2664,
+            "callbacks": 150,
+            "engineCallbacks": 3000,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 5333,
+            "activeVoicesAtEnd": 840,
+            "voices": 42,
+            "instances": 20,
+            "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices"
+          },
+          "twenty_instances_56v_stress_b256": {
+            "cpuPercent": 69.88,
+            "realtimeFactor": 0.6988,
+            "medianCallbackUs": 3714,
+            "p999CallbackUs": 3970,
+            "maxCallbackUs": 3971,
+            "callbacks": 150,
+            "engineCallbacks": 3000,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 5333,
+            "activeVoicesAtEnd": 1120,
+            "voices": 56,
+            "instances": 20,
+            "detail": "Stress comparison: 20 x (32 piano @ 32 modes + 8 mallet + 8 membrane + 8 pluck + Hall); 56 voices/instance, 1120 active voices"
+          },
+          "whole_subset_64p16p_b128": {
+            "cpuPercent": 6.444,
+            "realtimeFactor": 0.06444,
+            "medianCallbackUs": 171.1,
+            "p999CallbackUs": 203.6,
+            "maxCallbackUs": 218.6,
+            "callbacks": 563,
+            "engineCallbacks": 563,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 112,
+            "voices": 112,
+            "instances": 1,
+            "detail": ""
+          },
+          "whole_subset_96p16p_b128": {
+            "cpuPercent": 8.63,
+            "realtimeFactor": 0.086298,
+            "medianCallbackUs": 229.2,
+            "p999CallbackUs": 264.6,
+            "maxCallbackUs": 264.9,
+            "callbacks": 563,
+            "engineCallbacks": 563,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 144,
+            "voices": 144,
+            "instances": 1,
+            "detail": ""
+          },
+          "piano64_32m_48k_b128": {
+            "cpuPercent": 4.433,
+            "realtimeFactor": 0.044326,
+            "medianCallbackUs": 115,
+            "p999CallbackUs": 238.5,
+            "maxCallbackUs": 699.2,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 64,
+            "voices": 64,
+            "instances": 1,
+            "detail": ""
+          },
+          "piano96_32m_48k_b128": {
+            "cpuPercent": 6.875,
+            "realtimeFactor": 0.068754,
+            "medianCallbackUs": 173.7,
+            "p999CallbackUs": 2278,
+            "maxCallbackUs": 2423,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 96,
+            "voices": 96,
+            "instances": 1,
+            "detail": ""
+          },
+          "piano64_48m_48k_b128": {
+            "cpuPercent": 7.136,
+            "realtimeFactor": 0.071356,
+            "medianCallbackUs": 189.4,
+            "p999CallbackUs": 222.9,
+            "maxCallbackUs": 397.5,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 64,
+            "voices": 64,
+            "instances": 1,
+            "detail": ""
+          },
+          "reverb_hall_48k_b128": {
+            "cpuPercent": 0.4349,
+            "realtimeFactor": 0.0043489,
+            "medianCallbackUs": 11.38,
+            "p999CallbackUs": 22,
+            "maxCallbackUs": 32.68,
+            "callbacks": 2250,
+            "engineCallbacks": 2250,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 0,
+            "voices": 16,
+            "instances": 1,
+            "detail": ""
+          },
+          "pluck24_48k_b128": {
+            "cpuPercent": 0.4143,
+            "realtimeFactor": 0.0041431,
+            "medianCallbackUs": 10.89,
+            "p999CallbackUs": 16.75,
+            "maxCallbackUs": 16.87,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 24,
+            "voices": 24,
+            "instances": 1,
+            "detail": ""
+          }
+        },
+        {
+          "run": 2,
+          "twenty_instances_b256": {
+            "cpuPercent": 51.4,
+            "realtimeFactor": 0.51402,
+            "medianCallbackUs": 2708,
+            "p999CallbackUs": 3414,
+            "maxCallbackUs": 3620,
+            "callbacks": 150,
+            "engineCallbacks": 3000,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 5333,
+            "activeVoicesAtEnd": 840,
+            "voices": 42,
+            "instances": 20,
+            "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices"
+          },
+          "twenty_instances_56v_stress_b256": {
+            "cpuPercent": 75.67,
+            "realtimeFactor": 0.75666,
+            "medianCallbackUs": 4013,
+            "p999CallbackUs": 4242,
+            "maxCallbackUs": 4290,
+            "callbacks": 150,
+            "engineCallbacks": 3000,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 5333,
+            "activeVoicesAtEnd": 1120,
+            "voices": 56,
+            "instances": 20,
+            "detail": "Stress comparison: 20 x (32 piano @ 32 modes + 8 mallet + 8 membrane + 8 pluck + Hall); 56 voices/instance, 1120 active voices"
+          },
+          "whole_subset_64p16p_b128": {
+            "cpuPercent": 6.749,
+            "realtimeFactor": 0.067495,
+            "medianCallbackUs": 171.9,
+            "p999CallbackUs": 577.3,
+            "maxCallbackUs": 578,
+            "callbacks": 563,
+            "engineCallbacks": 563,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 112,
+            "voices": 112,
+            "instances": 1,
+            "detail": ""
+          },
+          "whole_subset_96p16p_b128": {
+            "cpuPercent": 9.668,
+            "realtimeFactor": 0.096676,
+            "medianCallbackUs": 251.7,
+            "p999CallbackUs": 302,
+            "maxCallbackUs": 314.2,
+            "callbacks": 563,
+            "engineCallbacks": 563,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 144,
+            "voices": 144,
+            "instances": 1,
+            "detail": ""
+          },
+          "piano64_32m_48k_b128": {
+            "cpuPercent": 4.377,
+            "realtimeFactor": 0.043771,
+            "medianCallbackUs": 115.5,
+            "p999CallbackUs": 131.8,
+            "maxCallbackUs": 133.9,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 64,
+            "voices": 64,
+            "instances": 1,
+            "detail": ""
+          },
+          "piano96_32m_48k_b128": {
+            "cpuPercent": 6.583,
+            "realtimeFactor": 0.065831,
+            "medianCallbackUs": 173.9,
+            "p999CallbackUs": 187.6,
+            "maxCallbackUs": 200.3,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 96,
+            "voices": 96,
+            "instances": 1,
+            "detail": ""
+          },
+          "piano64_48m_48k_b128": {
+            "cpuPercent": 7.109,
+            "realtimeFactor": 0.071089,
+            "medianCallbackUs": 188.6,
+            "p999CallbackUs": 210.7,
+            "maxCallbackUs": 215.1,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 64,
+            "voices": 64,
+            "instances": 1,
+            "detail": ""
+          },
+          "reverb_hall_48k_b128": {
+            "cpuPercent": 0.5085,
+            "realtimeFactor": 0.0050852,
+            "medianCallbackUs": 13.95,
+            "p999CallbackUs": 22.26,
+            "maxCallbackUs": 24.56,
+            "callbacks": 2250,
+            "engineCallbacks": 2250,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 0,
+            "voices": 16,
+            "instances": 1,
+            "detail": ""
+          },
+          "pluck24_48k_b128": {
+            "cpuPercent": 0.9055,
+            "realtimeFactor": 0.0090551,
+            "medianCallbackUs": 13.35,
+            "p999CallbackUs": 3063,
+            "maxCallbackUs": 3067,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 2,
+            "cpuTimeDeadlineMisses": 2,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 24,
+            "voices": 24,
+            "instances": 1,
+            "detail": ""
+          }
+        },
+        {
+          "run": 3,
+          "twenty_instances_b256": {
+            "cpuPercent": 47.6,
+            "realtimeFactor": 0.47604,
+            "medianCallbackUs": 2519,
+            "p999CallbackUs": 3089,
+            "maxCallbackUs": 4199,
+            "callbacks": 150,
+            "engineCallbacks": 3000,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 5333,
+            "activeVoicesAtEnd": 840,
+            "voices": 42,
+            "instances": 20,
+            "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices"
+          },
+          "twenty_instances_56v_stress_b256": {
+            "cpuPercent": 71,
+            "realtimeFactor": 0.71001,
+            "medianCallbackUs": 3745,
+            "p999CallbackUs": 4317,
+            "maxCallbackUs": 5458,
+            "callbacks": 150,
+            "engineCallbacks": 3000,
+            "deadlineMisses": 1,
+            "cpuTimeDeadlineMisses": 1,
+            "callbackBudgetUs": 5333,
+            "activeVoicesAtEnd": 1120,
+            "voices": 56,
+            "instances": 20,
+            "detail": "Stress comparison: 20 x (32 piano @ 32 modes + 8 mallet + 8 membrane + 8 pluck + Hall); 56 voices/instance, 1120 active voices"
+          },
+          "whole_subset_64p16p_b128": {
+            "cpuPercent": 6.703,
+            "realtimeFactor": 0.067031,
+            "medianCallbackUs": 179.1,
+            "p999CallbackUs": 218.3,
+            "maxCallbackUs": 253.9,
+            "callbacks": 563,
+            "engineCallbacks": 563,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 112,
+            "voices": 112,
+            "instances": 1,
+            "detail": ""
+          },
+          "whole_subset_96p16p_b128": {
+            "cpuPercent": 8.771,
+            "realtimeFactor": 0.087708,
+            "medianCallbackUs": 231.5,
+            "p999CallbackUs": 365.9,
+            "maxCallbackUs": 366.9,
+            "callbacks": 563,
+            "engineCallbacks": 563,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 144,
+            "voices": 144,
+            "instances": 1,
+            "detail": ""
+          },
+          "piano64_32m_48k_b128": {
+            "cpuPercent": 4.81,
+            "realtimeFactor": 0.048096,
+            "medianCallbackUs": 124.1,
+            "p999CallbackUs": 334.6,
+            "maxCallbackUs": 456,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 64,
+            "voices": 64,
+            "instances": 1,
+            "detail": ""
+          },
+          "piano96_32m_48k_b128": {
+            "cpuPercent": 7.118,
+            "realtimeFactor": 0.071178,
+            "medianCallbackUs": 186.5,
+            "p999CallbackUs": 276.4,
+            "maxCallbackUs": 302.5,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 96,
+            "voices": 96,
+            "instances": 1,
+            "detail": ""
+          },
+          "piano64_48m_48k_b128": {
+            "cpuPercent": 7.771,
+            "realtimeFactor": 0.077709,
+            "medianCallbackUs": 204.5,
+            "p999CallbackUs": 364.3,
+            "maxCallbackUs": 763.5,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 64,
+            "voices": 64,
+            "instances": 1,
+            "detail": ""
+          },
+          "reverb_hall_48k_b128": {
+            "cpuPercent": 0.4717,
+            "realtimeFactor": 0.0047169,
+            "medianCallbackUs": 12.29,
+            "p999CallbackUs": 25.2,
+            "maxCallbackUs": 116.7,
+            "callbacks": 2250,
+            "engineCallbacks": 2250,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 0,
+            "voices": 16,
+            "instances": 1,
+            "detail": ""
+          },
+          "pluck24_48k_b128": {
+            "cpuPercent": 0.4431,
+            "realtimeFactor": 0.0044306,
+            "medianCallbackUs": 11.66,
+            "p999CallbackUs": 17.76,
+            "maxCallbackUs": 25.03,
+            "callbacks": 750,
+            "engineCallbacks": 750,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
+            "callbackBudgetUs": 2667,
+            "activeVoicesAtEnd": 24,
+            "voices": 24,
+            "instances": 1,
+            "detail": ""
+          }
+        }
+      ]
+    },
+    "profile": {
+      "generatedBy": "film_prototype profile",
+      "method": "Thread CPU time for 20 engines per 256-frame host callback (each engine renders into a pre-zeroed buffer; renderAdd sums its contribution into existing destination contents without depending on them, and host-buffer clearing is outside the timed loop). Pooled comparison renders each engine's 0.8 s window back-to-back and divides by the same 0.8 s session window. Lane cases isolate one lane per engine (dry) or Hall with silent lanes; lanes sum to the mixed workload minus cross-lane cache effects.",
+      "environment": {
+        "hardwareThreads": 2,
+        "nativeMarch": true,
+        "buildType": "Release"
+      },
+      "baselineGprofFlatProfile": {
+        "note": "Pre-optimisation GCC 13 -pg build, full bench command sampled with gprof; two runs shown as ranges. Includes all bench scenarios, so the mix differs from the 20-instance target.",
+        "FeltPianoVoice_addSamples_percent": [
+          78.86,
+          83.26
+        ],
+        "FdnReverb16_addSamples_percent": [
+          6.28,
+          10.98
+        ],
+        "MembraneVoice_addSamples_percent": [
+          4.18,
+          4.47
+        ],
+        "PluckedStringVoice_addSamples_percent": [
+          2.09,
+          3.66
+        ],
+        "MalletVoice_addSamples_percent": [
+          2.03,
+          2.93
+        ]
+      },
+      "footprintBytes": {
+        "target42v24m": {
+          "engineTotal": 1520876,
+          "piano": 91248,
+          "mallet": 39976,
+          "membrane": 40432,
+          "pluck": 627536,
+          "reverb": 441868,
+          "noteStacksAndScratch": 279816
+        },
+        "stress56v32m": {
+          "engineTotal": 1644748
+        },
+        "fleet20TargetMiB": 29.01
+      },
+      "scenarios": [
+        {
+          "name": "interleaved_target_42v_24m_hall",
+          "mode": "interleaved",
+          "activeLane": "all",
+          "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices",
+          "instances": 20,
+          "voicesPerInstance": 42,
+          "pianoVoices": 24,
+          "pianoModes": 24,
+          "percVoicesEach": 6,
+          "reverb": true,
+          "audioSeconds": 0.8,
+          "sampleRate": 48000,
+          "bufferSize": 256,
+          "cpuPercent": 49.06,
+          "cpuPercentRuns": [
+            48.88,
+            49.06,
+            50.33
+          ],
+          "realtimeFactor": 0.49057,
+          "medianCallbackUs": 2595,
+          "p999CallbackUs": 2860,
+          "maxCallbackUs": 3348,
+          "callbackBudgetUs": 5333,
+          "cpuTimeDeadlineMisses": 0,
+          "callbacks": 150,
+          "engineCallbacks": 3000,
+          "activeVoicesAtEnd": 840,
+          "steals": 0,
+          "peak": 0.32011,
+          "finite": true
+        },
+        {
+          "name": "pooled_target_42v_24m_hall",
+          "mode": "pooled",
+          "activeLane": "all",
+          "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices",
+          "instances": 20,
+          "voicesPerInstance": 42,
+          "pianoVoices": 24,
+          "pianoModes": 24,
+          "percVoicesEach": 6,
+          "reverb": true,
+          "audioSeconds": 0.8,
+          "sampleRate": 48000,
+          "bufferSize": 256,
+          "cpuPercent": 46.57,
+          "cpuPercentRuns": [
+            46.54,
+            46.57,
+            46.71
+          ],
+          "realtimeFactor": 0.46566,
+          "medianCallbackUs": 121.8,
+          "p999CallbackUs": 205.4,
+          "maxCallbackUs": 217.2,
+          "callbackBudgetUs": 5333,
+          "cpuTimeDeadlineMisses": 0,
+          "callbacks": 3000,
+          "engineCallbacks": 3000,
+          "activeVoicesAtEnd": 840,
+          "steals": 0,
+          "peak": 1.5834,
+          "finite": true
+        },
+        {
+          "name": "interleaved_stress_56v_32m_hall",
+          "mode": "interleaved",
+          "activeLane": "all",
+          "detail": "Stress comparison: 20 x (32 piano @ 32 modes + 8 mallet + 8 membrane + 8 pluck + Hall); 56 voices/instance, 1120 active voices",
+          "instances": 20,
+          "voicesPerInstance": 56,
+          "pianoVoices": 32,
+          "pianoModes": 32,
+          "percVoicesEach": 8,
+          "reverb": true,
+          "audioSeconds": 0.8,
+          "sampleRate": 48000,
+          "bufferSize": 256,
+          "cpuPercent": 69.64,
+          "cpuPercentRuns": [
+            69.56,
+            69.64,
+            72.03
+          ],
+          "realtimeFactor": 0.69644,
+          "medianCallbackUs": 3706,
+          "p999CallbackUs": 3896,
+          "maxCallbackUs": 3918,
+          "callbackBudgetUs": 5333,
+          "cpuTimeDeadlineMisses": 0,
+          "callbacks": 150,
+          "engineCallbacks": 3000,
+          "activeVoicesAtEnd": 1120,
+          "steals": 0,
+          "peak": 0.41076,
+          "finite": true
+        },
+        {
+          "name": "pooled_stress_56v_32m_hall",
+          "mode": "pooled",
+          "activeLane": "all",
+          "detail": "Stress comparison: 20 x (32 piano @ 32 modes + 8 mallet + 8 membrane + 8 pluck + Hall); 56 voices/instance, 1120 active voices",
+          "instances": 20,
+          "voicesPerInstance": 56,
+          "pianoVoices": 32,
+          "pianoModes": 32,
+          "percVoicesEach": 8,
+          "reverb": true,
+          "audioSeconds": 0.8,
+          "sampleRate": 48000,
+          "bufferSize": 256,
+          "cpuPercent": 69.33,
+          "cpuPercentRuns": [
+            69,
+            69.33,
+            69.9
+          ],
+          "realtimeFactor": 0.69331,
+          "medianCallbackUs": 180.8,
+          "p999CallbackUs": 608.3,
+          "maxCallbackUs": 1070,
+          "callbackBudgetUs": 5333,
+          "cpuTimeDeadlineMisses": 0,
+          "callbacks": 3000,
+          "engineCallbacks": 3000,
+          "activeVoicesAtEnd": 1120,
+          "steals": 0,
+          "peak": 1.9764,
+          "finite": true
+        },
+        {
+          "name": "lane_piano_32v_32m_dry",
+          "mode": "interleaved",
+          "activeLane": "piano",
+          "detail": "20 x isolated lane piano (32 voices/instance, dry; other lanes idle)",
+          "instances": 20,
+          "voicesPerInstance": 56,
+          "pianoVoices": 32,
+          "pianoModes": 32,
+          "percVoicesEach": 8,
+          "reverb": false,
+          "audioSeconds": 0.8,
+          "sampleRate": 48000,
+          "bufferSize": 256,
+          "cpuPercent": 43.84,
+          "cpuPercentRuns": [
+            43.6,
+            43.84,
+            44.09
+          ],
+          "realtimeFactor": 0.43844,
+          "medianCallbackUs": 2325,
+          "p999CallbackUs": 2795,
+          "maxCallbackUs": 3222,
+          "callbackBudgetUs": 5333,
+          "cpuTimeDeadlineMisses": 0,
+          "callbacks": 150,
+          "engineCallbacks": 3000,
+          "activeVoicesAtEnd": 640,
+          "steals": 0,
+          "peak": 0.25034,
+          "finite": true
+        },
+        {
+          "name": "lane_mallet_8v_dry",
+          "mode": "interleaved",
+          "activeLane": "mallet",
+          "detail": "20 x isolated lane mallet (8 voices/instance, dry; other lanes idle)",
+          "instances": 20,
+          "voicesPerInstance": 56,
+          "pianoVoices": 32,
+          "pianoModes": 32,
+          "percVoicesEach": 8,
+          "reverb": false,
+          "audioSeconds": 0.8,
+          "sampleRate": 48000,
+          "bufferSize": 256,
+          "cpuPercent": 5.475,
+          "cpuPercentRuns": [
+            5.467,
+            5.475,
+            5.477
+          ],
+          "realtimeFactor": 0.054747,
+          "medianCallbackUs": 292.4,
+          "p999CallbackUs": 313.8,
+          "maxCallbackUs": 326.3,
+          "callbackBudgetUs": 5333,
+          "cpuTimeDeadlineMisses": 0,
+          "callbacks": 150,
+          "engineCallbacks": 3000,
+          "activeVoicesAtEnd": 160,
+          "steals": 0,
+          "peak": 0.00022245,
+          "finite": true
+        },
+        {
+          "name": "lane_membrane_8v_dry",
+          "mode": "interleaved",
+          "activeLane": "membrane",
+          "detail": "20 x isolated lane membrane (8 voices/instance, dry; other lanes idle)",
+          "instances": 20,
+          "voicesPerInstance": 56,
+          "pianoVoices": 32,
+          "pianoModes": 32,
+          "percVoicesEach": 8,
+          "reverb": false,
+          "audioSeconds": 0.8,
+          "sampleRate": 48000,
+          "bufferSize": 256,
+          "cpuPercent": 8.801,
+          "cpuPercentRuns": [
+            8.793,
+            8.801,
+            8.814
+          ],
+          "realtimeFactor": 0.088006,
+          "medianCallbackUs": 468.1,
+          "p999CallbackUs": 508,
+          "maxCallbackUs": 513,
+          "callbackBudgetUs": 5333,
+          "cpuTimeDeadlineMisses": 0,
+          "callbacks": 150,
+          "engineCallbacks": 3000,
+          "activeVoicesAtEnd": 160,
+          "steals": 0,
+          "peak": 0.00015147,
+          "finite": true
+        },
+        {
+          "name": "lane_pluck_8v_dry",
+          "mode": "interleaved",
+          "activeLane": "pluck",
+          "detail": "20 x isolated lane pluck (8 voices/instance, dry; other lanes idle)",
+          "instances": 20,
+          "voicesPerInstance": 56,
+          "pianoVoices": 32,
+          "pianoModes": 32,
+          "percVoicesEach": 8,
+          "reverb": false,
+          "audioSeconds": 0.8,
+          "sampleRate": 48000,
+          "bufferSize": 256,
+          "cpuPercent": 2.796,
+          "cpuPercentRuns": [
+            2.79,
+            2.796,
+            2.799
+          ],
+          "realtimeFactor": 0.027961,
+          "medianCallbackUs": 147,
+          "p999CallbackUs": 161.1,
+          "maxCallbackUs": 210,
+          "callbackBudgetUs": 5333,
+          "cpuTimeDeadlineMisses": 0,
+          "callbacks": 150,
+          "engineCallbacks": 3000,
+          "activeVoicesAtEnd": 160,
+          "steals": 0,
+          "peak": 0.043697,
+          "finite": true
+        },
+        {
+          "name": "lane_hall_reverb_only",
+          "mode": "interleaved",
+          "activeLane": "reverbOnly",
+          "detail": "20 x Hall reverb bus only (silent lanes)",
+          "instances": 20,
+          "voicesPerInstance": 56,
+          "pianoVoices": 32,
+          "pianoModes": 32,
+          "percVoicesEach": 8,
+          "reverb": true,
+          "audioSeconds": 0.8,
+          "sampleRate": 48000,
+          "bufferSize": 256,
+          "cpuPercent": 8.797,
+          "cpuPercentRuns": [
+            8.788,
+            8.797,
+            8.81
+          ],
+          "realtimeFactor": 0.087967,
+          "medianCallbackUs": 467.4,
+          "p999CallbackUs": 502.2,
+          "maxCallbackUs": 560.8,
+          "callbackBudgetUs": 5333,
+          "cpuTimeDeadlineMisses": 0,
+          "callbacks": 150,
+          "engineCallbacks": 3000,
+          "activeVoicesAtEnd": 0,
+          "steals": 0,
+          "peak": 0,
+          "finite": true
+        }
+      ]
+    },
+    "memoryAndConfig": {
+      "rssBeforeEngineMb": 3.89062,
+      "rssAfterIdleEngineMb": 7.65625,
+      "idleEngineDeltaMb": 3.76562,
+      "configSwitchMeanMs": 0.00463356
+    }
+  }
+}

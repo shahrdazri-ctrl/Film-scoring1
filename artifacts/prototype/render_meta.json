@@ -1,0 +1,56 @@
+{
+  "sampleRate": 48000,
+  "demos": {
+    "felt_piano_demo.wav": {"durationSeconds": 18.333333, "peak": 0.35383016, "rms": 0.034220537, "notes": 33, "reverb": "hall", "reverbWet": 0.24},
+    "modal_pluck_demo.wav": {"durationSeconds": 13.8, "peak": 0.3438625, "rms": 0.031686303, "notes": 72, "reverb": "plate", "reverbWet": 0.22}
+  },
+  "reverbIRs": [
+    {"name": "room", "file": "reverb_room_ir.wav", "rt60Config": 0.89999998, "durationSeconds": 4, "peak": 0.066106364, "tailPeakLastSecond": 1.5090071e-12},
+    {"name": "plate", "file": "reverb_plate_ir.wav", "rt60Config": 1.7, "durationSeconds": 6.5, "peak": 0.047723688, "tailPeakLastSecond": 2.1341652e-12},
+    {"name": "hall", "file": "reverb_hall_ir.wav", "rt60Config": 3, "durationSeconds": 9, "peak": 0.069129623, "tailPeakLastSecond": 7.6811717e-11}
+  ],
+  "tuningPiano": {"file": "probe_piano_tuning.wav", "notes": [
+    {"name": "C1", "midi": 24, "expectedHz": 32.7032, "start": 0.05, "length": 1.5},
+    {"name": "C2", "midi": 36, "expectedHz": 65.4064, "start": 1.85, "length": 1.5},
+    {"name": "C3", "midi": 48, "expectedHz": 130.813, "start": 3.65, "length": 1.5},
+    {"name": "C4", "midi": 60, "expectedHz": 261.626, "start": 5.45, "length": 1.5},
+    {"name": "A4", "midi": 69, "expectedHz": 440, "start": 7.25, "length": 1.5},
+    {"name": "C5", "midi": 72, "expectedHz": 523.251, "start": 9.05, "length": 1.5},
+    {"name": "C6", "midi": 84, "expectedHz": 1046.5, "start": 10.85, "length": 1.5},
+    {"name": "C7", "midi": 96, "expectedHz": 2093, "start": 12.65, "length": 1.5}
+  ]},
+  "tuningPluck": {"file": "probe_pluck_tuning.wav", "notes": [
+    {"name": "C1", "midi": 24, "expectedHz": 32.7032, "start": 0.05, "length": 2.6},
+    {"name": "C2", "midi": 36, "expectedHz": 65.4064, "start": 2.9, "length": 2.6},
+    {"name": "C3", "midi": 48, "expectedHz": 130.813, "start": 5.75, "length": 2.6},
+    {"name": "C4", "midi": 60, "expectedHz": 261.626, "start": 8.6, "length": 2.6},
+    {"name": "C5", "midi": 72, "expectedHz": 523.251, "start": 11.45, "length": 2.6},
+    {"name": "C6", "midi": 84, "expectedHz": 1046.5, "start": 14.3, "length": 2.6},
+    {"name": "C7", "midi": 96, "expectedHz": 2093, "start": 17.15, "length": 2.6}
+  ]},
+  "modalT60": {"file": "probe_modal_t60.wav", "modes": [
+    {"frequencyHz": 55, "expectedT60": 1.5, "start": 0.05, "length": 2},
+    {"frequencyHz": 110, "expectedT60": 1.5, "start": 2.2, "length": 2},
+    {"frequencyHz": 220, "expectedT60": 1.5, "start": 4.35, "length": 2},
+    {"frequencyHz": 440, "expectedT60": 1.5, "start": 6.5, "length": 2},
+    {"frequencyHz": 880, "expectedT60": 1.5, "start": 8.65, "length": 2},
+    {"frequencyHz": 1760, "expectedT60": 1.5, "start": 10.8, "length": 2},
+    {"frequencyHz": 3520, "expectedT60": 1.5, "start": 12.95, "length": 2},
+    {"frequencyHz": 7040, "expectedT60": 1.5, "start": 15.1, "length": 2}
+  ]},
+  "cleanPath": {"file": "probe_clean_path.wav", "segments": [
+    {"frequencyHz": 30, "amplitudeDbfs": -12.0412, "expectedT60": 6, "start": 0.05, "length": 1.5},
+    {"frequencyHz": 100, "amplitudeDbfs": -12.0412, "expectedT60": 6, "start": 1.75, "length": 1.5},
+    {"frequencyHz": 1000, "amplitudeDbfs": -12.0412, "expectedT60": 6, "start": 3.45, "length": 1.5},
+    {"frequencyHz": 5000, "amplitudeDbfs": -12.0412, "expectedT60": 6, "start": 5.15, "length": 1.5},
+    {"frequencyHz": 12000, "amplitudeDbfs": -12.0412, "expectedT60": 6, "start": 6.85, "length": 1.5}
+  ]},
+  "cleanPathWaveguide": {"file": "probe_clean_path_waveguide.wav", "method": "steady sine driven through the plucked-string loop (integer delay, all-pass fractional delay, damping filter, loop gain); 20 ms drive ramp; analysis on the 1.8-2.2 s plateau after segment start", "segments": [
+    {"frequencyHz": 30, "amplitudeDbfs": -12.0412, "expectedT60": 1, "start": 0.05, "length": 2.8, "analysisStart": 1.85, "analysisLength": 0.4},
+    {"frequencyHz": 100, "amplitudeDbfs": -12.0412, "expectedT60": 1, "start": 2.95, "length": 2.8, "analysisStart": 4.75, "analysisLength": 0.4},
+    {"frequencyHz": 1000, "amplitudeDbfs": -12.0412, "expectedT60": 1, "start": 5.85, "length": 2.8, "analysisStart": 7.65, "analysisLength": 0.4},
+    {"frequencyHz": 5000, "amplitudeDbfs": -12.0412, "expectedT60": 1, "start": 8.75, "length": 2.8, "analysisStart": 10.55, "analysisLength": 0.4},
+    {"frequencyHz": 12000, "amplitudeDbfs": -12.0412, "expectedT60": 1, "start": 11.65, "length": 2.8, "analysisStart": 13.45, "analysisLength": 0.4}
+  ]},
+  "transitions": {"file": "probe_transitions_1khz.wav", "frequencyHz": 1000, "amplitudeDbfs": -12.0412, "steals": 1000, "ghostOverwrites": 0, "fadeMs": 5, "start": 0, "length": 13.671396}
+}

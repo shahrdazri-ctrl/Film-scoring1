@@ -1,0 +1,6 @@
+build/
+build-sanitize/
+build-profile/
+.venv/
+__pycache__/
+*.pyc

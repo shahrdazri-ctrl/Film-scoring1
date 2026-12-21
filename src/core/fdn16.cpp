@@ -1,0 +1,412 @@
+#include "core/fdn16.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace proto {
+
+namespace {
+
+constexpr std::array<float, 16> kInSign = {
+    1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f, -1.0f, -1.0f,
+    1.0f, -1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f};
+constexpr std::array<float, 16> kOutSignL = {
+    1.0f, 1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, -1.0f,
+    1.0f, 1.0f, -1.0f, -1.0f, 1.0f, -1.0f, 1.0f, -1.0f};
+// Balanced and pairwise orthogonal to both kInSign and kOutSignL.
+constexpr std::array<float, 16> kOutSignR = {
+    -1.0f, 1.0f, -1.0f, 1.0f, -1.0f, -1.0f, -1.0f, -1.0f,
+    -1.0f, 1.0f, 1.0f, 1.0f, -1.0f, 1.0f, 1.0f, 1.0f};
+
+constexpr std::array<int, 4> kApBaseDelays = {113, 337, 467, 613};
+
+// Round up to a 64-byte (16-float) multiple with an odd number of cache-line
+// blocks. A non-power-of-two stride avoids all 16 lines mapping to the same L1
+// cache set; the stride is a multiple of one cache line (the vector base
+// pointer itself is not over-aligned).
+int paddedStride(int needed) {
+    int s = ((std::max(needed, 1024) + 15) / 16) * 16;
+    if (((s / 16) & 1) == 0) {
+        s += 16;
+    }
+    return s;
+}
+
+constexpr int kMinBaseDelay = 16;
+constexpr int kMaxConfiguredBaseDelay = 8192; // cap before stride sizing
+
+// Base-delay bounds (in 48 kHz table units) for the current sample rate, size,
+// modulation depth and prepared stride. The lower bound keeps the effective
+// delay (base minus full LFO swing) at or above 2 samples so both integer and
+// fractional reads stay in range; the upper bound leaves modulation and
+// interpolation margin inside the stride.
+struct DelayBounds {
+    int minBase;
+    int maxBase;
+};
+
+DelayBounds delayBounds(double sampleRate, float size, float modulationDepthMs, int stride) {
+    const double sizeScale = std::max(1.0e-9, (sampleRate / 48000.0) * static_cast<double>(size));
+    const double depthSamples = std::max(0.0, static_cast<double>(modulationDepthMs)) * 0.001 * sampleRate;
+    const int minBase = std::max(kMinBaseDelay, static_cast<int>(std::ceil((depthSamples + 2.0) / sizeScale)));
+    const int maxBase = std::max(minBase, static_cast<int>(std::floor(
+        (static_cast<double>(stride) - depthSamples - 8.0) / sizeScale)));
+    return {minBase, maxBase};
+}
+
+} // namespace
+
+ReverbConfig makeRoomConfig() {
+    ReverbConfig c;
+    c.size = 0.58f;
+    c.rt60 = 0.9f;
+    c.damping = 0.50f;
+    c.preDelaySeconds = 0.008f;
+    c.diffusion = 0.60f;
+    c.modulationDepthMs = 0.22f;
+    c.modulationRateHz = 0.27f;
+    c.lowCutHz = 130.0f;
+    c.inputGain = 0.27f;
+    c.outputGain = 1.0f;
+    return c;
+}
+
+ReverbConfig makeHallConfig() {
+    ReverbConfig c;
+    c.size = 1.0f;
+    c.rt60 = 3.0f;
+    c.damping = 0.42f;
+    c.preDelaySeconds = 0.022f;
+    c.diffusion = 0.65f;
+    c.modulationDepthMs = 0.40f;
+    c.modulationRateHz = 0.23f;
+    c.lowCutHz = 110.0f;
+    c.inputGain = 0.25f;
+    c.outputGain = 1.0f;
+    return c;
+}
+
+ReverbConfig makePlateConfig() {
+    ReverbConfig c;
+    c.size = 0.72f;
+    c.rt60 = 1.7f;
+    c.damping = 0.22f;
+    c.preDelaySeconds = 0.006f;
+    c.diffusion = 0.82f;
+    c.modulationDepthMs = 0.12f;
+    c.modulationRateHz = 0.31f;
+    c.lowCutHz = 160.0f;
+    c.inputGain = 0.24f;
+    c.outputGain = 1.0f;
+    return c;
+}
+
+void FdnReverb16::prepare(double sampleRate) {
+    sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
+
+    // Stride covers the largest legal size (1.35) and maximum modulation.
+    // Clamp configured delays before sizing so a custom config set before
+    // prepare() cannot request an unbounded allocation or overflow the size
+    // calculation. The default Hall table (max 4519) is unaffected.
+    int maxBase = kMinBaseDelay;
+    for (const int delay : config_.baseDelays) {
+        maxBase = std::max(maxBase, std::clamp(delay, kMinBaseDelay, kMaxConfiguredBaseDelay));
+    }
+    const double maxDelay = static_cast<double>(maxBase) * (sampleRate_ / 48000.0) * 1.35;
+    const int needed = static_cast<int>(std::ceil(maxDelay + 0.001 * sampleRate_ + 24.0));
+    stride_ = paddedStride(needed);
+    lineBuf_.assign(static_cast<size_t>(16) * static_cast<size_t>(stride_), 0.0f);
+
+    preSize_ = static_cast<int>(std::ceil(0.2 * sampleRate_)) + 2;
+    preRing_.assign(static_cast<size_t>(preSize_), 0.0f);
+
+    const double srRatio = sampleRate_ / 48000.0;
+    for (int s = 0; s < 4; ++s) {
+        const int apMax = static_cast<int>(std::ceil(kApBaseDelays[static_cast<size_t>(s)] * srRatio * 1.15)) + 8;
+        apBuf_[static_cast<size_t>(s)].assign(static_cast<size_t>(std::max(apMax, 64)), 0.0f);
+    }
+
+    for (int i = 0; i < 2048; ++i) {
+        sineTable_[static_cast<size_t>(i)] =
+            static_cast<float>(std::sin(kTwoPi * static_cast<double>(i) / 2048.0));
+    }
+
+    prepared_ = true;
+    configureDerived();
+}
+
+void FdnReverb16::setConfig(const ReverbConfig& config) {
+    config_ = config;
+    if (prepared_) {
+        configureDerived();
+    }
+}
+
+void FdnReverb16::clearState() {
+    std::fill(lineBuf_.begin(), lineBuf_.end(), 0.0f);
+    writeIndex_ = 0;
+    std::fill(preRing_.begin(), preRing_.end(), 0.0f);
+    prePos_ = 0;
+    hpState_ = 0.0f;
+    for (int s = 0; s < 4; ++s) {
+        std::fill(apBuf_[static_cast<size_t>(s)].begin(), apBuf_[static_cast<size_t>(s)].end(), 0.0f);
+        apPos_[static_cast<size_t>(s)] = 0;
+    }
+    dampState_.fill(0.0f);
+    rawRead_.fill(0.0f);
+    fb_.fill(0.0f);
+}
+
+void FdnReverb16::configureDerived() {
+    // Clamp user-facing values to safe ranges.
+    config_.size = static_cast<float>(clampd(config_.size, 0.2, 1.35));
+    config_.rt60 = static_cast<float>(clampd(config_.rt60, 0.1, 20.0));
+    config_.damping = static_cast<float>(clampd(config_.damping, 0.0, 1.0));
+    config_.diffusion = static_cast<float>(clampd(config_.diffusion, 0.0, 0.9));
+    config_.preDelaySeconds = static_cast<float>(clampd(config_.preDelaySeconds, 0.0, 0.19));
+    config_.modulationDepthMs = static_cast<float>(clampd(config_.modulationDepthMs, 0.0, 1.0));
+    config_.modulationRateHz = static_cast<float>(clampd(config_.modulationRateHz, 0.01, 2.0));
+    config_.lowCutHz = static_cast<float>(clampd(config_.lowCutHz, 20.0, 1000.0));
+    config_.inputGain = static_cast<float>(clampd(config_.inputGain, 0.0, 4.0));
+    config_.outputGain = static_cast<float>(clampd(config_.outputGain, 0.0, 4.0));
+
+    const double sr = sampleRate_;
+    const double srRatio = sr / 48000.0;
+    // Clamp custom base delays so the effective delay (base + LFO swing) stays
+    // between 2 samples and the prepared stride for every line.
+    const DelayBounds bounds = delayBounds(sr, config_.size, config_.modulationDepthMs, stride_);
+    for (int i = 0; i < 16; ++i) {
+        const auto ui = static_cast<size_t>(i);
+        config_.baseDelays[ui] = std::clamp(config_.baseDelays[ui], bounds.minBase, bounds.maxBase);
+    }
+    const double dampCornerHz = 9000.0 * std::pow(0.35, static_cast<double>(config_.damping));
+    const float dampCoef = static_cast<float>(1.0 - std::exp(-kTwoPi * dampCornerHz / sr));
+
+    for (int i = 0; i < 16; ++i) {
+        const auto ui = static_cast<size_t>(i);
+        baseDelaySamples_[ui] = static_cast<double>(config_.baseDelays[ui]) * srRatio * config_.size;
+        lineGain_[ui] = static_cast<float>(
+            std::pow(10.0, -3.0 * baseDelaySamples_[ui] / (static_cast<double>(config_.rt60) * sr)));
+        dampCoeff_[ui] = dampCoef;
+        lfoDepth_[ui] = static_cast<float>(
+            config_.modulationDepthMs * 0.001 * sr * (0.55 + 0.45 * static_cast<double>((i * 7) % 16) / 15.0));
+        const double rate = static_cast<double>(config_.modulationRateHz) *
+                            (0.72 + 0.56 * static_cast<double>((i * 5) % 16) / 15.0);
+        lfoInc_[ui] = static_cast<float>(rate / sr);
+        const double phase = std::fmod(0.37 + 0.6180339887498949 * static_cast<double>(i * i + 1), 1.0);
+        lfoPhase_[ui] = static_cast<float>(phase);
+    }
+
+    preDelaySamples_ = std::clamp(static_cast<int>(std::lround(config_.preDelaySeconds * sr)), 0,
+                                  std::max(0, preSize_ - 2));
+    hpCoeff_ = static_cast<float>(1.0 - std::exp(-kTwoPi * config_.lowCutHz / sr));
+
+    const float g = static_cast<float>(clampd(config_.diffusion, 0.0, 0.9) * 0.75);
+    for (int s = 0; s < 4; ++s) {
+        const auto us = static_cast<size_t>(s);
+        const double len = static_cast<double>(kApBaseDelays[us]) * srRatio * (0.85 + 0.15 * config_.size);
+        apLen_[us] = std::clamp(static_cast<int>(std::lround(len)), 1, static_cast<int>(apBuf_[us].size()));
+        apG_[us] = g;
+    }
+
+    clearState();
+}
+
+void FdnReverb16::reset() {
+    if (prepared_) {
+        configureDerived();
+    }
+}
+
+double FdnReverb16::lineBaseDelaySamples(int line) const {
+    if (line < 0 || line >= 16) {
+        return 0.0;
+    }
+    return baseDelaySamples_[static_cast<size_t>(line)];
+}
+
+double FdnReverb16::lineT60Gain(int line) const {
+    if (line < 0 || line >= 16) {
+        return 0.0;
+    }
+    return static_cast<double>(lineGain_[static_cast<size_t>(line)]);
+}
+
+std::size_t FdnReverb16::memoryBytes() const {
+    // Heap buffers only; FdnReverb16 is an inline member of PrototypeEngine, so
+    // its object size is already counted in PrototypeEngine::memoryBytes().
+    std::size_t bytes = lineBuf_.capacity() * sizeof(float) +
+                        preRing_.capacity() * sizeof(float);
+    for (const auto& buf : apBuf_) {
+        bytes += buf.capacity() * sizeof(float);
+    }
+    return bytes;
+}
+
+float FdnReverb16::statePeak() const {
+    float peak = 0.0f;
+    for (float v : lineBuf_) {
+        peak = std::max(peak, std::fabs(v));
+    }
+    for (float v : dampState_) {
+        peak = std::max(peak, std::fabs(v));
+    }
+    for (float v : preRing_) {
+        peak = std::max(peak, std::fabs(v));
+    }
+    for (const auto& buf : apBuf_) {
+        for (float v : buf) {
+            peak = std::max(peak, std::fabs(v));
+        }
+    }
+    return peak;
+}
+
+bool FdnReverb16::isStateFinite() const {
+    for (float v : lineBuf_) {
+        if (!std::isfinite(v)) {
+            return false;
+        }
+    }
+    for (float v : dampState_) {
+        if (!std::isfinite(v)) {
+            return false;
+        }
+    }
+    for (const auto& buf : apBuf_) {
+        for (float v : buf) {
+            if (!std::isfinite(v)) {
+                return false;
+            }
+        }
+    }
+    return std::isfinite(hpState_) && std::isfinite(writeIndex_ == 0 ? 0.0f : 1.0f);
+}
+
+void FdnReverb16::addSamples(const float* inL, const float* inR, float* wetL, float* wetR, int frames) {
+    if (!prepared_ || wetL == nullptr || wetR == nullptr || frames <= 0) {
+        return;
+    }
+    if (inL == nullptr || inR == nullptr) {
+        inL = nullptr;
+        inR = nullptr;
+    }
+
+    float* const lineData = lineBuf_.data();
+    const int stride = stride_;
+    const float outGain = config_.outputGain;
+    const float inGain = config_.inputGain;
+    const int preDelay = preDelaySamples_;
+    const int preSize = preSize_;
+    const float hp = hpCoeff_;
+
+    for (int n = 0; n < frames; ++n) {
+        const float mono = inL != nullptr ? 0.5f * (inL[n] + inR[n]) : 0.0f;
+
+        float pre;
+        if (preDelay > 0) {
+            preRing_[static_cast<size_t>(prePos_)] = mono;
+            int readPos = prePos_ - preDelay;
+            if (readPos < 0) {
+                readPos += preSize;
+            }
+            pre = preRing_[static_cast<size_t>(readPos)];
+        } else {
+            preRing_[static_cast<size_t>(prePos_)] = mono;
+            pre = mono;
+        }
+        ++prePos_;
+        if (prePos_ >= preSize) {
+            prePos_ = 0;
+        }
+
+        hpState_ += hp * (pre - hpState_);
+        float diff = (pre - hpState_) * inGain;
+
+        // Four Schroeder all-pass diffusers.
+        for (int s = 0; s < 4; ++s) {
+            const auto us = static_cast<size_t>(s);
+            const int len = apLen_[us];
+            int idx = apPos_[us];
+            float* const buf = apBuf_[us].data();
+            const float bufOut = buf[idx];
+            const float g = apG_[us];
+            const float v = diff + g * bufOut;
+            buf[idx] = v;
+            diff = bufOut - g * v;
+            ++idx;
+            if (idx >= len) {
+                idx = 0;
+            }
+            apPos_[us] = idx;
+        }
+
+        // Read all 16 delay lines with slow LFO modulation and damping.
+        for (int i = 0; i < 16; ++i) {
+            const auto ui = static_cast<size_t>(i);
+            const int sidx = static_cast<int>(lfoPhase_[ui] * 2048.0f) & 2047;
+            const float modulation = lfoDepth_[ui] * sineTable_[static_cast<size_t>(sidx)];
+            lfoPhase_[ui] += lfoInc_[ui];
+            if (lfoPhase_[ui] >= 1.0f) {
+                lfoPhase_[ui] -= 1.0f;
+            }
+
+            float delay = static_cast<float>(baseDelaySamples_[ui]) + modulation;
+            // Defensive read clamp: geometry bounds already keep delay in
+            // [2, stride-2]; this guarantees safe indices even under rounding.
+            if (!(delay >= 2.0f)) {
+                delay = 2.0f;
+            }
+            if (delay > static_cast<float>(stride_ - 2)) {
+                delay = static_cast<float>(stride_ - 2);
+            }
+            const int i0 = static_cast<int>(delay);
+            const float frac = delay - static_cast<float>(i0);
+            const int a0 = writeIndex_ - i0;
+            const int idxA = a0 < 0 ? a0 + stride : a0;
+            const int b0 = idxA - 1;
+            const int idxB = b0 < 0 ? b0 + stride : b0;
+            const float* const line = lineData + static_cast<size_t>(i) * static_cast<size_t>(stride);
+            const float y = (1.0f - frac) * line[idxA] + frac * line[idxB];
+
+            const float state = dampState_[ui] + dampCoeff_[ui] * (y - dampState_[ui]);
+            dampState_[ui] = state;
+            rawRead_[ui] = state;
+        }
+
+        float sum = 0.0f;
+        for (int i = 0; i < 16; ++i) {
+            sum += rawRead_[static_cast<size_t>(i)];
+        }
+        const float householder = 0.125f * sum;
+
+        float wetLeft = 0.0f;
+        float wetRight = 0.0f;
+        for (int i = 0; i < 16; ++i) {
+            const auto ui = static_cast<size_t>(i);
+            const float damped = rawRead_[ui];
+            fb_[ui] = damped - householder;
+            wetLeft += kOutSignL[ui] * damped;
+            wetRight += kOutSignR[ui] * damped;
+        }
+
+        for (int i = 0; i < 16; ++i) {
+            const auto ui = static_cast<size_t>(i);
+            float w = lineGain_[ui] * fb_[ui] + kInSign[ui] * diff;
+            if (std::fabs(w) < 1.0e-18f) {
+                w = 0.0f;
+            }
+            float* const line = lineData + static_cast<size_t>(i) * static_cast<size_t>(stride);
+            line[writeIndex_] = w;
+        }
+        ++writeIndex_;
+        if (writeIndex_ >= stride) {
+            writeIndex_ = 0;
+        }
+
+        wetL[n] += wetLeft * outGain;
+        wetR[n] += wetRight * outGain;
+    }
+}
+
+} // namespace proto
