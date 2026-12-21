@@ -1,0 +1,13 @@
+reviewer_code,clip_id,overall_quality_1to5,instrument_realism_1to5,mix_balance_space_1to5,paid_cue_use_1to5,preference_rank_1to3,strongest_element,weakest_or_most_artificial,what_would_block_use,other_comments
+,clip_A,,,,,,,,,
+,clip_B,,,,,,,,,
+,clip_C,,,,,,,,,
+
+question_id,question,answer
+part2_q1_best_clip_paid_cue,"Which clip is the best fit for a paid cue, if any? Why?",
+part2_q2_vs_sample_libraries,Would you choose this sound set over your current sample-based libraries for a similar cue? (No / Maybe / Yes) Why?,
+part2_q3_usable_today_and_one_change,"Overall, is this sound set usable in paid work today? (No / Maybe / Yes) What one change would raise your rating most?",
+part2_q4_how_sounds_were_made,Could you tell how the sounds were made? (Optional) What gave it away?,
+part3_role,"Role (composer, orchestrator, sound designer, other):",
+part3_years_experience,Years of professional experience:,
+part3_genres_daw,Main genres and DAW:,

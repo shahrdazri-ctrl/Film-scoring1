@@ -777,23 +777,25 @@ def analyze_demos(meta):
         dc_l = float(np.mean(left))
         dc_r = float(np.mean(right))
         corr = float(np.corrcoef(left, right)[0, 1]) if np.std(left) > 0 and np.std(right) > 0 else 0.0
-        results.append(
-            {
-                "file": name,
-                "durationSeconds": len(left) / sr,
-                "sampleRate": sr,
-                "peakLinear": peak,
-                "peakDbfs": 20.0 * math.log10(max(1e-30, peak)),
-                "rmsDbfs": 20.0 * math.log10(max(1e-30, rms)),
-                "clippedSamples": clipped,
-                "dcLeft": dc_l,
-                "dcRight": dc_r,
-                "stereoCorrelation": corr,
-                "notes": info.get("notes"),
-                "reverb": info.get("reverb"),
-                "pass": clipped == 0 and peak < 0.99 and math.isfinite(peak),
-            }
-        )
+        entry = {
+            "file": name,
+            "durationSeconds": len(left) / sr,
+            "sampleRate": sr,
+            "peakLinear": peak,
+            "peakDbfs": 20.0 * math.log10(max(1e-30, peak)),
+            "rmsDbfs": 20.0 * math.log10(max(1e-30, rms)),
+            "clippedSamples": clipped,
+            "dcLeft": dc_l,
+            "dcRight": dc_r,
+            "stereoCorrelation": corr,
+            "notes": info.get("notes"),
+            "reverb": info.get("reverb"),
+            "pass": clipped == 0 and peak < 0.99 and math.isfinite(peak),
+        }
+        if info.get("kind") == "cue":
+            entry["kind"] = "cue"
+            entry["cueKey"] = info.get("cueKey")
+        results.append(entry)
     return {"pass": all(r["pass"] for r in results), "demos": results}
 
 

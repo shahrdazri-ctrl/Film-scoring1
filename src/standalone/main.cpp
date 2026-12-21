@@ -9,7 +9,7 @@ void printUsage() {
     std::cout << "film_prototype - pure-code film-scoring feasibility prototype\n"
               << "\n"
               << "Usage:\n"
-              << "  film_prototype render [--outdir DIR]   render demos, probes and render_meta.json\n"
+              << "  film_prototype render [--outdir DIR]   render demos, cue WAVs, probes and render_meta.json\n"
               << "  film_prototype verify [--out FILE]     run core correctness/stability checks\n"
               << "  film_prototype bench  [--out FILE]     measure CPU, callbacks and memory\n"
               << "  film_prototype profile [--out FILE]    profile 20-instance lanes and footprint\n"

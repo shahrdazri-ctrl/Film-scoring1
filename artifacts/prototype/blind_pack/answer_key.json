@@ -1,0 +1,101 @@
+{
+  "generatedBy": "tools/build_blind_pack.py",
+  "packFormat": 2,
+  "seed": 1592639710,
+  "seedHex": "0x5eedc0de",
+  "shuffle": "Python random.Random(seed).shuffle over cue order; clip IDs assigned A, B, C",
+  "cueEngine": "PrototypeEngine: felt piano, mallet, membrane, plucked waveguide, 16-line FDN reverb; no samples",
+  "sourceMeta": "artifacts/prototype/render_meta.json",
+  "sendOnly": "reviewer/",
+  "doNotSend": [
+    "answer_key.json",
+    "README.md"
+  ],
+  "reviewerFiles": [
+    "reviewer/START_HERE.md",
+    "reviewer/checksums.sha256",
+    "reviewer/clips/clip_A.wav",
+    "reviewer/clips/clip_B.wav",
+    "reviewer/clips/clip_C.wav",
+    "reviewer/playlist.m3u",
+    "reviewer/review_form.csv",
+    "reviewer/review_form.md"
+  ],
+  "clips": {
+    "clip_A": {
+      "cueKey": "tension",
+      "cueTitle": "Tension",
+      "cueDescription": "Low membrane heartbeat and a ticking mallet pulse under a muted plucked ostinato, joined by felt-piano chords that build and recede.",
+      "cueInstruments": "plucked waveguide, membrane, mallet, felt piano, FDN Room reverb",
+      "sourceFile": "cue_tension.wav",
+      "sourceSha256": "7bea7c8a896352d61478db2a62bdf13fbcfa9d49f0c700bfde9593f4f36ece5a",
+      "sha256": "7bea7c8a896352d61478db2a62bdf13fbcfa9d49f0c700bfde9593f4f36ece5a",
+      "durationSeconds": 28.1423125,
+      "peakLinear": 0.7599414044618061,
+      "peakDbfs": -2.3843978570145414,
+      "rmsLinear": 0.050089947127036835,
+      "rmsDbfs": -26.00498853468576,
+      "clippedSamples": 0,
+      "notes": 297,
+      "tempoBpm": 104,
+      "reverb": "room",
+      "reverbWet": 0.15000001
+    },
+    "clip_B": {
+      "cueKey": "action",
+      "cueTitle": "Action",
+      "cueDescription": "Driving twelve-bar action cue in D minor: plucked sixteenth-note pulse, membrane groove, mallet accents and rhythmic felt-piano chords and melody that build to a final hit.",
+      "cueInstruments": "felt piano, mallet, membrane, plucked waveguide, FDN Plate reverb",
+      "sourceFile": "cue_action.wav",
+      "sourceSha256": "bb582c5dfb2fc88648ee898adb991e3b3fc23e50f1ba69254e22288febaf54ec",
+      "sha256": "bb582c5dfb2fc88648ee898adb991e3b3fc23e50f1ba69254e22288febaf54ec",
+      "durationSeconds": 24.45,
+      "peakLinear": 0.5804315317239906,
+      "peakDbfs": -4.724980054191026,
+      "rmsLinear": 0.05012406615654095,
+      "rmsDbfs": -25.99907410961544,
+      "clippedSamples": 0,
+      "notes": 487,
+      "tempoBpm": 120,
+      "reverb": "plate",
+      "reverbWet": 0.16
+    },
+    "clip_C": {
+      "cueKey": "intimate",
+      "cueTitle": "Intimate",
+      "cueDescription": "Sparse felt-piano nocturne in D-flat major with slow broken chords, a singing melody and a close room reverb.",
+      "cueInstruments": "felt piano, FDN Room reverb",
+      "sourceFile": "cue_intimate.wav",
+      "sourceSha256": "66c925e9744e69675aa52d4ae90ee92adca7fbf5a5377b1e68bcfd3728323fc9",
+      "sha256": "66c925e9744e69675aa52d4ae90ee92adca7fbf5a5377b1e68bcfd3728323fc9",
+      "durationSeconds": 27.116666666666667,
+      "peakLinear": 0.4056215094454787,
+      "peakDbfs": -7.8375804627549925,
+      "rmsLinear": 0.05010567496125598,
+      "rmsDbfs": -26.002261664378494,
+      "clippedSamples": 0,
+      "notes": 70,
+      "tempoBpm": 72,
+      "reverb": "room",
+      "reverbWet": 0.18000001
+    }
+  },
+  "checks": {
+    "cueCount": 3,
+    "clipsByteIdenticalToSource": true,
+    "clipsShuffledRelativeToCueOrder": true,
+    "reviewerTextHasNoPrivateCueLabels": true,
+    "reviewerWavHasNoPrivateCueLabels": true,
+    "checksumsCoverEveryReviewerFileExceptManifest": true,
+    "markdownAndCsvFormsMatch": true,
+    "rmsSpreadDb": 0.005914425070322693,
+    "rmsToleranceDb": 1.0,
+    "maxPeakLinear": 0.9,
+    "allCuesUnclipped": true,
+    "sourceRmsDbfs": [
+      -26.00498853468576,
+      -26.002261664378494,
+      -25.99907410961544
+    ]
+  }
+}

@@ -2,8 +2,16 @@
   "sampleRate": 48000,
   "demos": {
     "felt_piano_demo.wav": {"durationSeconds": 18.333333, "peak": 0.35383016, "rms": 0.034220245, "notes": 33, "reverb": "hall", "reverbWet": 0.24},
-    "modal_pluck_demo.wav": {"durationSeconds": 13.8, "peak": 0.34387285, "rms": 0.031686326, "notes": 72, "reverb": "plate", "reverbWet": 0.22}
+    "modal_pluck_demo.wav": {"durationSeconds": 13.8, "peak": 0.34387285, "rms": 0.031686326, "notes": 72, "reverb": "plate", "reverbWet": 0.22},
+    "cue_intimate.wav": {"durationSeconds": 27.116667, "peak": 0.40563205, "rms": 0.050105672, "notes": 70, "reverb": "room", "reverbWet": 0.18000001, "kind": "cue", "cueKey": "intimate"},
+    "cue_tension.wav": {"durationSeconds": 28.142312, "peak": 0.75995624, "rms": 0.050089944, "notes": 297, "reverb": "room", "reverbWet": 0.15000001, "kind": "cue", "cueKey": "tension"},
+    "cue_action.wav": {"durationSeconds": 24.45, "peak": 0.58043849, "rms": 0.050124068, "notes": 487, "reverb": "plate", "reverbWet": 0.16, "kind": "cue", "cueKey": "action"}
   },
+  "cues": [
+    {"key": "intimate", "title": "Intimate", "file": "cue_intimate.wav", "description": "Sparse felt-piano nocturne in D-flat major with slow broken chords, a singing melody and a close room reverb.", "instruments": "felt piano, FDN Room reverb", "durationSeconds": 27.116667, "peak": 0.40563205, "rms": 0.050105672, "notes": 70, "tempoBpm": 72, "reverb": "room", "reverbWet": 0.18000001},
+    {"key": "tension", "title": "Tension", "file": "cue_tension.wav", "description": "Low membrane heartbeat and a ticking mallet pulse under a muted plucked ostinato, joined by felt-piano chords that build and recede.", "instruments": "plucked waveguide, membrane, mallet, felt piano, FDN Room reverb", "durationSeconds": 28.142312, "peak": 0.75995624, "rms": 0.050089944, "notes": 297, "tempoBpm": 104, "reverb": "room", "reverbWet": 0.15000001},
+    {"key": "action", "title": "Action", "file": "cue_action.wav", "description": "Driving twelve-bar action cue in D minor: plucked sixteenth-note pulse, membrane groove, mallet accents and rhythmic felt-piano chords and melody that build to a final hit.", "instruments": "felt piano, mallet, membrane, plucked waveguide, FDN Plate reverb", "durationSeconds": 24.45, "peak": 0.58043849, "rms": 0.050124068, "notes": 487, "tempoBpm": 120, "reverb": "plate", "reverbWet": 0.16}
+  ],
   "reverbIRs": [
     {"name": "room", "file": "reverb_room_ir.wav", "rt60Config": 0.89999998, "durationSeconds": 4, "peak": 0.066526756, "tailPeakLastSecond": 1.5095263e-12},
     {"name": "plate", "file": "reverb_plate_ir.wav", "rt60Config": 1.7, "durationSeconds": 6.5, "peak": 0.047559116, "tailPeakLastSecond": 2.1361732e-12},
