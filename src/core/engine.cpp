@@ -48,6 +48,29 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     membrane_ = std::make_unique<MembraneInstrument>(sr, config_.membraneVoices, config_.membrane);
     pluck_ = std::make_unique<PluckedStringInstrument>(sr, config_.pluckVoices, config_.pluck);
 
+    DiagnosticToneConfig& toneCfg = config_.diagnosticTone;
+    toneCfg.frequencyHz = (std::isfinite(toneCfg.frequencyHz) && toneCfg.frequencyHz > 0.0f)
+        ? clampf(toneCfg.frequencyHz, 20.0f, static_cast<float>(sr * 0.45)) : 1000.0f;
+    toneCfg.amplitude = std::isfinite(toneCfg.amplitude) ? clampf(toneCfg.amplitude, 0.0f, 1.0f) : 0.25f;
+    toneCfg.attackSeconds = std::isfinite(toneCfg.attackSeconds) ? clampf(toneCfg.attackSeconds, 0.0f, 1.0f) : 0.005f;
+    toneCfg.releaseSeconds = std::isfinite(toneCfg.releaseSeconds)
+        ? std::clamp(toneCfg.releaseSeconds, 0.001f, 5.0f) : 0.035f;
+    toneCfg.rightGain = std::isfinite(toneCfg.rightGain) ? clampf(toneCfg.rightGain, 0.0f, 1.0f) : 1.0f;
+    toneCfg.voices = std::clamp(toneCfg.voices, 1, 8);
+    if (toneCfg.enabled) {
+        TestToneParams params;
+        params.frequencyHz = toneCfg.frequencyHz;
+        params.amplitude = toneCfg.amplitude;
+        params.attackSeconds = toneCfg.attackSeconds;
+        params.releaseSeconds = toneCfg.releaseSeconds;
+        params.rightGain = toneCfg.rightGain;
+        tone_ = std::make_unique<TestToneInstrument>(sr, toneCfg.voices, params);
+    } else {
+        tone_.reset();
+    }
+    toneNoteId_ = 0;
+    reverbConfigSwaps_ = 0;
+
     reverb_.prepare(sr);
     reverb_.setConfig(config_.reverb);
 
@@ -111,6 +134,11 @@ void PrototypeEngine::reset() {
     mallet_->reset();
     membrane_->reset();
     pluck_->reset();
+    if (tone_) {
+        tone_->reset();
+    }
+    toneNoteId_ = 0;
+    reverbConfigSwaps_ = 0;
     reverb_.reset();
     for (auto& laneStacks : noteStacks_) {
         for (auto& stack : laneStacks) {
@@ -183,8 +211,9 @@ void PrototypeEngine::setReverbWet(float wet, bool enabled) {
     if (swapPending_) {
         // An explicit wet change supersedes a pending preset reverb swap:
         // load the pending config now so the old config cannot be stranded.
-        reverb_.setConfig(swapConfig_);
+        reverb_.setConfig(swapConfig_, static_cast<float>(swapInSamples_) / config_.sampleRate);
         swapPending_ = false;
+        ++reverbConfigSwaps_;
     }
     config_.reverbWet = static_cast<float>(
         clampd(std::isfinite(wet) ? static_cast<double>(wet) : 0.0, 0.0, 2.0));
@@ -252,6 +281,34 @@ void PrototypeEngine::setTuningTable(TuningTable table) {
     retuneActiveVoices();
 }
 
+void PrototypeEngine::diagnosticToneNoteOn(double startPhaseRadians, float articulationLevel) {
+    if (!tone_) {
+        return;
+    }
+    TestToneParams params = tone_->params();
+    params.startPhaseRadians = startPhaseRadians;
+    tone_->setParams(params);
+    tone_->noteOn(++toneNoteId_, 69, 1.0f);
+    // Match the replacement tone to the ghost's articulation level so the 5 ms
+    // steal crossfade is exact even while the probe is at the soft level.
+    tone_->setArticulationLevel(articulationLevel, 0);
+}
+
+void PrototypeEngine::diagnosticToneSetArticulation(float level, int fadeSamples) {
+    if (!tone_) {
+        return;
+    }
+    tone_->setArticulationLevel(level, fadeSamples);
+}
+
+uint64_t PrototypeEngine::diagnosticToneStealCount() const {
+    return tone_ ? tone_->stealCount() : 0;
+}
+
+uint64_t PrototypeEngine::diagnosticToneGhostOverwriteCount() const {
+    return tone_ ? tone_->ghostOverwriteCount() : 0;
+}
+
 void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fadeSeconds) {
     const TuningTable newTuning = sanitizeTuning(preset.tuning);
     const float wetTarget = preset.reverbEnabled
@@ -310,6 +367,7 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
         swapPending_ = false;
         if (!reverbConfigsEqual(preset.reverb, reverb_.config())) {
             reverb_.setConfig(preset.reverb);
+            ++reverbConfigSwaps_;
         }
         gainRamp_.snap(gainTarget);
         wetRamp_.snap(wetTarget);
@@ -325,8 +383,10 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     const bool configDiffers = !reverbConfigsEqual(preset.reverb, reverb_.config());
     if (configDiffers) {
         if (wetRamp_.value == 0.0f && wetRamp_.remaining == 0 && wetTarget == 0.0f) {
-            // Nothing audible depends on the reverb config, so swap now.
-            reverb_.setConfig(preset.reverb);
+            // Nothing audible depends on the reverb config, so swap now; the
+            // input fade-in keeps any restart smooth if wet returns soon.
+            reverb_.setConfig(preset.reverb, static_cast<float>(fadeSamples) / config_.sampleRate);
+            ++reverbConfigSwaps_;
             swapPending_ = false;
             wetRamp_.snap(0.0f);
         } else {
@@ -489,6 +549,9 @@ void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
     mallet_->addSamples(dryL_.data(), dryR_.data(), frames);
     membrane_->addSamples(dryL_.data(), dryR_.data(), frames);
     pluck_->addSamples(dryL_.data(), dryR_.data(), frames);
+    if (tone_) {
+        tone_->addSamples(dryL_.data(), dryR_.data(), frames);
+    }
 
     const bool steady = !gainRamp_.active() && !wetRamp_.active() && !widthRamp_.active() &&
                         !motionRamp_.active() && !swapPending_;
@@ -563,7 +626,8 @@ void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
     int offset = 0;
     while (offset < frames) {
         if (swapPending_ && wetRamp_.remaining == 0 && wetRamp_.value == 0.0f) {
-            reverb_.setConfig(swapConfig_);
+            reverb_.setConfig(swapConfig_, static_cast<float>(swapInSamples_) / config_.sampleRate);
+            ++reverbConfigSwaps_;
             swapPending_ = false;
             wetRamp_.begin(postSwapWetTarget_, swapInSamples_);
         }
@@ -698,7 +762,8 @@ uint64_t PrototypeEngine::stealCount(int lane) const {
 
 std::size_t PrototypeEngine::memoryBytes() const {
     return sizeof(*this) + laneMemoryBytes(kLanePiano) + laneMemoryBytes(kLaneMallet) +
-           laneMemoryBytes(kLaneMembrane) + laneMemoryBytes(kLanePluck) + reverb_.memoryBytes() +
+           laneMemoryBytes(kLaneMembrane) + laneMemoryBytes(kLanePluck) +
+           (tone_ ? tone_->memoryBytes() : 0) + reverb_.memoryBytes() +
            events_.capacity() * sizeof(Event);
 }
 

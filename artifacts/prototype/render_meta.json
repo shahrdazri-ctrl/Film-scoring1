@@ -1,13 +1,13 @@
 {
   "sampleRate": 48000,
   "demos": {
-    "felt_piano_demo.wav": {"durationSeconds": 18.333333, "peak": 0.35383016, "rms": 0.034220537, "notes": 33, "reverb": "hall", "reverbWet": 0.24},
-    "modal_pluck_demo.wav": {"durationSeconds": 13.8, "peak": 0.3438625, "rms": 0.031686303, "notes": 72, "reverb": "plate", "reverbWet": 0.22}
+    "felt_piano_demo.wav": {"durationSeconds": 18.333333, "peak": 0.35383016, "rms": 0.034220245, "notes": 33, "reverb": "hall", "reverbWet": 0.24},
+    "modal_pluck_demo.wav": {"durationSeconds": 13.8, "peak": 0.34387285, "rms": 0.031686326, "notes": 72, "reverb": "plate", "reverbWet": 0.22}
   },
   "reverbIRs": [
-    {"name": "room", "file": "reverb_room_ir.wav", "rt60Config": 0.89999998, "durationSeconds": 4, "peak": 0.066106364, "tailPeakLastSecond": 1.5090071e-12},
-    {"name": "plate", "file": "reverb_plate_ir.wav", "rt60Config": 1.7, "durationSeconds": 6.5, "peak": 0.047723688, "tailPeakLastSecond": 2.1341652e-12},
-    {"name": "hall", "file": "reverb_hall_ir.wav", "rt60Config": 3, "durationSeconds": 9, "peak": 0.069129623, "tailPeakLastSecond": 7.6811717e-11}
+    {"name": "room", "file": "reverb_room_ir.wav", "rt60Config": 0.89999998, "durationSeconds": 4, "peak": 0.066526756, "tailPeakLastSecond": 1.5095263e-12},
+    {"name": "plate", "file": "reverb_plate_ir.wav", "rt60Config": 1.7, "durationSeconds": 6.5, "peak": 0.047559116, "tailPeakLastSecond": 2.1361732e-12},
+    {"name": "hall", "file": "reverb_hall_ir.wav", "rt60Config": 3, "durationSeconds": 9, "peak": 0.068478264, "tailPeakLastSecond": 7.6917597e-11}
   ],
   "tuningPiano": {"file": "probe_piano_tuning.wav", "notes": [
     {"name": "C1", "midi": 24, "expectedHz": 32.7032, "start": 0.05, "length": 1.5},
@@ -68,5 +68,18 @@
       {"name": "C5", "midi": 72, "expectedHz": 528, "start": 12.2, "length": 1.2}
     ]}
   ]},
-  "transitions": {"file": "probe_transitions_1khz.wav", "method": "dry diagnostic 1 kHz tone; steals use the 5 ms complementary ghost fade, mutes fade to zero with an 8 ms raised-cosine fade (2 ms hold) and back, articulation switches ramp between levels 1.0 and 0.6 over 8 ms, and preset loads ramp the real EnginePreset master gain (1.0, 0.85, 1.10 cycled) over 10 ms on the dry tone; the engine reverb/config/timbre swap path is not part of this splatter probe, and its recall and rapid-change robustness are exercised by engine checks", "frequencyHz": 1000, "amplitudeDbfs": -12.0412, "steals": 250, "ghostOverwrites": 0, "mutes": 250, "articulationSwitches": 250, "presetLoads": 250, "presetGainChanges": 250, "totalEvents": 1000, "fadeMs": 5, "fadeMsByType": {"steal": 5, "mute": 8, "articulation": 8, "presetLoad": 10}, "start": 0, "length": 27.3175}
+  "transitions": {
+    "enginePath": "PrototypeEngine::applyPreset",
+    "method": "dual real-engine renders of a phase-continuous 1 kHz diagnostic tone lane (48 kHz PCM16, hard left so width ramps act on it; mono sum amplitude 0.25 = -12.04 dBFS). Same 1,000-event schedule in both: 250 steals via the PolyInstrument allocator with 5 ms complementary ghost fades, 250 mute/unmute cycles (8 ms raised-cosine attenuation, 2 ms hold, 8 ms back in), 250 articulation switches (8 ms ramp between 1.0 and 0.6) and 250 preset loads through PrototypeEngine::applyPreset (10 ms raised-cosine gain/width/wet ramps cycling presets 1 -> 2 -> 0: gains 0.85/1.10/1.00, widths 0.9/1.1/1.0). Dry render: preset copies with reverb disabled (Hall config, wet 0), no config swap. Wet render: unmodified built presets (Room/Plate/Hall, wet 0.16/0.22/0.26), each load swaps the FDN reverb config behind a 5 ms wet fade-out and 5 ms fade-in. End: 100 ms wait after the last event, then 20 ms tone articulation fade, 200 ms tail, silent preset (same reverb config, gain 0) fading 50 ms, then 100 ms silence. Splatter analysis excludes the first 10 ms lead-in.",
+    "frequencyHz": 1000,
+    "amplitudeDbfs": -12.0412,
+    "leadInExcludedMs": 10.0,
+    "steals": 250, "ghostOverwrites": 0, "mutes": 250, "articulationSwitches": 250, "presetLoads": 250, "totalEvents": 1000,
+    "fadeMs": 5, "fadeMsByType": {"steal": 5, "mute": 8, "articulation": 8, "presetLoad": 10}, "toneEndFadeMs": 20, "endSilenceFadeMs": 50, "tailAfterLastEventMs": 300,
+    "start": 0, "length": 27.613521,
+    "streams": {
+    "dry": {"file": "probe_transitions_dry.wav", "reverbEnabled": false, "presetGainChanges": 250, "presetConfigSwaps": 0, "peakSample": 0.5775, "length": 27.613521},
+    "wet": {"file": "probe_transitions_wet.wav", "reverbEnabled": true, "presetGainChanges": 250, "presetConfigSwaps": 250, "peakSample": 0.702053, "length": 27.613521}
+    }
+  }
 }

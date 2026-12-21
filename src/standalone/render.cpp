@@ -561,13 +561,30 @@ std::vector<WaveguideCleanPathMeta> renderWaveguideCleanPathProbe(const std::str
     return metas;
 }
 
+struct TransitionsStreamMeta {
+    std::string file = "";
+    bool reverbEnabled = false;
+    int presetGainChanges = 0;
+    int presetConfigSwaps = 0;
+    double peakSample = 0.0;
+    double lengthSeconds = 0.0;
+};
+
+struct TransitionsStreamResult {
+    TransitionsStreamMeta meta;
+    int steals = 0;
+    int ghostOverwrites = 0;
+    int mutes = 0;
+    int articulationSwitches = 0;
+    int presetLoads = 0;
+};
+
 struct TransitionsMeta {
     int steals = 0;
     int ghostOverwrites = 0;
     int mutes = 0;
     int articulationSwitches = 0;
     int presetLoads = 0;
-    int presetGainChanges = 0;
     int totalEvents = 0;
     double frequencyHz = 1000.0;
     double amplitudeDbfs = -12.04;
@@ -575,44 +592,43 @@ struct TransitionsMeta {
     double muteFadeMs = 8.0;
     double articulationFadeMs = 8.0;
     double presetFadeMs = 10.0;
+    double toneEndFadeMs = 20.0;
+    double endSilenceFadeMs = 50.0;
+    double tailAfterLastEventMs = 100.0;
     double startSeconds = 0.0;
     double lengthSeconds = 0.0;
+    TransitionsStreamMeta dry;
+    TransitionsStreamMeta wet;
 };
 
-// 1,000 randomized transitions on a phase-continuous 1 kHz diagnostic tone:
-// 250 voice steals (5 ms complementary ghost fade), 250 mute/unmute cycles
-// (8 ms raised-cosine level fade out, 2 ms hold, 8 ms fade in), 250
-// articulation switches (8 ms level toggle between 1.0 and 0.6) and 250 preset
-// loads (real EnginePreset master-gain values, 10 ms raised-cosine ramp). The
-// probe records the dry diagnostic voice only: the reverb would resonate and
-// amplify the tiny transition sidebands, so the engine's preset reverb/config
-// changes are covered by the preset-recall and rapid-change checks instead.
-// Events are spaced so transitions never overlap, and the tail is faded to
-// zero so the WAV ends clean.
-TransitionsMeta renderTransitionsProbe(const std::string& path) {
-    const int kPerType = 250;
-    const int kTotalEvents = 4 * kPerType;
+// 1,000 randomized transitions applied to the real engine preset path.
+// A phase-continuous 1 kHz diagnostic tone plays through PrototypeEngine's
+// diagnostic tone lane (same PolyInstrument allocator, dry bus, master ramps
+// and FDN reverb as instrument audio) while the same action schedule runs in
+// two renders:
+//   dry: applyPreset loads built presets with reverb disabled (no config swaps)
+//   wet: applyPreset loads the built presets unmodified; each load cycles
+//        Room -> Plate -> Hall and swaps the reverb config while wet fades to
+//        zero for 5 ms and back in for 5 ms
+// Each render gets 250 voice steals (5 ms complementary ghost fade), 250 mute
+// cycles (8 ms raised-cosine fade out, 2 ms hold, 8 ms fade in), 250
+// articulation switches (8 ms between 1.0 and 0.6) and 250 preset loads (10 ms
+// gain/width/wet/config ramps cycling presets 1 -> 2 -> 0). The tone is hard
+// left (rightGain 0) so width ramps act on it; its mono sum is a -12.04 dBFS
+// sine, matching the diagnostic amplitude convention. Events are spaced at
+// least 20 ms apart so transitions never overlap. The probe then waits 100 ms
+// after the last event; after that wait the articulation fades to zero over
+// 20 ms, the reverb tail rings for 200 ms, a final silent preset (same reverb
+// config, outputGain 0) fades the master gain over 50 ms, and 100 ms of
+// silence closes the WAV.
+TransitionsStreamResult renderTransitionsStream(const std::string& path, bool wet,
+                                                const std::vector<int>& types) {
     const int muteFadeSamples = static_cast<int>(std::lround(0.008 * kSr));
     const int muteHoldSamples = static_cast<int>(std::lround(0.002 * kSr));
     const int articulationFadeSamples = static_cast<int>(std::lround(0.008 * kSr));
-    const int presetGainFadeSamples = static_cast<int>(std::lround(0.010 * kSr));
     const float toneLevelHigh = 1.0f;
     const float toneLevelSoft = 0.6f;
-
-    SplitMix64 rng(0x5EED1234ULL);
-
-    // Event types: 0 = steal, 1 = mute, 2 = articulation switch, 3 = preset load.
-    std::vector<int> types;
-    types.reserve(static_cast<size_t>(kTotalEvents));
-    for (int t = 0; t < 4; ++t) {
-        for (int i = 0; i < kPerType; ++i) {
-            types.push_back(t);
-        }
-    }
-    for (int i = kTotalEvents - 1; i > 0; --i) {
-        const int j = static_cast<int>(rng.next() % static_cast<uint64_t>(i + 1));
-        std::swap(types[static_cast<size_t>(i)], types[static_cast<size_t>(j)]);
-    }
+    const int kTotalEvents = static_cast<int>(types.size());
 
     enum ActionKind : int {
         kStealAction = 0,
@@ -621,6 +637,7 @@ TransitionsMeta renderTransitionsProbe(const std::string& path) {
         kArticulationAction = 3,
         kPresetAction = 4,
         kEndFadeAction = 5,
+        kSilencePresetAction = 6,
     };
     struct Action {
         uint64_t frame = 0;
@@ -630,7 +647,10 @@ TransitionsMeta renderTransitionsProbe(const std::string& path) {
         int presetIndex = 0;
     };
     std::vector<Action> actions;
-    actions.reserve(static_cast<size_t>(kTotalEvents + kPerType + 1));
+    actions.reserve(static_cast<size_t>(kTotalEvents + 16));
+    // Event timing matches the original probe RNG sequence so the schedule is
+    // reproducible across the two renders and across builds.
+    SplitMix64 rng(0x5EED1234ULL);
     int order = 0;
     int articulationCode = 1; // 1 = high, 0 = soft
     int presetCursor = 0;
@@ -660,39 +680,46 @@ TransitionsMeta renderTransitionsProbe(const std::string& path) {
         lastActionFrame = std::max(lastActionFrame, action.frame);
     }
     const uint64_t endFadeFrame = lastActionFrame + framesAt(0.10);
+    const uint64_t silencePresetFrame = endFadeFrame + framesAt(0.200);
     actions.push_back(Action{endFadeFrame, order++, kEndFadeAction, 0.0f, 0});
+    actions.push_back(Action{silencePresetFrame, order++, kSilencePresetAction, 0.0f, 0});
     std::stable_sort(actions.begin(), actions.end(), [](const Action& a, const Action& b) {
         if (a.frame != b.frame) {
             return a.frame < b.frame;
         }
         return a.order < b.order;
     });
-    const uint64_t totalFrames = endFadeFrame + framesAt(0.020) + framesAt(0.050);
+    const uint64_t totalFrames = silencePresetFrame + framesAt(0.050) + framesAt(0.100);
 
-    TestToneInstrument instrument(kSr, 1, TestToneParams{});
-    const EnginePreset initialPreset = makePreset(0);
-    float outGainCur = initialPreset.outputGain;
-    float gainStart = outGainCur;
-    float gainTarget = outGainCur;
-    int gainTotal = 1;
-    int gainRemaining = 0;
+    EngineConfig cfg;
+    cfg.sampleRate = kSr;
+    cfg.pianoVoices = 1;
+    cfg.malletVoices = 1;
+    cfg.membraneVoices = 1;
+    cfg.pluckVoices = 1;
+    cfg.reverb = makeHallConfig();
+    cfg.reverbEnabled = wet;
+    cfg.reverbWet = wet ? 0.26f : 0.0f;
+    cfg.outputGain = 1.0f;
+    cfg.width = 1.0f;
+    cfg.diagnosticTone.enabled = true;
+    cfg.diagnosticTone.frequencyHz = 1000.0f;
+    cfg.diagnosticTone.amplitude = 0.5f; // hard left: mono sum amplitude 0.25 (-12.04 dBFS)
+    cfg.diagnosticTone.attackSeconds = 0.005f;
+    cfg.diagnosticTone.releaseSeconds = 0.035f;
+    cfg.diagnosticTone.rightGain = 0.0f;
+    cfg.diagnosticTone.voices = 1;
+    PrototypeEngine engine(cfg);
+
+    float artLevel = toneLevelHigh;
+    engine.diagnosticToneNoteOn(0.0, artLevel); // lead-in tone from frame 0 (5 ms attack)
+    float previousGainTarget = engine.currentPreset().outputGain;
 
     std::vector<float> left(static_cast<size_t>(totalFrames), 0.0f);
     std::vector<float> right(static_cast<size_t>(totalFrames), 0.0f);
-    std::vector<float> dryL(256, 0.0f);
-    std::vector<float> dryR(256, 0.0f);
+    std::vector<float> blockL(128, 0.0f);
+    std::vector<float> blockR(128, 0.0f);
 
-    TestToneParams params{};
-    params.frequencyHz = 1000.0f;
-    params.amplitude = 0.25f;
-    params.releaseSeconds = 0.035f;
-    params.attackSeconds = 0.005f;
-    params.startPhaseRadians = 0.0;
-    instrument.setParams(params);
-    uint64_t noteId = 0;
-    instrument.noteOn(++noteId, 69, 1.0f); // lead-in tone from frame 0 (5 ms attack)
-
-    float artLevel = toneLevelHigh;
     int mutesApplied = 0;
     int articulationsApplied = 0;
     int presetsApplied = 0;
@@ -706,48 +733,50 @@ TransitionsMeta renderTransitionsProbe(const std::string& path) {
             case kStealAction: {
                 // Phase-continuous replacement so the steal crossfade is tested,
                 // not an artificial phase jump.
-                params.startPhaseRadians = std::fmod(kTwoPi * static_cast<double>(params.frequencyHz) *
-                                                         static_cast<double>(pos) / kSr, kTwoPi);
-                params.attackSeconds = 0.005f;
-                instrument.setParams(params);
-                instrument.noteOn(++noteId, 69, 1.0f);
-                instrument.setArticulationLevel(artLevel, 0); // match the ghost's level for an exact crossfade
+                const double phase = std::fmod(kTwoPi * 1000.0 * static_cast<double>(pos) / kSr, kTwoPi);
+                engine.diagnosticToneNoteOn(phase, artLevel);
                 break;
             }
             case kMuteOutAction:
-                instrument.setArticulationLevel(0.0f, muteFadeSamples);
+                engine.diagnosticToneSetArticulation(0.0f, muteFadeSamples);
                 ++mutesApplied;
                 break;
             case kMuteInAction:
-                instrument.setArticulationLevel(action.level, muteFadeSamples);
+                engine.diagnosticToneSetArticulation(action.level, muteFadeSamples);
+                artLevel = action.level;
                 break;
             case kArticulationAction:
                 artLevel = action.level;
-                instrument.setArticulationLevel(action.level, articulationFadeSamples);
+                engine.diagnosticToneSetArticulation(action.level, articulationFadeSamples);
                 ++articulationsApplied;
                 break;
             case kPresetAction: {
-                // Apply a real EnginePreset's master gain to the diagnostic tone
-                // with a raised-cosine fade. The engine applies preset reverb,
-                // timbre, and tuning changes through its smooth preset path,
-                // which the preset-recall and rapid-change checks cover.
-                const EnginePreset p = makePreset(action.presetIndex);
-                if (std::fabs(p.outputGain - outGainCur) > 1.0e-6f) {
+                EnginePreset p = makePreset(action.presetIndex);
+                if (!wet) {
+                    p.reverb = makeHallConfig();
+                    p.reverbEnabled = false;
+                    p.reverbWet = 0.0f;
+                }
+                if (std::fabs(p.outputGain - previousGainTarget) > 1.0e-6f) {
                     ++presetGainChangesApplied;
                 }
-                gainStart = outGainCur;
-                gainTarget = p.outputGain;
-                gainTotal = std::max(1, presetGainFadeSamples);
-                gainRemaining = gainTotal;
+                previousGainTarget = p.outputGain;
+                engine.applyPreset(p, 0.010);
                 ++presetsApplied;
                 break;
             }
             case kEndFadeAction:
-                gainStart = outGainCur;
-                gainTarget = 0.0f;
-                gainTotal = static_cast<int>(framesAt(0.020));
-                gainRemaining = gainTotal;
+                engine.diagnosticToneSetArticulation(0.0f, static_cast<int>(framesAt(0.020)));
+                artLevel = 0.0f;
                 break;
+            case kSilencePresetAction: {
+                // Same reverb config as the current preset, master gain to zero:
+                // fades any remaining dry/reverb tail out without another swap.
+                EnginePreset endPreset = engine.currentPreset();
+                endPreset.outputGain = 0.0f;
+                engine.applyPreset(endPreset, 0.050);
+                break;
+            }
             default:
                 break;
             }
@@ -761,34 +790,66 @@ TransitionsMeta renderTransitionsProbe(const std::string& path) {
         if (next <= pos) {
             next = pos + 1;
         }
-        const int chunk = static_cast<int>(std::min<uint64_t>(256, next - pos));
-        std::fill(dryL.begin(), dryL.begin() + chunk, 0.0f);
-        std::fill(dryR.begin(), dryR.begin() + chunk, 0.0f);
-        instrument.addSamples(dryL.data(), dryR.data(), chunk);
-        for (int i = 0; i < chunk; ++i) {
-            if (gainRemaining > 0) {
-                const float weight = ghostFadeGain(gainRemaining, gainTotal);
-                outGainCur = gainTarget + (gainStart - gainTarget) * weight;
-                --gainRemaining;
-                if (gainRemaining == 0) {
-                    outGainCur = gainTarget;
-                }
-            }
-            left[static_cast<size_t>(pos + static_cast<uint64_t>(i))] = dryL[static_cast<size_t>(i)] * outGainCur;
-            right[static_cast<size_t>(pos + static_cast<uint64_t>(i))] = dryR[static_cast<size_t>(i)] * outGainCur;
-        }
+        const int chunk = static_cast<int>(std::min<uint64_t>(128, next - pos));
+        std::fill(blockL.begin(), blockL.end(), 0.0f);
+        std::fill(blockR.begin(), blockR.end(), 0.0f);
+        engine.renderAdd(blockL.data(), blockR.data(), chunk);
+        std::copy_n(blockL.data(), chunk, left.data() + static_cast<size_t>(pos));
+        std::copy_n(blockR.data(), chunk, right.data() + static_cast<size_t>(pos));
         pos += static_cast<uint64_t>(chunk);
     }
 
     writeWavPcm16(path, left, right, kSr);
+    float peak = 0.0f;
+    for (size_t i = 0; i < left.size(); ++i) {
+        peak = std::max(peak, std::fabs(left[i]));
+        peak = std::max(peak, std::fabs(right[i]));
+    }
+
+    TransitionsStreamResult result;
+    result.meta.file = std::filesystem::path(path).filename().string();
+    result.meta.reverbEnabled = wet;
+    result.meta.presetGainChanges = presetGainChangesApplied;
+    result.meta.presetConfigSwaps = static_cast<int>(engine.reverbConfigSwaps());
+    result.meta.peakSample = static_cast<double>(peak);
+    result.meta.lengthSeconds = static_cast<double>(totalFrames) / kSr;
+    result.steals = static_cast<int>(engine.diagnosticToneStealCount());
+    result.ghostOverwrites = static_cast<int>(engine.diagnosticToneGhostOverwriteCount());
+    result.mutes = mutesApplied;
+    result.articulationSwitches = articulationsApplied;
+    result.presetLoads = presetsApplied;
+    return result;
+}
+
+TransitionsMeta renderTransitionsProbe(const std::string& outDir) {
+    const int kPerType = 250;
+    const int kTotalEvents = 4 * kPerType;
+    SplitMix64 rng(0x5EED1234ULL);
+
+    // Event types: 0 = steal, 1 = mute, 2 = articulation switch, 3 = preset load.
+    std::vector<int> types;
+    types.reserve(static_cast<size_t>(kTotalEvents));
+    for (int t = 0; t < 4; ++t) {
+        for (int i = 0; i < kPerType; ++i) {
+            types.push_back(t);
+        }
+    }
+    for (int i = kTotalEvents - 1; i > 0; --i) {
+        const int j = static_cast<int>(rng.next() % static_cast<uint64_t>(i + 1));
+        std::swap(types[static_cast<size_t>(i)], types[static_cast<size_t>(j)]);
+    }
+
+    const TransitionsStreamResult dry =
+        renderTransitionsStream(outDir + "/probe_transitions_dry.wav", false, types);
+    const TransitionsStreamResult wet =
+        renderTransitionsStream(outDir + "/probe_transitions_wet.wav", true, types);
 
     TransitionsMeta meta;
-    meta.steals = static_cast<int>(instrument.stealCount());
-    meta.ghostOverwrites = static_cast<int>(instrument.ghostOverwriteCount());
-    meta.mutes = mutesApplied;
-    meta.articulationSwitches = articulationsApplied;
-    meta.presetLoads = presetsApplied;
-    meta.presetGainChanges = presetGainChangesApplied;
+    meta.steals = dry.steals;
+    meta.ghostOverwrites = dry.ghostOverwrites;
+    meta.mutes = dry.mutes;
+    meta.articulationSwitches = dry.articulationSwitches;
+    meta.presetLoads = dry.presetLoads;
     meta.totalEvents = meta.steals + meta.mutes + meta.articulationSwitches + meta.presetLoads;
     meta.frequencyHz = 1000.0;
     meta.amplitudeDbfs = -12.0411998;
@@ -796,8 +857,13 @@ TransitionsMeta renderTransitionsProbe(const std::string& path) {
     meta.muteFadeMs = 1000.0 * 0.008;
     meta.articulationFadeMs = 1000.0 * 0.008;
     meta.presetFadeMs = 1000.0 * 0.010;
+    meta.toneEndFadeMs = 1000.0 * 0.020;
+    meta.endSilenceFadeMs = 1000.0 * 0.050;
+    meta.tailAfterLastEventMs = 100.0 + 200.0;
     meta.startSeconds = 0.0;
-    meta.lengthSeconds = static_cast<double>(totalFrames) / kSr;
+    meta.lengthSeconds = dry.meta.lengthSeconds;
+    meta.dry = dry.meta;
+    meta.wet = wet.meta;
     return meta;
 }
 
@@ -917,24 +983,42 @@ void writeMetaJson(const std::string& path,
     }
     out << "  ]},\n";
 
-    out << "  \"transitions\": {\"file\": \"probe_transitions_1khz.wav\""
-        << ", \"method\": \"dry diagnostic 1 kHz tone; steals use the 5 ms complementary ghost fade, mutes fade to zero with an 8 ms raised-cosine fade (2 ms hold) and back, articulation switches ramp between levels 1.0 and 0.6 over 8 ms, and preset loads ramp the real EnginePreset master gain (1.0, 0.85, 1.10 cycled) over 10 ms on the dry tone; the engine reverb/config/timbre swap path is not part of this splatter probe, and its recall and rapid-change robustness are exercised by engine checks\""
-        << ", \"frequencyHz\": " << harness::jsonNumber(transitions.frequencyHz)
-        << ", \"amplitudeDbfs\": " << harness::jsonNumber(transitions.amplitudeDbfs)
-        << ", \"steals\": " << transitions.steals
+    auto writeStream = [&out](const char* name, const TransitionsStreamMeta& s) {
+        out << "    \"" << name << "\": {\"file\": " << harness::jsonString(s.file)
+            << ", \"reverbEnabled\": " << (s.reverbEnabled ? "true" : "false")
+            << ", \"presetGainChanges\": " << s.presetGainChanges
+            << ", \"presetConfigSwaps\": " << s.presetConfigSwaps
+            << ", \"peakSample\": " << harness::jsonNumber(s.peakSample, 6)
+            << ", \"length\": " << harness::jsonNumber(s.lengthSeconds) << "}";
+    };
+    out << "  \"transitions\": {\n";
+    out << "    \"enginePath\": \"PrototypeEngine::applyPreset\",\n";
+    out << "    \"method\": \"dual real-engine renders of a phase-continuous 1 kHz diagnostic tone lane (48 kHz PCM16, hard left so width ramps act on it; mono sum amplitude 0.25 = -12.04 dBFS). Same 1,000-event schedule in both: 250 steals via the PolyInstrument allocator with 5 ms complementary ghost fades, 250 mute/unmute cycles (8 ms raised-cosine attenuation, 2 ms hold, 8 ms back in), 250 articulation switches (8 ms ramp between 1.0 and 0.6) and 250 preset loads through PrototypeEngine::applyPreset (10 ms raised-cosine gain/width/wet ramps cycling presets 1 -> 2 -> 0: gains 0.85/1.10/1.00, widths 0.9/1.1/1.0). Dry render: preset copies with reverb disabled (Hall config, wet 0), no config swap. Wet render: unmodified built presets (Room/Plate/Hall, wet 0.16/0.22/0.26), each load swaps the FDN reverb config behind a 5 ms wet fade-out and 5 ms fade-in. End: 100 ms wait after the last event, then 20 ms tone articulation fade, 200 ms tail, silent preset (same reverb config, gain 0) fading 50 ms, then 100 ms silence. Splatter analysis excludes the first 10 ms lead-in.\",\n";
+    out << "    \"frequencyHz\": " << harness::jsonNumber(transitions.frequencyHz) << ",\n";
+    out << "    \"amplitudeDbfs\": " << harness::jsonNumber(transitions.amplitudeDbfs) << ",\n";
+    out << "    \"leadInExcludedMs\": 10.0,\n";
+    out << "    \"steals\": " << transitions.steals
         << ", \"ghostOverwrites\": " << transitions.ghostOverwrites
         << ", \"mutes\": " << transitions.mutes
         << ", \"articulationSwitches\": " << transitions.articulationSwitches
         << ", \"presetLoads\": " << transitions.presetLoads
-        << ", \"presetGainChanges\": " << transitions.presetGainChanges
-        << ", \"totalEvents\": " << transitions.totalEvents
-        << ", \"fadeMs\": " << harness::jsonNumber(transitions.fadeMs)
+        << ", \"totalEvents\": " << transitions.totalEvents << ",\n";
+    out << "    \"fadeMs\": " << harness::jsonNumber(transitions.fadeMs)
         << ", \"fadeMsByType\": {\"steal\": " << harness::jsonNumber(transitions.fadeMs)
         << ", \"mute\": " << harness::jsonNumber(transitions.muteFadeMs)
         << ", \"articulation\": " << harness::jsonNumber(transitions.articulationFadeMs)
         << ", \"presetLoad\": " << harness::jsonNumber(transitions.presetFadeMs) << "}"
-        << ", \"start\": " << harness::jsonNumber(transitions.startSeconds)
-        << ", \"length\": " << harness::jsonNumber(transitions.lengthSeconds) << "}\n";
+        << ", \"toneEndFadeMs\": " << harness::jsonNumber(transitions.toneEndFadeMs)
+        << ", \"endSilenceFadeMs\": " << harness::jsonNumber(transitions.endSilenceFadeMs)
+        << ", \"tailAfterLastEventMs\": " << harness::jsonNumber(transitions.tailAfterLastEventMs) << ",\n";
+    out << "    \"start\": " << harness::jsonNumber(transitions.startSeconds)
+        << ", \"length\": " << harness::jsonNumber(transitions.lengthSeconds) << ",\n";
+    out << "    \"streams\": {\n";
+    writeStream("dry", transitions.dry);
+    out << ",\n";
+    writeStream("wet", transitions.wet);
+    out << "\n    }\n";
+    out << "  }\n";
     out << "}\n";
 }
 
@@ -972,7 +1056,7 @@ int runRender(const std::string& outDir) {
     const auto cleanPath = renderCleanPathProbe(outDir + "/probe_clean_path.wav");
     const auto cleanPathWaveguide = renderWaveguideCleanPathProbe(outDir + "/probe_clean_path_waveguide.wav");
     const auto microtuning = renderMicrotuningProbe(outDir + "/probe_microtuning.wav");
-    const TransitionsMeta transitions = renderTransitionsProbe(outDir + "/probe_transitions_1khz.wav");
+    const TransitionsMeta transitions = renderTransitionsProbe(outDir);
     std::cout << "probes: piano tuning (" << pianoTune.size() << " notes), pluck tuning (" << pluckTune.size()
               << " notes), microtuning (" << microtuning.tables.size() << " tables x "
               << (microtuning.tables.empty() ? 0 : microtuning.tables[0].notes.size())
@@ -980,7 +1064,8 @@ int runRender(const std::string& outDir) {
               << " frequencies), clean path waveguide (" << cleanPathWaveguide.size()
               << " frequencies), transitions (" << transitions.totalEvents << " events: " << transitions.steals
               << " steals, " << transitions.mutes << " mutes, " << transitions.articulationSwitches
-              << " articulation switches, " << transitions.presetLoads << " preset loads)\n";
+              << " articulation switches, " << transitions.presetLoads << " preset loads; dry/wet engine renders; wet swaps "
+              << transitions.wet.presetConfigSwaps << ")\n";
 
     writeMetaJson(outDir + "/render_meta.json", pianoDemo, modalDemo, irs, pianoTune, pluckTune, modalT60,
                   cleanPath, cleanPathWaveguide, microtuning, transitions);

@@ -46,7 +46,11 @@ public:
     FdnReverb16() = default;
 
     void prepare(double sampleRate);
-    void setConfig(const ReverbConfig& config);
+    // Sets the reverb config and clears state. restartFadeSeconds > 0 fades the
+    // FDN input in from zero after the clear, so a config swap under a running
+    // signal does not inject a broadband restart transient (the pre-delay and
+    // line buffers start from zero). Default 0 keeps the raw clear behavior.
+    void setConfig(const ReverbConfig& config, float restartFadeSeconds = 0.0f);
     const ReverbConfig& config() const { return config_; }
     void reset();
 
@@ -97,6 +101,8 @@ private:
     std::array<float, 4> apG_{};
 
     std::array<float, 2048> sineTable_{};
+    int inputFadeRemaining_ = 0;
+    int inputFadeTotal_ = 1;
 };
 
 } // namespace proto

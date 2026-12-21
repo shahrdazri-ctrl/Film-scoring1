@@ -12,6 +12,7 @@ struct TestToneParams {
     float amplitude = 0.25f; // -12.04 dBFS
     float releaseSeconds = 0.035f;
     float attackSeconds = 0.005f; // complements the 5 ms ghost fade on a steal
+    float rightGain = 1.0f; // 1 = centred mono; 0 = hard left (for stereo-width probes)
     double startPhaseRadians = 0.0; // lets the harness keep phase continuous across steals
 };
 
@@ -35,6 +36,7 @@ public:
         baseFrequencyHz_ = 1000.0;
         pitchRatio_ = 1.0;
         amplitude_ = 0.0f;
+        rightGain_ = 1.0f;
         articulationGain_ = 1.0f;
         artStart_ = artTarget_ = 1.0f;
         artRemaining_ = 0;
@@ -61,6 +63,7 @@ public:
         pitchRatio_ = (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0;
         phaseInc_ = 2.0 * kPi * baseFrequencyHz_ * pitchRatio_ / sampleRate_;
         amplitude_ = params.amplitude;
+        rightGain_ = std::isfinite(params.rightGain) ? std::clamp(params.rightGain, 0.0f, 1.0f) : 1.0f;
         articulationGain_ = 1.0f;
         artStart_ = artTarget_ = 1.0f;
         artRemaining_ = 0;
@@ -119,6 +122,7 @@ public:
     uint64_t noteId() const { return noteId_; }
     int midi() const { return 69; }
     uint64_t ageSamples() const { return ageSamples_; }
+    std::size_t memoryBytes() const { return 0; }
 
     // Held test tones keep equal score so the first-in-index voice is stolen
     // deterministically (the transitions test intentionally uses one slot).
@@ -161,7 +165,7 @@ public:
             }
             sample *= articulationGain_;
             left[i] += sample;
-            right[i] += sample;
+            right[i] += sample * rightGain_;
             if (ghostDone) {
                 active_ = false;
                 return;
@@ -188,6 +192,7 @@ private:
     double baseFrequencyHz_ = 1000.0;
     double pitchRatio_ = 1.0;
     float amplitude_ = 0.0f;
+    float rightGain_ = 1.0f;
     float articulationGain_ = 1.0f;
     float artStart_ = 1.0f;
     float artTarget_ = 1.0f;

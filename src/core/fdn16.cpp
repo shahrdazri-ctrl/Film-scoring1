@@ -135,10 +135,16 @@ void FdnReverb16::prepare(double sampleRate) {
     configureDerived();
 }
 
-void FdnReverb16::setConfig(const ReverbConfig& config) {
+void FdnReverb16::setConfig(const ReverbConfig& config, float restartFadeSeconds) {
     config_ = config;
     if (prepared_) {
         configureDerived();
+        if (std::isfinite(restartFadeSeconds) && restartFadeSeconds > 0.0f) {
+            const int samples = std::max(
+                1, static_cast<int>(std::lround(static_cast<double>(restartFadeSeconds) * sampleRate_)));
+            inputFadeTotal_ = samples;
+            inputFadeRemaining_ = samples;
+        }
     }
 }
 
@@ -210,6 +216,8 @@ void FdnReverb16::configureDerived() {
     }
 
     clearState();
+    inputFadeRemaining_ = 0;
+    inputFadeTotal_ = 1;
 }
 
 void FdnReverb16::reset() {
@@ -301,7 +309,11 @@ void FdnReverb16::addSamples(const float* inL, const float* inR, float* wetL, fl
     const float hp = hpCoeff_;
 
     for (int n = 0; n < frames; ++n) {
-        const float mono = inL != nullptr ? 0.5f * (inL[n] + inR[n]) : 0.0f;
+        float mono = inL != nullptr ? 0.5f * (inL[n] + inR[n]) : 0.0f;
+        if (inputFadeRemaining_ > 0) {
+            mono *= 1.0f - ghostFadeGain(inputFadeRemaining_, inputFadeTotal_);
+            --inputFadeRemaining_;
+        }
 
         float pre;
         if (preDelay > 0) {
@@ -344,8 +356,17 @@ void FdnReverb16::addSamples(const float* inL, const float* inR, float* wetL, fl
         // Read all 16 delay lines with slow LFO modulation and damping.
         for (int i = 0; i < 16; ++i) {
             const auto ui = static_cast<size_t>(i);
-            const int sidx = static_cast<int>(lfoPhase_[ui] * 2048.0f) & 2047;
-            const float modulation = lfoDepth_[ui] * sineTable_[static_cast<size_t>(sidx)];
+            // Linear interpolation between sine-table entries: the previous
+            // zero-order lookup produced a staircase modulation whose steps
+            // added audible-sideband content at and above 2 kHz.
+            const float ph = lfoPhase_[ui] * 2048.0f;
+            const int sidx = static_cast<int>(ph) & 2047;
+            const float lfoFrac = ph - std::floor(ph);
+            const int sidxNext = (sidx + 1) & 2047;
+            const float s0 = sineTable_[static_cast<size_t>(sidx)];
+            const float s1 = sineTable_[static_cast<size_t>(sidxNext)];
+            const float sine = s0 + (s1 - s0) * lfoFrac;
+            const float modulation = lfoDepth_[ui] * sine;
             lfoPhase_[ui] += lfoInc_[ui];
             if (lfoPhase_[ui] >= 1.0f) {
                 lfoPhase_[ui] -= 1.0f;

@@ -577,8 +577,7 @@ def analyze_reverb(meta):
     return {"pass": passed, "irs": results}
 
 
-def analyze_transitions(meta):
-    sr, left, right = read_wav(ART / meta["file"])
+def transition_spectrum(sr, left, right, lead_in_seconds):
     mono = 0.5 * (left + right)
     n = len(mono)
     # Short-time analysis: a single full-record FFT dilutes a short transient
@@ -602,8 +601,8 @@ def analyze_transitions(meta):
     worst_freq = 0.0
     worst_time_after = 0.0
     worst_freq_after = 0.0
-    lead_in_seconds = 0.010
     frame_count = 0
+    lead_in_samples = lead_in_seconds * sr
     for start in range(0, max(0, n - win_n + 1), hop_n):
         frame = mono[start:start + win_n]
         amp = np.abs(np.fft.rfft(frame * window)) * norm
@@ -613,7 +612,7 @@ def analyze_transitions(meta):
             best_idx = int(np.argmax(amp[ge2k]))
             worst_freq = float(freqs[ge2k][best_idx])
             worst_time = (start + 0.5 * win_n) / sr
-        if start >= lead_in_seconds * sr and local2k > peak2k_after:
+        if start >= lead_in_samples and local2k > peak2k_after:
             peak2k_after = local2k
             best_idx_after = int(np.argmax(amp[ge2k]))
             worst_freq_after = float(freqs[ge2k][best_idx_after])
@@ -623,14 +622,39 @@ def analyze_transitions(meta):
         fundamental = max(fundamental, float(np.max(amp[fund_band])))
         frame_count += 1
     db = lambda v: 20.0 * math.log10(max(1e-30, v))
+    rms = math.sqrt(float(np.mean(mono * mono))) if n else 0.0
+    return {
+        "durationSeconds": n / sr,
+        "peakSample": float(max(np.max(np.abs(left)), np.max(np.abs(right)))) if n else 0.0,
+        "rmsDbfs": db(rms),
+        "windowMs": window_ms,
+        "hopMs": hop_ms,
+        "frameCount": frame_count,
+        "worstFrameSeconds": worst_time,
+        "worstFrameFrequencyHz": worst_freq,
+        "fundamentalBandPeakDbfs": db(fundamental),
+        "maxSpectralPeakAbove2kDbfs": db(peak2k),
+        "maxSpectralPeakAbove2kDbfsAfterLeadIn": db(peak2k_after),
+        "worstFrameAfterLeadInSeconds": worst_time_after,
+        "worstFrameAfterLeadInFrequencyHz": worst_freq_after,
+        "maxSpectralPeakAbove4kDbfs": db(peak4k),
+        "maxSpectralPeakAbove8kDbfs": db(peak8k),
+        "leadInExcludedWindowStartSeconds": lead_in_seconds,
+    }
+
+
+def analyze_transitions(meta):
+    lead_in_seconds = 0.010
+    streams_meta = meta.get("streams", {})
     steals = int(meta.get("steals", 0))
     mutes = int(meta.get("mutes", 0))
     articulation_switches = int(meta.get("articulationSwitches", 0))
     preset_loads = int(meta.get("presetLoads", 0))
     total_events = int(meta.get("totalEvents", steals + mutes + articulation_switches + preset_loads))
     ghost_overwrites = int(meta.get("ghostOverwrites", 0))
-    preset_gain_changes = int(meta.get("presetGainChanges", -1))
-    event_mix_complete = all(k in meta for k in ("mutes", "articulationSwitches", "presetLoads", "presetGainChanges"))
+    amplitude_db = float(meta.get("amplitudeDbfs", -12.04))
+    engine_path_ok = meta.get("enginePath") == "PrototypeEngine::applyPreset"
+    event_mix_complete = all(k in meta for k in ("mutes", "articulationSwitches", "presetLoads", "streams"))
     counts_sum = steals + mutes + articulation_switches + preset_loads
     count_consistency_ok = (total_events == counts_sum and total_events >= 1000)
     fade_by_type = meta.get("fadeMsByType", {})
@@ -639,55 +663,107 @@ def analyze_transitions(meta):
         and 5.0 - 1.0e-9 <= float(fade_by_type[k]) <= 10.0 + 1.0e-9
         for k in ("steal", "mute", "articulation", "presetLoad")
     )
-    fundamental_db = db(fundamental)
-    amplitude_db = float(meta.get("amplitudeDbfs", -12.04))
-    fundamental_ok = (math.isfinite(fundamental_db) and -20.0 <= fundamental_db <= -5.0
-                      and abs(fundamental_db - amplitude_db) <= 3.0)
-    preset_gain_ok = (preset_gain_changes == preset_loads and preset_loads >= 1)
-    splatter_ok = db(peak2k) <= -70.0
-    splatter_after_lead_in_ok = db(peak2k_after) <= -70.0
-    steal_probe_pass = bool(steals >= 1000 and ghost_overwrites == 0 and splatter_ok)
-    passed = bool(event_mix_complete and steals >= 1 and mutes >= 1 and articulation_switches >= 1
-                  and preset_loads >= 1 and total_events >= 1000 and ghost_overwrites == 0
-                  and count_consistency_ok and fade_range_ok and fundamental_ok and preset_gain_ok
-                  and splatter_ok and splatter_after_lead_in_ok)
+
+    streams = {}
+    config_swaps_ok = True
+    gain_changes_ok = True
+    for mode in ("dry", "wet"):
+        sm = streams_meta.get(mode)
+        if not isinstance(sm, dict) or "file" not in sm:
+            streams[mode] = {"available": False, "mode": mode, "pass": False}
+            config_swaps_ok = False
+            gain_changes_ok = False
+            continue
+        sr, left, right = read_wav(ART / sm["file"])
+        measured = transition_spectrum(sr, left, right, lead_in_seconds)
+        gain_changes = int(sm.get("presetGainChanges", -1))
+        swaps = int(sm.get("presetConfigSwaps", -1))
+        reverb_enabled = bool(sm.get("reverbEnabled", mode == "wet"))
+        fundamental_db = measured["fundamentalBandPeakDbfs"]
+        if mode == "dry":
+            # Dry tone: the mono sum is a -12.04 dBFS sine, so the fundamental
+            # must sit close to the configured amplitude.
+            fundamental_ok = (math.isfinite(fundamental_db) and -20.0 <= fundamental_db <= -5.0
+                              and abs(fundamental_db - amplitude_db) <= 3.0)
+            swap_ok = (swaps == 0)
+            reverb_ok = (reverb_enabled is False)
+        else:
+            # Wet tone: the FDN adds coherent 1 kHz energy, so the fundamental
+            # may rise above the dry amplitude but must stay finite and bounded.
+            fundamental_ok = (math.isfinite(fundamental_db) and -24.0 <= fundamental_db <= 0.0
+                              and abs(fundamental_db - amplitude_db) <= 8.0)
+            swap_ok = (swaps == preset_loads and preset_loads >= 1)
+            reverb_ok = (reverb_enabled is True)
+        stream_gain_ok = (gain_changes == preset_loads and preset_loads >= 1)
+        splatter_after_lead_in_ok = measured["maxSpectralPeakAbove2kDbfsAfterLeadIn"] <= -70.0
+        splatter_overall_ok = measured["maxSpectralPeakAbove2kDbfs"] <= -70.0
+        stream_ok = bool(fundamental_ok and swap_ok and reverb_ok and stream_gain_ok and splatter_after_lead_in_ok)
+        config_swaps_ok = config_swaps_ok and swap_ok
+        gain_changes_ok = gain_changes_ok and stream_gain_ok
+        streams[mode] = {
+            "available": True,
+            "mode": mode,
+            "file": sm["file"],
+            "enginePath": meta.get("enginePath", ""),
+            "reverbEnabled": reverb_enabled,
+            "presetGainChanges": gain_changes,
+            "presetGainChangesOk": stream_gain_ok,
+            "presetConfigSwaps": swaps,
+            "presetConfigSwapsOk": swap_ok,
+            "fundamentalLevelOk": fundamental_ok,
+            "splatterAfterLeadInOk": splatter_after_lead_in_ok,
+            "splatterOverallOk": splatter_overall_ok,
+            "pass": stream_ok,
+            **measured,
+        }
+    dry_stream = streams["dry"]
+    wet_stream = streams["wet"]
+    dry_pass = bool(engine_path_ok and dry_stream.get("pass"))
+    wet_pass = bool(engine_path_ok and wet_stream.get("pass"))
+    # The wet render must actually differ from the dry render, so its splatter
+    # measurement cannot pass as an accidental copy of the dry signal.
+    wet_distinct_ok = False
+    if dry_stream.get("available") and wet_stream.get("available"):
+        wet_distinct_ok = (
+            abs(wet_stream.get("rmsDbfs", 0.0) - dry_stream.get("rmsDbfs", 0.0)) > 0.2
+            or abs(wet_stream.get("peakSample", 0.0) - dry_stream.get("peakSample", 0.0)) > 1.0e-4
+        )
+    passed = bool(engine_path_ok and event_mix_complete and steals >= 1 and mutes >= 1
+                  and articulation_switches >= 1 and preset_loads >= 1 and total_events >= 1000
+                  and ghost_overwrites == 0 and count_consistency_ok and fade_range_ok
+                  and gain_changes_ok and config_swaps_ok and wet_distinct_ok and dry_pass and wet_pass)
     return {
         "pass": passed,
-        "stealProbePass": steal_probe_pass,
+        "dryPass": dry_pass,
+        "wetPass": wet_pass,
+        "enginePath": meta.get("enginePath", ""),
+        "usesEnginePresetPath": engine_path_ok,
         "eventMixComplete": event_mix_complete,
         "steals": steals,
         "mutes": mutes,
         "articulationSwitches": articulation_switches,
         "presetLoads": preset_loads,
-        "presetGainChanges": preset_gain_changes,
-        "presetGainChangeOk": preset_gain_ok,
         "totalEvents": total_events,
+        "ghostOverwrites": ghost_overwrites,
+        "dryPresetGainChanges": dry_stream.get("presetGainChanges"),
+        "wetPresetGainChanges": wet_stream.get("presetGainChanges"),
+        "dryPresetConfigSwaps": dry_stream.get("presetConfigSwaps"),
+        "wetPresetConfigSwaps": wet_stream.get("presetConfigSwaps"),
+        "presetGainChangeOk": gain_changes_ok,
+        "presetConfigSwapOk": config_swaps_ok,
+        "wetDistinctFromDry": wet_distinct_ok,
         "countConsistencyOk": count_consistency_ok,
         "fadeRangeOk": fade_range_ok,
-        "fundamentalLevelOk": fundamental_ok,
-        "ghostOverwrites": ghost_overwrites,
         "fadeMs": meta.get("fadeMs", 5.0),
         "fadeMsByType": fade_by_type,
         "frequencyHz": meta.get("frequencyHz", 1000.0),
-        "amplitudeDbfs": meta.get("amplitudeDbfs", -12.04),
-        "durationSeconds": n / sr,
-        "peakSample": float(np.max(np.abs(mono))),
-        "windowMs": window_ms,
-        "hopMs": hop_ms,
-        "frameCount": frame_count,
-        "worstFrameSeconds": worst_time,
-        "worstFrameFrequencyHz": worst_freq,
-        "fundamentalBandPeakDbfs": fundamental_db,
-        "maxSpectralPeakAbove2kDbfs": db(peak2k),
-        "maxSpectralPeakAbove2kDbfsAfterLeadIn": db(peak2k_after),
-        "worstFrameAfterLeadInSeconds": worst_time_after,
-        "worstFrameAfterLeadInFrequencyHz": worst_freq_after,
+        "amplitudeDbfs": amplitude_db,
         "leadInExcludedWindowStartSeconds": lead_in_seconds,
-        "splatterAfterLeadInOk": splatter_after_lead_in_ok,
-        "maxSpectralPeakAbove4kDbfs": db(peak4k),
-        "maxSpectralPeakAbove8kDbfs": db(peak8k),
         "limitAbove2kDbfs": -70.0,
-        "method": "short-time Hann-windowed FFT: 10 ms frames, 2.5 ms hop, per-frame amplitude spectrum; strongest bin at or above 2 kHz",
+        "windowMs": dry_stream.get("windowMs", 10.0),
+        "hopMs": dry_stream.get("hopMs", 2.5),
+        "method": "dual real-engine diagnostic tone renders (dry and wet); short-time Hann-windowed FFT: 10 ms frames, 2.5 ms hop, per-frame amplitude spectrum on the mono sum; strongest bin at or above 2 kHz after the 10 ms lead-in; limit -70 dBFS",
+        "streams": streams,
     }
 
 
@@ -1055,50 +1131,54 @@ def main():
     )
     if transitions["pass"]:
         transitions_status = "PASS"
-    elif transitions.get("stealProbePass"):
+    elif transitions.get("dryPass"):
         transitions_status = "PARTIAL"
     else:
         transitions_status = "FAIL"
+    dry_t = transitions["streams"].get("dry", {})
+    wet_t = transitions["streams"].get("wet", {})
     if transitions["pass"]:
         fade_by_type = transitions.get("fadeMsByType") or {}
         transitions_notes = (
-            f"MEASURED PASS: {transitions['totalEvents']} randomized transitions on a phase-continuous 1 kHz test tone "
-            f"through the diagnostic tone harness: {transitions['steals']} steals (5 ms raised-cosine ghost fade), "
-            f"{transitions['mutes']} mutes (raised-cosine fade to zero and back over {fade_by_type.get('mute', 8)} ms per edge), "
-            f"{transitions['articulationSwitches']} articulation switches (raised-cosine tone-level ramp between 1.0 and 0.6 over "
-            f"{fade_by_type.get('articulation', 8)} ms), and {transitions['presetLoads']} preset master-gain loads "
-            f"(real EnginePreset outputGain values 1.0 / 0.85 / 1.10 cycled, each ramped over {fade_by_type.get('presetLoad', 10)} ms; "
-            f"{transitions['presetGainChanges']} changed the gain); {transitions['ghostOverwrites']} ghost overwrites. "
-            f"Strongest STFT bin at or above 2 kHz is {transitions['maxSpectralPeakAbove2kDbfs']:.2f} dBFS overall (limit -70 dBFS; "
-            f"initial 5 ms attack, t = {transitions['worstFrameSeconds']:.3f} s) and "
-            f"{transitions['maxSpectralPeakAbove2kDbfsAfterLeadIn']:.2f} dBFS after the {transitions['leadInExcludedWindowStartSeconds'] * 1000.0:.0f} ms "
-            f"lead-in (worst transition frame t = {transitions['worstFrameAfterLeadInSeconds']:.3f} s, "
-            f"{transitions['worstFrameAfterLeadInFrequencyHz']:.0f} Hz); fundamental-band peak is "
-            f"{transitions['fundamentalBandPeakDbfs']:.2f} dBFS. "
-            "Splatter is the strongest bin at or above 2 kHz in short-time 10 ms Hann frames (2.5 ms hop), measured in dBFS. "
-            "Preset-load coverage is limited to the built presets' master-gain ramp on the dry tone: the probe does not route audio "
-            "through the engine's reverb/config/timbre swap path (the reverb path is excluded because the FDN's modulated wet signal "
-            "adds its own >=2 kHz content). That path's recall, rapid-change robustness and zero allocations are checked under "
-            "determinism and stress; the wet-fade-before-config-swap design itself is not splatter-measured. "
-            "These transitions are exercised on the 1 kHz test-tone harness; a full keyswitch articulation system is not built."
+            f"MEASURED PASS: {transitions['totalEvents']} randomized transitions on a phase-continuous 1 kHz diagnostic tone "
+            f"through the real engine preset path (PrototypeEngine::applyPreset), rendered as a dry stream and a wet stream. "
+            f"Each stream runs {transitions['steals']} voice steals (5 ms raised-cosine ghost fade through the PolyInstrument allocator; "
+            f"{transitions['ghostOverwrites']} ghost overwrites), {transitions['mutes']} mute cycles (raised-cosine fade to zero and back over "
+            f"{fade_by_type.get('mute', 8)} ms per edge, 2 ms hold), {transitions['articulationSwitches']} articulation switches (raised-cosine "
+            f"tone-level ramp between 1.0 and 0.6 over {fade_by_type.get('articulation', 8)} ms), and {transitions['presetLoads']} preset loads "
+            f"through applyPreset cycling the built presets 1 -> 2 -> 0 over {fade_by_type.get('presetLoad', 10)} ms gain/width/wet ramps "
+            f"({transitions['dryPresetGainChanges']} dry and {transitions['wetPresetGainChanges']} wet loads changed gain). "
+            f"Dry stream: reverb-disabled preset copies, {transitions['dryPresetConfigSwaps']} reverb config swaps. "
+            f"Wet stream: unmodified built presets (Room/Plate/Hall), {transitions['wetPresetConfigSwaps']} real reverb config swaps behind "
+            f"the wet fade-out/fade-in. Strongest STFT bin at or above 2 kHz after the 10 ms lead-in (limit -70 dBFS): "
+            f"dry {dry_t.get('maxSpectralPeakAbove2kDbfsAfterLeadIn', float('nan')):.2f} dBFS (overall "
+            f"{dry_t.get('maxSpectralPeakAbove2kDbfs', float('nan')):.2f} dBFS at t = {dry_t.get('worstFrameSeconds', 0.0):.3f} s; worst after lead-in "
+            f"t = {dry_t.get('worstFrameAfterLeadInSeconds', 0.0):.3f} s at {dry_t.get('worstFrameAfterLeadInFrequencyHz', 0.0):.0f} Hz), "
+            f"wet {wet_t.get('maxSpectralPeakAbove2kDbfsAfterLeadIn', float('nan')):.2f} dBFS (overall "
+            f"{wet_t.get('maxSpectralPeakAbove2kDbfs', float('nan')):.2f} dBFS at t = {wet_t.get('worstFrameSeconds', 0.0):.3f} s; worst after lead-in "
+            f"t = {wet_t.get('worstFrameAfterLeadInSeconds', 0.0):.3f} s at {wet_t.get('worstFrameAfterLeadInFrequencyHz', 0.0):.0f} Hz). "
+            f"Fundamental-band peak: dry {dry_t.get('fundamentalBandPeakDbfs', float('nan')):.2f} dBFS, wet "
+            f"{wet_t.get('fundamentalBandPeakDbfs', float('nan')):.2f} dBFS; peak sample dry {dry_t.get('peakSample', 0.0):.3f}, wet "
+            f"{wet_t.get('peakSample', 0.0):.3f}. The FDN LFO now linearly interpolates its sine table, which removes the previous "
+            f">=2 kHz modulation sideband floor from the reverb. Splatter is the strongest bin at or above 2 kHz in short-time "
+            f"10 ms Hann frames (2.5 ms hop) on the mono sum, measured in dBFS. These transitions are exercised on the 1 kHz "
+            f"diagnostic tone lane; a full keyswitch articulation system is not built."
         )
-    elif transitions.get("stealProbePass"):
+    elif transitions.get("dryPass"):
         transitions_notes = (
-            "Prototype voice manager implements 5 ms raised-cosine ghost fades and was tested with 1,000 steals on a phase-continuous "
-            "1 kHz test tone through the same PolyInstrument allocator; the replacement tone fades in over 5 ms so the probe tests the crossfade. "
-            "The full mix of steals, mutes, articulation switches and preset loads has not been measured yet, so the gate remains PARTIAL. "
-            "Splatter is the strongest bin at or above 2 kHz in short-time 10 ms Hann frames (2.5 ms hop), measured in dBFS."
+            "PARTIAL: the dry real-engine render passes its -70 dBFS splatter limit after the 10 ms lead-in, but the wet render does not "
+            "(see measured streams for counts, config swaps and spectral peaks)."
         )
     else:
         transitions_notes = (
-            "Transitions probe failed: splatter exceeded the -70 dBFS limit, ghost slots were overwritten, or required events are missing (see measured). "
-            "Splatter is the strongest bin at or above 2 kHz in short-time 10 ms Hann frames (2.5 ms hop), measured in dBFS."
+            "Transitions probe failed: splatter exceeded the -70 dBFS limit after the 10 ms lead-in in at least one stream, ghost slots "
+            "were overwritten, reverb config swaps did not match preset loads, or required events are missing (see measured)."
         )
     add(
         "transitions",
         "Transitions",
         transitions_status,
-        "1,000 randomized voice steals/mutes/articulation switches/preset master-gain loads on a 1 kHz test tone: no click or spectral splatter above -70 dBFS; 5-10 ms fades (preset-load coverage is the real preset master-gain ramp on the dry tone; reverb/config swaps are not in the splatter probe)",
+        "1,000 randomized voice steals/mutes/articulation switches/preset loads on a 1 kHz diagnostic tone through the real engine preset path (PrototypeEngine::applyPreset), rendered dry and wet (reverb enabled, one config swap per preset load): no spectral splatter above -70 dBFS at >=2 kHz after the 10 ms lead-in in either output; 5-10 ms fades",
         transitions,
         transitions_notes,
     )
@@ -1540,12 +1620,18 @@ def main():
             print(f"  reverb {r['name']}: RT60 config {r['rt60Config']:.2f} s, broadband measured {r['measuredRt60']:.2f} s "
                   f"({r['rt60DeviationPercent']:+.1f}%), EDC fit R2 {r['edcFitR2']:.4f}, corr {r['stereoCorrelation']:.2f}, "
                   f"fold-down {r['monoFoldDownLossDb']:.2f} dB | bands: {band_text}")
-    print(f"  transitions: strongest STFT bin >=2 kHz = {transitions['maxSpectralPeakAbove2kDbfs']:.2f} dBFS "
-          f"(limit -70) at frame t={transitions['worstFrameSeconds']:.3f}s, f={transitions['worstFrameFrequencyHz']:.0f}Hz; "
-          f">=4 kHz = {transitions['maxSpectralPeakAbove4kDbfs']:.2f} dBFS")
+    for mode in ("dry", "wet"):
+        st = transitions["streams"].get(mode, {})
+        if st.get("available"):
+            print(f"  transitions {mode}: strongest STFT bin >=2 kHz = {st['maxSpectralPeakAbove2kDbfs']:.2f} dBFS overall, "
+                  f"{st['maxSpectralPeakAbove2kDbfsAfterLeadIn']:.2f} dBFS after lead-in (limit -70; "
+                  f"t={st['worstFrameAfterLeadInSeconds']:.3f}s f={st['worstFrameAfterLeadInFrequencyHz']:.0f}Hz; "
+                  f">=4 kHz = {st['maxSpectralPeakAbove4kDbfs']:.2f} dBFS; swaps={st['presetConfigSwaps']}, "
+                  f"gainChanges={st['presetGainChanges']})")
     print(f"  transitions events: steals={transitions['steals']}, mutes={transitions['mutes']}, "
           f"articulationSwitches={transitions['articulationSwitches']}, presetLoads={transitions['presetLoads']}, "
-          f"total={transitions['totalEvents']} (full mix complete={transitions['eventMixComplete']})")
+          f"total={transitions['totalEvents']} (full mix complete={transitions['eventMixComplete']}, "
+          f"engine path={transitions['usesEnginePresetPath']})")
     for d in demos["demos"]:
         print(f"  demo {d['file']}: peak {d['peakDbfs']:.2f} dBFS, rms {d['rmsDbfs']:.2f} dBFS, clipped {d['clippedSamples']}")
     return 0

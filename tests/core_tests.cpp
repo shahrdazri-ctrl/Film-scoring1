@@ -1165,6 +1165,20 @@ void testVoicePitchRatio() {
         check(measured > 0.0 && std::fabs(centsBetween(measured, 1500.0)) < 1.0,
               "test tone pitchRatio 1.5 raises 1 kHz to 1500 Hz within 1 cent");
     }
+    {
+        TestToneVoice tone;
+        tone.prepare(sr);
+        TestToneParams tp;
+        tp.amplitude = 0.25f;
+        tp.attackSeconds = 0.0f;
+        tp.rightGain = 0.0f;
+        tone.start(1, 69, 1.0f, tp);
+        std::vector<float> l(960, 0.0f);
+        std::vector<float> r(960, 0.0f);
+        tone.addSamples(l.data(), r.data(), 960);
+        check(peakBoth(l, l) > 0.2 && peakBoth(r, r) == 0.0,
+              "test tone rightGain 0 routes the tone hard left");
+    }
 }
 
 void testTestToneTransitions() {
@@ -1792,6 +1806,336 @@ void testEnginePresetTransitions() {
     }
 }
 
+void testFdnLfoInterpolation() {
+    std::cout << "FDN LFO interpolation\n";
+    const double sr = 48000.0;
+    const int totalFrames = 12 * 48000;
+    const int skipFrames = 6 * 48000;
+    const int block = 240;
+    FdnReverb16 reverb;
+    reverb.prepare(sr);
+    reverb.setConfig(makeHallConfig());
+    const double toneRad = kTwoPi * 1000.0 / sr;
+    double phase = 0.0;
+    std::vector<float> inL(static_cast<size_t>(block), 0.0f);
+    std::vector<float> inR(static_cast<size_t>(block), 0.0f);
+    std::vector<float> wetL(static_cast<size_t>(block), 0.0f);
+    std::vector<float> wetR(static_cast<size_t>(block), 0.0f);
+    std::vector<float> mono;
+    mono.reserve(static_cast<size_t>(totalFrames - skipFrames));
+    for (int pos = 0; pos < totalFrames; pos += block) {
+        for (int i = 0; i < block; ++i) {
+            const float s = static_cast<float>(0.25 * std::sin(phase));
+            phase += toneRad;
+            inL[static_cast<size_t>(i)] = s;
+            inR[static_cast<size_t>(i)] = s;
+            wetL[static_cast<size_t>(i)] = 0.0f;
+            wetR[static_cast<size_t>(i)] = 0.0f;
+        }
+        reverb.addSamples(inL.data(), inR.data(), wetL.data(), wetR.data(), block);
+        if (pos >= skipFrames) {
+            for (int i = 0; i < block; ++i) {
+                mono.push_back(0.5f * (wetL[static_cast<size_t>(i)] + wetR[static_cast<size_t>(i)]));
+            }
+        }
+    }
+    // Short-time Hann analysis (10 ms frames, 5 ms hop) at 100 Hz bins from
+    // 2 kHz to 8 kHz on the mono sum, amplitude-scaled in dBFS.
+    const int winN = 480;
+    std::vector<double> window(static_cast<size_t>(winN), 0.0);
+    double wsum = 0.0;
+    for (int i = 0; i < winN; ++i) {
+        window[static_cast<size_t>(i)] = 0.5 * (1.0 - std::cos(kTwoPi * i / (winN - 1)));
+        wsum += window[static_cast<size_t>(i)];
+    }
+    const int kFirst = 20; // 2 kHz at 48 kHz / 480
+    const int kLast = 80;  // 8 kHz
+    const int bins = kLast - kFirst + 1;
+    std::vector<double> cosTab(static_cast<size_t>(bins * winN), 0.0);
+    std::vector<double> sinTab(static_cast<size_t>(bins * winN), 0.0);
+    for (int b = 0; b < bins; ++b) {
+        const double w = kTwoPi * static_cast<double>(kFirst + b) / static_cast<double>(winN);
+        for (int n = 0; n < winN; ++n) {
+            cosTab[static_cast<size_t>(b * winN + n)] = std::cos(w * n);
+            sinTab[static_cast<size_t>(b * winN + n)] = std::sin(w * n);
+        }
+    }
+    double peak = 0.0;
+    for (size_t start = 0; start + static_cast<size_t>(winN) <= mono.size(); start += 240) {
+        for (int b = 0; b < bins; ++b) {
+            double re = 0.0;
+            double im = 0.0;
+            const size_t base = static_cast<size_t>(b * winN);
+            for (int n = 0; n < winN; ++n) {
+                const double v = static_cast<double>(mono[start + static_cast<size_t>(n)]) *
+                                 window[static_cast<size_t>(n)];
+                re += v * cosTab[base + static_cast<size_t>(n)];
+                im += v * sinTab[base + static_cast<size_t>(n)];
+            }
+            peak = std::max(peak, 2.0 * std::sqrt(re * re + im * im) / wsum);
+        }
+    }
+    const double db = 20.0 * std::log10(std::max(1.0e-30, peak));
+    check(db <= -85.0, "Hall FDN steady 1 kHz tone has no >=2 kHz component above -85 dBFS");
+}
+
+void testFdnRestartFade() {
+    std::cout << "FDN restart fade\n";
+    const double sr = 48000.0;
+    const int fadeSamples = 480; // 10 ms at 48 kHz
+    auto renderMono = [](FdnReverb16& reverb, const std::vector<float>& input,
+                         std::vector<float>& output) {
+        const int block = 240;
+        output.assign(input.size(), 0.0f);
+        std::vector<float> inL(static_cast<size_t>(block), 0.0f);
+        std::vector<float> inR(static_cast<size_t>(block), 0.0f);
+        std::vector<float> wetL(static_cast<size_t>(block), 0.0f);
+        std::vector<float> wetR(static_cast<size_t>(block), 0.0f);
+        size_t pos = 0;
+        while (pos < input.size()) {
+            const int n = static_cast<int>(std::min<size_t>(static_cast<size_t>(block), input.size() - pos));
+            for (int i = 0; i < n; ++i) {
+                const float v = input[pos + static_cast<size_t>(i)];
+                inL[static_cast<size_t>(i)] = v;
+                inR[static_cast<size_t>(i)] = v;
+                wetL[static_cast<size_t>(i)] = 0.0f;
+                wetR[static_cast<size_t>(i)] = 0.0f;
+            }
+            reverb.addSamples(inL.data(), inR.data(), wetL.data(), wetR.data(), n);
+            for (int i = 0; i < n; ++i) {
+                output[pos + static_cast<size_t>(i)] =
+                    0.5f * (wetL[static_cast<size_t>(i)] + wetR[static_cast<size_t>(i)]);
+            }
+            pos += static_cast<size_t>(n);
+        }
+    };
+    auto sineInput = [sr](size_t frames) {
+        std::vector<float> v(frames, 0.0f);
+        const double w = kTwoPi * 1000.0 / sr;
+        for (size_t i = 0; i < frames; ++i) {
+            v[i] = static_cast<float>(0.25 * std::sin(w * static_cast<double>(i)));
+        }
+        return v;
+    };
+    auto peakOf = [](const std::vector<float>& v, size_t end) {
+        double peak = 0.0;
+        for (size_t i = 0; i < end && i < v.size(); ++i) {
+            peak = std::max(peak, static_cast<double>(std::fabs(v[i])));
+        }
+        return peak;
+    };
+    const ReverbConfig hall = makeHallConfig();
+
+    // Default/zero restart fade keeps the raw clear behavior.
+    {
+        FdnReverb16 raw;
+        FdnReverb16 zero;
+        raw.prepare(sr);
+        zero.prepare(sr);
+        raw.setConfig(hall);
+        zero.setConfig(hall, 0.0f);
+        const std::vector<float> input = sineInput(static_cast<size_t>(framesAt(sr, 0.20)));
+        std::vector<float> outRaw;
+        std::vector<float> outZero;
+        renderMono(raw, input, outRaw);
+        renderMono(zero, input, outZero);
+        check(outRaw == outZero && peakOf(outRaw, outRaw.size()) > 1.0e-4,
+              "FDN setConfig with zero restart fade matches default raw clear");
+    }
+
+    // A 10 ms restart fade starts near zero and suppresses the early wet onset.
+    ReverbConfig shortDelay = makeRoomConfig();
+    shortDelay.preDelaySeconds = 0.0f;
+    shortDelay.size = 0.2f;
+    {
+        FdnReverb16 raw;
+        FdnReverb16 faded;
+        raw.prepare(sr);
+        faded.prepare(sr);
+        raw.setConfig(shortDelay);
+        faded.setConfig(shortDelay, 0.010f);
+        const std::vector<float> input = sineInput(static_cast<size_t>(framesAt(sr, 0.15)));
+        std::vector<float> outRaw;
+        std::vector<float> outFaded;
+        renderMono(raw, input, outRaw);
+        renderMono(faded, input, outFaded);
+        const size_t fadeWindow = static_cast<size_t>(fadeSamples);
+        const double rawEarly = peakOf(outRaw, fadeWindow);
+        const double fadedEarly = peakOf(outFaded, fadeWindow);
+        check(rawEarly > 1.0e-4 && fadedEarly < 0.75 * rawEarly,
+              "FDN restart fade starts from zero and lowers early wet output");
+    }
+
+    // After the fade interval is consumed in silence, the faded FDN has the same
+    // zero state and LFO phases as a raw-cleared FDN, so later input is unchanged.
+    const std::vector<float> silence(static_cast<size_t>(fadeSamples), 0.0f);
+    const std::vector<float> laterInput = sineInput(static_cast<size_t>(framesAt(sr, 0.20)));
+    {
+        FdnReverb16 raw;
+        FdnReverb16 faded;
+        raw.prepare(sr);
+        faded.prepare(sr);
+        raw.setConfig(shortDelay);
+        faded.setConfig(shortDelay, 0.010f);
+        std::vector<float> sink;
+        renderMono(raw, silence, sink);
+        renderMono(faded, silence, sink);
+        std::vector<float> outRaw;
+        std::vector<float> outFaded;
+        renderMono(raw, laterInput, outRaw);
+        renderMono(faded, laterInput, outFaded);
+        check(outRaw == outFaded && peakOf(outRaw, outRaw.size()) > 1.0e-4,
+              "FDN restart fade completes and does not alter later input");
+    }
+
+    auto cancellationMatchesRaw = [&](bool useReset) {
+        FdnReverb16 raw;
+        FdnReverb16 target;
+        raw.prepare(sr);
+        target.prepare(sr);
+        raw.setConfig(shortDelay);
+        target.setConfig(shortDelay, 0.020f);
+        std::vector<float> partial;
+        renderMono(target, sineInput(static_cast<size_t>(framesAt(sr, 0.005))), partial);
+        if (useReset) {
+            target.reset();
+        } else {
+            target.setConfig(shortDelay);
+        }
+        std::vector<float> sink;
+        renderMono(raw, silence, sink);
+        renderMono(target, silence, sink);
+        std::vector<float> outRaw;
+        std::vector<float> outTarget;
+        renderMono(raw, laterInput, outRaw);
+        renderMono(target, laterInput, outTarget);
+        return outRaw == outTarget && peakOf(outRaw, outRaw.size()) > 1.0e-4;
+    };
+    check(cancellationMatchesRaw(true), "FDN reset cancels an in-progress restart fade");
+    check(cancellationMatchesRaw(false), "FDN default setConfig cancels an in-progress restart fade");
+}
+
+void testEngineDiagnosticTonePath() {
+    std::cout << "Engine diagnostic tone path\n";
+    const double sr = 48000.0;
+    {
+        EngineConfig cfg = smallEngineConfig(sr);
+        cfg.reverbEnabled = false;
+        cfg.reverbWet = 0.0f;
+        PrototypeEngine engine(cfg);
+        check(!engine.diagnosticToneEnabled(), "diagnostic tone lane is disabled by default");
+        engine.diagnosticToneNoteOn(0.0, 1.0f);
+        engine.diagnosticToneSetArticulation(0.5f, 240);
+        std::vector<float> l;
+        std::vector<float> r;
+        renderEngineToVectors(engine, framesAt(sr, 0.05), 128, l, r);
+        check(peakBoth(l, r) == 0.0 && engine.diagnosticToneStealCount() == 0 &&
+                  engine.diagnosticToneGhostOverwriteCount() == 0 && engine.reverbConfigSwaps() == 0,
+              "disabled diagnostic tone lane methods are silent no-ops");
+    }
+    {
+        EngineConfig cfg = smallEngineConfig(sr);
+        cfg.reverbEnabled = false;
+        cfg.reverbWet = 0.0f;
+        cfg.reverb = makeHallConfig();
+        cfg.diagnosticTone.enabled = true;
+        cfg.diagnosticTone.frequencyHz = 1000.0f;
+        cfg.diagnosticTone.amplitude = 0.25f;
+        cfg.diagnosticTone.rightGain = 1.0f;
+        PrototypeEngine engine(cfg);
+        check(engine.diagnosticToneEnabled(), "diagnostic tone lane enables when configured");
+        engine.diagnosticToneNoteOn(0.0, 1.0f);
+        auto tailRms = [](const std::vector<float>& l, const std::vector<float>& r) {
+            const size_t n = l.size();
+            const size_t a = n - n / 2;
+            double sum = 0.0;
+            for (size_t i = a; i < n; ++i) {
+                sum += static_cast<double>(l[i]) * l[i] + static_cast<double>(r[i]) * r[i];
+            }
+            return n > a ? std::sqrt(sum / (2.0 * static_cast<double>(n - a))) : 0.0;
+        };
+        std::vector<float> l0;
+        std::vector<float> r0;
+        renderEngineToVectors(engine, framesAt(sr, 0.20), 128, l0, r0);
+        const double rms0 = tailRms(l0, r0);
+        EnginePreset dryPreset = makePreset(1);
+        dryPreset.reverb = makeHallConfig();
+        dryPreset.reverbEnabled = false;
+        dryPreset.reverbWet = 0.0f;
+        engine.applyPreset(dryPreset, 0.010);
+        std::vector<float> l1;
+        std::vector<float> r1;
+        renderEngineToVectors(engine, framesAt(sr, 0.20), 128, l1, r1);
+        const double rms1 = tailRms(l1, r1);
+        check(rms0 > 0.1 && std::fabs(rms1 - 0.85 * rms0) < 0.01 * rms0,
+              "dry diagnostic tone follows applyPreset gain ramp (1.0 -> 0.85)");
+        check(engine.diagnosticToneStealCount() == 0 && engine.reverbConfigSwaps() == 0,
+              "dry preset load through applyPreset causes no reverb config swap");
+        engine.diagnosticToneNoteOn(1.0, 1.0f);
+        check(engine.diagnosticToneStealCount() == 1, "diagnostic tone note-on steals through the allocator");
+    }
+    {
+        EngineConfig cfg = smallEngineConfig(sr);
+        cfg.reverbEnabled = true;
+        cfg.reverbWet = 0.26f;
+        cfg.reverb = makeHallConfig();
+        cfg.diagnosticTone.enabled = true;
+        cfg.diagnosticTone.frequencyHz = 1000.0f;
+        cfg.diagnosticTone.amplitude = 0.5f;
+        cfg.diagnosticTone.rightGain = 0.0f;
+        cfg.diagnosticTone.voices = 1;
+        PrototypeEngine engine(cfg);
+        engine.diagnosticToneNoteOn(0.0, 1.0f);
+        std::vector<float> allL;
+        std::vector<float> allR;
+        std::vector<float> l;
+        std::vector<float> r;
+        renderEngineToVectors(engine, framesAt(sr, 0.35), 128, l, r);
+        allL.insert(allL.end(), l.begin(), l.end());
+        allR.insert(allR.end(), r.begin(), r.end());
+        for (int presetIndex : {1, 2, 0}) {
+            engine.applyPreset(makePreset(presetIndex), 0.010);
+            renderEngineToVectors(engine, framesAt(sr, 0.40), 128, l, r);
+            allL.insert(allL.end(), l.begin(), l.end());
+            allR.insert(allR.end(), r.begin(), r.end());
+        }
+        check(engine.reverbConfigSwaps() == 3 &&
+                  reverbConfigsEqual(engine.reverb().config(), makePreset(0).reverb),
+              "wet preset loads swap the reverb config once each and end on Hall");
+        check(countNonFinite(allL, allR) == 0 && engine.reverb().isStateFinite() &&
+                  engine.diagnosticToneStealCount() == 0,
+              "wet diagnostic tone + config swaps stay finite with no steals or ghost overwrites");
+        const int winN = 480;
+        std::vector<double> window(static_cast<size_t>(winN), 0.0);
+        double wsum = 0.0;
+        for (int i = 0; i < winN; ++i) {
+            window[static_cast<size_t>(i)] = 0.5 * (1.0 - std::cos(kTwoPi * i / (winN - 1)));
+            wsum += window[static_cast<size_t>(i)];
+        }
+        const int probeBins[] = {20, 25, 30, 40, 60, 80}; // 2, 2.5, 3, 4, 6, 8 kHz
+        double peak2k = 0.0;
+        const size_t leadIn = static_cast<size_t>(framesAt(sr, 0.010));
+        for (size_t start = leadIn; start + static_cast<size_t>(winN) <= allL.size(); start += 240) {
+            for (int k : probeBins) {
+                double re = 0.0;
+                double im = 0.0;
+                const double w = kTwoPi * static_cast<double>(k) / static_cast<double>(winN);
+                for (int n = 0; n < winN; ++n) {
+                    const double v = 0.5 * (static_cast<double>(allL[start + static_cast<size_t>(n)]) +
+                                            static_cast<double>(allR[start + static_cast<size_t>(n)])) *
+                                     window[static_cast<size_t>(n)];
+                    re += v * std::cos(w * n);
+                    im += v * std::sin(w * n);
+                }
+                peak2k = std::max(peak2k, 2.0 * std::sqrt(re * re + im * im) / wsum);
+            }
+        }
+        const double db = 20.0 * std::log10(std::max(1.0e-30, peak2k));
+        check(db <= -70.0,
+              "wet diagnostic tone with applyPreset config swaps: >=2 kHz splatter <= -70 dBFS after lead-in");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1821,6 +2165,9 @@ int main(int argc, char** argv) {
     testEnginePresetRecall();
     testEngineLiveRetuneBendPresets();
     testEnginePresetTransitions();
+    testFdnLfoInterpolation();
+    testFdnRestartFade();
+    testEngineDiagnosticTonePath();
 
     std::cout << (gFailed == 0 ? "PASSED" : "FAILED") << ": " << gPassed << " checks passed, " << gFailed
               << " failed\n";

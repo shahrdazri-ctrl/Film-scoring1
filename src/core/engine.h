@@ -5,6 +5,7 @@
 #include "core/percussion.h"
 #include "core/plucked_string.h"
 #include "core/preset.h"
+#include "core/test_tone_voice.h"
 
 #include <array>
 #include <cstddef>
@@ -20,6 +21,20 @@ enum Lane : int {
     kLaneMembrane = 2,
     kLanePluck = 3,
     kLaneCount = 4,
+};
+
+// Optional diagnostic tone lane for harness probes. Disabled by default so
+// normal engine renders, hashes and footprints are unaffected. When enabled the
+// engine renders the tone into its dry bus, so it passes through the same
+// preset gain/width/wet ramps and reverb config swaps as instrument audio.
+struct DiagnosticToneConfig {
+    bool enabled = false;
+    float frequencyHz = 1000.0f;
+    float amplitude = 0.25f;
+    float attackSeconds = 0.005f;
+    float releaseSeconds = 0.035f;
+    float rightGain = 1.0f; // 1 = centred mono; 0 = hard left
+    int voices = 1;
 };
 
 struct EngineConfig {
@@ -40,6 +55,7 @@ struct EngineConfig {
     float width = 1.0f;
     float velocityScale = 1.0f;
     float motionDepth = 0.0f;
+    DiagnosticToneConfig diagnosticTone{};
 };
 
 // Offline / standalone prototype engine. Events are scheduled in absolute
@@ -76,6 +92,18 @@ public:
     // in place (polyphonic retuning).
     void setTuningTable(TuningTable table);
     TuningTable tuningTable() const { return config_.tuning; }
+
+    // Diagnostic tone lane control (active only when EngineConfig::diagnosticTone.enabled).
+    // Note-on starts a new tone (stealing per the PolyInstrument allocator); the
+    // articulation level crossfades all active tone voices and ghosts.
+    bool diagnosticToneEnabled() const { return tone_ != nullptr; }
+    void diagnosticToneNoteOn(double startPhaseRadians, float articulationLevel = 1.0f);
+    void diagnosticToneSetArticulation(float level, int fadeSamples);
+    uint64_t diagnosticToneStealCount() const;
+    uint64_t diagnosticToneGhostOverwriteCount() const;
+    // Number of audible reverb config swaps applied by preset loads (fade-wet-
+    // to-zero swaps, immediate swaps and superseded pending swaps).
+    uint64_t reverbConfigSwaps() const { return reverbConfigSwaps_; }
 
     void clearEvents();
 
@@ -204,7 +232,10 @@ private:
     std::unique_ptr<MalletInstrument> mallet_{};
     std::unique_ptr<MembraneInstrument> membrane_{};
     std::unique_ptr<PluckedStringInstrument> pluck_{};
+    std::unique_ptr<TestToneInstrument> tone_{};
     FdnReverb16 reverb_{};
+    uint64_t toneNoteId_ = 0;
+    uint64_t reverbConfigSwaps_ = 0;
 
     std::vector<Event> events_{};
     bool eventsSorted_ = true;
