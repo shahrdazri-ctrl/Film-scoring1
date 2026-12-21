@@ -6,6 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 
+#if defined(__AVX2__) && defined(__FMA__)
+#include <immintrin.h>
+#endif
+
 namespace proto {
 
 struct ModeSpec {
@@ -43,17 +47,75 @@ public:
     // Adds frames of modal output into a mono buffer. The inner loop is over modes.
     void addSamples(float* output, int frames);
 
-    // Single-sample variant for integration inside a larger voice.
+    // Single-sample variant for integration inside a larger voice. Four
+    // independent recurrence chains hide the per-mode dependency latency
+    // without changing coefficients or resonator state; the final sum is
+    // combined once per sample.
     inline float processSample() {
-        double sum = 0.0;
         const int count = modeCount_;
-        for (int m = 0; m < count; ++m) {
+        if (count <= 0) {
+            return 0.0f;
+        }
+        double total = 0.0;
+        int m = 0;
+#if defined(__AVX2__) && defined(__FMA__)
+        // Four independent modes per vector: c1_/c2_/y1_/y2_ are 32-byte
+        // aligned and every block starts on a 4-double boundary. Double
+        // precision and exact FMA rounding keep pitch/T60 accuracy intact.
+        __m256d sumv = _mm256_setzero_pd();
+        for (; m + 3 < count; m += 4) {
+            const __m256d c1 = _mm256_load_pd(&c1_[m]);
+            const __m256d c2 = _mm256_load_pd(&c2_[m]);
+            const __m256d y1 = _mm256_load_pd(&y1_[m]);
+            const __m256d y2 = _mm256_load_pd(&y2_[m]);
+            const __m256d y = _mm256_fmadd_pd(c1, y1, _mm256_mul_pd(c2, y2));
+            _mm256_store_pd(&y2_[m], y1);
+            _mm256_store_pd(&y1_[m], y);
+            sumv = _mm256_add_pd(sumv, y);
+        }
+        alignas(32) double lanes[4];
+        _mm256_store_pd(lanes, sumv);
+        total = lanes[0] + lanes[1] + lanes[2] + lanes[3];
+        for (; m < count; ++m) {
             const double y = c1_[m] * y1_[m] + c2_[m] * y2_[m];
             y2_[m] = y1_[m];
             y1_[m] = y;
-            sum += y;
+            total += y;
         }
-        return static_cast<float>(sum * static_cast<double>(gain_));
+#else
+        // Scalar fallback: four independent recurrence chains hide the
+        // per-mode dependency latency without requiring fast-math.
+        double s0 = 0.0;
+        double s1 = 0.0;
+        double s2 = 0.0;
+        double s3 = 0.0;
+        for (; m + 3 < count; m += 4) {
+            const double y0 = c1_[m] * y1_[m] + c2_[m] * y2_[m];
+            y2_[m] = y1_[m];
+            y1_[m] = y0;
+            s0 += y0;
+            const double y1 = c1_[m + 1] * y1_[m + 1] + c2_[m + 1] * y2_[m + 1];
+            y2_[m + 1] = y1_[m + 1];
+            y1_[m + 1] = y1;
+            s1 += y1;
+            const double y2 = c1_[m + 2] * y1_[m + 2] + c2_[m + 2] * y2_[m + 2];
+            y2_[m + 2] = y1_[m + 2];
+            y1_[m + 2] = y2;
+            s2 += y2;
+            const double y3 = c1_[m + 3] * y1_[m + 3] + c2_[m + 3] * y2_[m + 3];
+            y2_[m + 3] = y1_[m + 3];
+            y1_[m + 3] = y3;
+            s3 += y3;
+        }
+        for (; m < count; ++m) {
+            const double y = c1_[m] * y1_[m] + c2_[m] * y2_[m];
+            y2_[m] = y1_[m];
+            y1_[m] = y;
+            s0 += y;
+        }
+        total = s0 + s1 + s2 + s3;
+#endif
+        return static_cast<float>(total * static_cast<double>(gain_));
     }
 
     int modeCount() const { return modeCount_; }

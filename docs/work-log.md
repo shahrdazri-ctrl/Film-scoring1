@@ -336,3 +336,34 @@ Balance and shape were checked numerically, not by ear: 1 s RMS profiles show In
 - **Unchanged evidence:** core DSP code was not touched; existing `unit_tests*.json`, `core_checks*.json`, `benchmark*.json`, `profile.json`, and probe/IR artifacts were not regenerated. C++ unit-check count stays 166/166.
 - **Artifacts updated:** `artifacts/prototype/cue_intimate.wav`, `cue_tension.wav`, `cue_action.wav`, `blind_pack/`, `render_meta.json`, `gates.json`; `src/standalone/render.cpp`, `tools/build_blind_pack.py`, `tools/analyze_prototype.py`, `tests/test_build_blind_pack.py`; README, prototype report, and this work log.
 - **Limits:** no composer has listened to or scored the cues; there are no review results. The action demo is not a hybrid-lane demo, and the separate 12-cue scored proof remains open. The agent did not audition the clips by ear; quality checks were numeric only. RMS matching is not LUFS or true-peak loudness matching because the harness has no loudness meter or limiter. `demo_renders` now enforces clip count, 60–90 s cue length, clipping and RMS matching, but it still does not check cue musicality.
+
+## 9. Realism audit and instrument upgrade (21 December 2026)
+
+### 9.1 Request and approach
+
+The request was to audit the four built instruments and make them "100x more realistic", then push all work to `main`. No literal 100× claim can be measured without listening, and the assistant stated it could not run 100 sub-agents for 5 hours. The pass instead ranked the concrete synthetic defects, fixed all four built voices with code-only physics methods, and measured objective before/after proxies on isolated dry notes. Full detail is in [the realism audit](realism-audit.md).
+
+### 9.2 Code changes
+
+- **Shared body colour (`src/core/body_resonator.h`):** four-band driven RBJ band-pass body filter with validation, reset and mix; final SSE four-lane direct-form-I implementation with scalar fallback. Used by all four voices.
+- **Felt piano (`felt_piano.h/.cpp`):** up to 8 detuned sharp unison twin strings (6 when under 32 main modes), lower amplitude, faster decay (`T60 × 0.84`) and opposite stereo pan; velocity/felt hammer corner and steeper tilt; raised-cosine contact envelope; soundboard body filter at 92/176/315/640 Hz; slower low-passed hammer noise and damper-release noise. Mode 1 of the main bank stays exactly at `f0`; `modes == 1` builds no twins so tuning probes are unchanged.
+- **Mallet (`percussion.h/.cpp`):** 18-mode table with split doublets, velocity/effective-hardness contact time and low-pass, raised-cosine attack, body filter at 230/470/1150 Hz, strike click.
+- **Membrane (`percussion.h/.cpp`):** 8 split doublets, 16 ratios, velocity rolloff, body filter at 78/148/275 Hz, sub-octave cavity mode at `0.56·f0`, gliding modal bank (coefficient retune), plus thump and sub-octave cavity mode sharing a 2048-entry code-generated sine table, velocity strike click. Live retune cancels the glide.
+- **Plucked string (`plucked_string.h/.cpp`):** low-passed raised-cosine windowed excitation, velocity-dependent damping, direct pick/finger noise transient (about 0.35 ms attack, 2.8–3.8 ms decay), initial tension glide of `0.003 + 0.008·vel^1.5` settling over 50 ms, wooden body filter at 105/215/430/900 Hz. The clean-path probe branch is unchanged and bypasses body, pick noise, glide and pan.
+
+### 9.3 CPU optimization
+
+The first 20-instance run failed at 117–131% of one core. Without weakening the model, the pass added vectorized body filtering, an AVX2/FMA single-accumulator four-mode `ModalBank::processSample` path with scalar fallback, the shared sine table, and adaptive twin count for reduced-mode piano voices. A block-rendering experiment made CPU worse and was reverted. Final measurements: 20-instance 79.06 / 79.87 / 88.31% (passes average-CPU gate; 5, 11 and 20 deadline misses per 150); interleaved profile target 82.58%; pooled target 76.71%; lanes piano 62.63%, mallet 9.13%, membrane 15.15%, pluck 7.15%, Hall 17.98%; fleet footprint 32.41 MiB.
+
+### 9.4 Probes, tests and artifacts
+
+- `src/standalone/realism.cpp` → `film_realism_probe`; `tools/audit_realism.py` compares baseline (`a8d91df`) and after takes on isolated dry notes. Metrics and limits are in `artifacts/prototype/realism_audit.json` and `artifacts/prototype/realism/`. Standout proxies: piano stereo width 0 → 0.076/0.077 and decay ripple 0.098 → 0.283 dB; mallet attack 0.25 → 2.25 ms; membrane low-mid body share 0.032 → 0.066; pluck early transient RMS ratio 0 → 0.293/0.351 and pitch glide about 3.1 cents. Some proxies are mixed or lower (piano/pluck prominent-partial counts, mallet ripple/brightness); they are proxies, not listening scores.
+- `tests/core_tests.cpp`: added `testRealismFeatures()`; unit checks rose from 166 to **192/192**, passing in release, ASan/UBSan and TSan (the final check covers silence when `outputLevel` is 0 and `hammerNoise` is off).
+- Regenerated from final source: `unit_tests*.json`, `core_checks*.json` (release, repeat, sanitizer, TSan), three benchmark runs (`benchmark.json`, `benchmark_runs.json`), `profile.json`, all demos/cues/probes, `render_meta.json`, `gates.json`, `realism/`, `realism_audit.json`, and the blind pack. Release canonical hash `0x5f1f9e465ba35aca`; preset recall `0x1554bfaa571f1880`; macro recall `0xecd4e9ae498bc817`.
+
+### 9.5 Verification and limits
+
+- `film_prototype verify` and core checks pass in release, ASan/UBSan and TSan; deterministic buffers/instances/steals/rates/processes pass; tuning, T60, clean-path distortion, transitions, stress and memory checks pass. 10,000-note soak RSS growth 0.0664 MB in the final release run (about 0.13 MB in earlier runs); 0 render allocations in release.
+- Final gates: **18 PASS, 1 PARTIAL (`cpu_callback_deadlines`), 0 FAIL, 2 NOT RUN (`soak_24h`, `cpu_global_xrun_soak`), 2 NOT APPLICABLE (aliasing, loudness_and_mono)**. Callback deadline gate has 35 CPU-time and 35 wall-clock misses across the 10 gated scenarios; worst p99.9/budget 1.75× at 20 instances. Cues: 0 clipped samples, RMS spread 0.849 dB; blind pack `--check` passes.
+- One mandatory `freebuff-auditor` review was run on the changed work; its outcome and fixes are recorded in section 7 of the realism audit.
+- Limits: no listening test; no literal 100× claim; 24-hour and 30-minute real-time soaks not run; mallet and membrane remain near-mono; no plug-in/UI or composer ratings.

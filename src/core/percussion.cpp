@@ -8,19 +8,58 @@ namespace proto {
 namespace {
 constexpr float kSqrtHalf = 0.7071067811865475f;
 
-inline float percVelocityGain(float velocity, double exponent) {
-    return static_cast<float>(std::pow(std::max(velocity, 0.001f), exponent));
-}
+// A bar/bell-style partial set with coupled near-degenerate pairs. The low
+// partials follow free-bar/glockenspiel ratios (1, 2.756, 5.40, 8.93, 13.34,
+// 18.64); the added octave/bell partials fill out the upper attack spectrum.
+struct MalletModeDef {
+    double ratio;
+    double weight;
+    double decayScale;
+};
 
-// Rational-like bar partials. k=1 has two near-degenerate components.
-constexpr double kMalletRatios[13] = {
-    1.0, 1.003, 2.0, 2.77, 4.0, 5.40, 6.08, 8.00, 8.93, 9.00, 10.0, 12.0, 13.0};
+constexpr MalletModeDef kMalletModes[] = {
+    {1.0000, 1.00, 1.00},
+    {1.0032, 0.50, 0.90}, // second polarisation of the fundamental
+    {2.0000, 0.30, 0.93},
+    {2.7560, 0.72, 1.00},
+    {4.0000, 0.34, 0.90},
+    {4.0060, 0.17, 0.84}, // coupled split of the 4th partial
+    {5.4040, 0.38, 0.90},
+    {5.4120, 0.16, 0.82},
+    {6.0800, 0.20, 0.84},
+    {8.0000, 0.17, 0.78},
+    {8.9330, 0.30, 0.80},
+    {8.9410, 0.12, 0.74},
+    {10.0000, 0.13, 0.72},
+    {12.0000, 0.09, 0.68},
+    {13.3440, 0.12, 0.66},
+    {13.3520, 0.050, 0.60},
+    {18.6400, 0.040, 0.56},
+    {21.0000, 0.025, 0.52},
+};
+constexpr int kMalletModeCount = static_cast<int>(sizeof(kMalletModes) / sizeof(kMalletModes[0]));
+
+constexpr BodyResonanceSpec kMalletBody[] = {
+    {230.0, 1.4, 0.42f},
+    {470.0, 1.6, 0.38f},
+    {1150.0, 1.3, 0.24f},
+};
 
 // Approximate tuned membrane partial ratios (musically scaled set, not exact
 // Bessel zeros of an ideal circular membrane; scaled by the fundamental).
 constexpr double kMembraneRatios[16] = {
     1.0, 1.593, 2.136, 2.296, 2.653, 2.918, 3.156, 3.501,
     3.600, 3.652, 4.060, 4.154, 4.230, 4.480, 4.600, 4.830};
+// Small asymmetry splits for the first eight membrane modes. Real drumheads
+// are not perfectly uniform; each doublet beats slowly instead of ringing as
+// one sterile sine.
+constexpr double kMembraneSplits[8] = {0.0045, 0.0060, 0.0035, 0.0050, 0.0070, 0.0040, 0.0055, 0.0042};
+
+constexpr BodyResonanceSpec kMembraneBody[] = {
+    {78.0, 1.8, 0.48f},
+    {148.0, 1.6, 0.38f},
+    {275.0, 1.5, 0.26f},
+};
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -30,6 +69,8 @@ constexpr double kMembraneRatios[16] = {
 void MalletVoice::prepare(double sampleRate) {
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
     bank_ = ModalBank{};
+    body_.prepare(sampleRate_);
+    body_.configure(kMalletBody, static_cast<int>(sizeof(kMalletBody) / sizeof(kMalletBody[0])), 0.10f);
     active_ = false;
     releasing_ = false;
     ghostFadeRemaining_ = 0;
@@ -44,6 +85,8 @@ void MalletVoice::prepare(double sampleRate) {
     levelEstimate_ = 0.0f;
     levelDecay_ = 1.0f;
     levelVelocityScale_ = 1.0f;
+    attackRemaining_ = 0;
+    attackTotal_ = 1;
     rng_ = SplitMix64{};
     clickGain_ = clickEnv_ = 0.0f;
     clickDecay_ = 1.0f;
@@ -63,28 +106,39 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     midi_ = std::clamp(midi, 0, 127);
     ageSamples_ = 0;
     releaseGain_ = 1.0f;
+    body_.reset();
 
     const double sr = sampleRate_;
     const double f0 = midiToHz(static_cast<double>(midi_));
     const double appliedPitchRatio = (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0;
     const double vel = std::clamp(static_cast<double>(velocity), 0.001, 1.0);
     const double velGain = std::pow(vel, 1.15);
-    const double hardness = clampd(static_cast<double>(params.hardness) + 0.25 * (vel - 0.6), 0.0, 1.0);
+    const double hardnessBase = clampd(static_cast<double>(params.hardness), 0.0, 1.0);
+    const double hardness = clampd(hardnessBase + 0.22 * (vel - 0.55), 0.0, 1.0);
+    const double softness = 1.0 - hardness;
+    // Softer mallets stay in contact longer, which low-passes the strike and
+    // removes the unrealistically bright partials of a soft hit.
+    const double contactSeconds =
+        clampd((2.8 - 2.1 * hardness) * (1.0 - 0.25 * (vel - 0.6)), 0.25, 4.0) * 0.001;
 
-    ModeSpec specs[kMaxModalModes];
-    double weights[kMaxModalModes];
+    ModeSpec specs[kMalletModeCount];
+    double weights[kMalletModeCount];
     int n = 0;
     double sumAbs = 0.0;
 
-    for (int k = 0; k < 13; ++k) {
-        const double ratio = kMalletRatios[k];
+    for (int k = 0; k < kMalletModeCount; ++k) {
+        const MalletModeDef& mode = kMalletModes[k];
+        const double ratio = mode.ratio;
         const double fn = f0 * ratio;
         if (fn >= 0.45 * sr) {
             continue;
         }
-        const double comb = 0.35 + 0.65 * std::fabs(std::sin(kPi * (k + 1) * 0.25));
-        const double tilt = std::exp(-(1.0 - hardness) * 1.6 * (ratio - 1.0));
-        const double weight = comb * tilt / std::pow(ratio, 0.65);
+        // Avoid exact strike-position zeros: a real mallet has finite width.
+        const double comb = 0.42 + 0.58 * std::fabs(std::sin(kPi * static_cast<double>(k + 1) * 0.23));
+        const double tilt = std::exp(-softness * 0.95 * (ratio - 1.0));
+        const double contactArg = kTwoPi * fn * contactSeconds * 0.23;
+        const double contact = 1.0 / std::sqrt(1.0 + contactArg * contactArg);
+        const double weight = mode.weight * comb * tilt * contact;
         weights[n] = weight;
         sumAbs += std::fabs(weight);
         specs[n].frequencyHz = fn;
@@ -106,11 +160,26 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     baseT60 *= (1.12 - 0.28 * vel);
     baseT60 = clampd(baseT60, 0.12, 4.0);
     const double out = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0) * velGain;
+    const double normalizer = std::max(1.0, 0.62 * sumAbs);
 
     for (int i = 0; i < n; ++i) {
         const double ratio = specs[i].frequencyHz / f0;
-        specs[i].t60Seconds = std::max(0.03, baseT60 / (1.0 + 0.55 * (ratio - 1.0)));
-        specs[i].amplitude = weights[i] / sumAbs * out;
+        const double spread = ratio - 1.0;
+        // Higher partials lose energy much faster than the fundamental, so the
+        // initial metallic ping settles into a round sustain.
+        const double modalDecay = 1.0 / (1.0 + 0.30 * spread + 0.045 * spread * spread);
+        // Locate the matching table decay scale by nearest ratio.
+        double decayScale = 1.0;
+        double best = 1.0e9;
+        for (const MalletModeDef& mode : kMalletModes) {
+            const double d = std::fabs(mode.ratio - ratio);
+            if (d < best) {
+                best = d;
+                decayScale = mode.decayScale;
+            }
+        }
+        specs[i].t60Seconds = std::max(0.025, baseT60 * decayScale * modalDecay);
+        specs[i].amplitude = weights[i] / normalizer * out;
     }
 
     bank_.configure(specs, n, sr, 1.0f);
@@ -120,6 +189,11 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
         pitchRatio_ = 1.0;
     }
     bank_.trigger(1.0);
+
+    const double attackSeconds =
+        clampd(0.00022 + 0.0014 * softness * (0.80 + 0.40 * (1.0 - vel)), 0.0002, 0.0025);
+    attackTotal_ = std::max(1, static_cast<int>(std::lround(attackSeconds * sr)));
+    attackRemaining_ = attackTotal_;
 
     const double pan = clampd((static_cast<double>(midi_) - 62.0) / 40.0, -1.0, 1.0) * 0.30;
     const double angle = (pan + 1.0) * kPi * 0.25;
@@ -131,12 +205,16 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     levelEstimate_ = 1.0f;
     levelVelocityScale_ = static_cast<float>(0.05 + vel);
 
-    clickGain_ = static_cast<float>(out * (0.10 + 0.22 * hardness));
+    // Hard mallets give a bright, short tick; soft mallets give a dark pock.
+    clickGain_ = static_cast<float>(out * (0.075 + 0.28 * hardness));
     clickEnv_ = 1.0f;
-    clickDecay_ = static_cast<float>(std::exp(-1.0 / (0.0022 * sr)));
+    const double clickSeconds = 0.0038 - 0.0022 * hardness;
+    clickDecay_ = static_cast<float>(std::exp(-1.0 / (std::max(0.0008, clickSeconds) * sr)));
     clickLp1_ = clickLp2_ = 0.0f;
-    clickA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 6000.0 / sr));
-    clickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 1200.0 / sr));
+    const double clickHighHz = 2600.0 + 6500.0 * hardness;
+    const double clickLowHz = 520.0 + 1300.0 * hardness;
+    clickA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * clickHighHz / sr));
+    clickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * clickLowHz / sr));
     clickAttackTotal_ = std::max(1, static_cast<int>(std::lround(0.0004 * sr)));
     clickAttackRemaining_ = clickAttackTotal_;
     rng_ = SplitMix64(mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL + 17ULL));
@@ -175,55 +253,62 @@ void MalletVoice::addSamples(float* left, float* right, int frames) {
     }
 
     for (int i = 0; i < frames; ++i) {
-        float sample = bank_.processSample();
-
-        if (clickEnv_ > 1.0e-5f) {
-            const float white = rng_.bipolar();
-            clickLp1_ += clickA1_ * (white - clickLp1_);
-            clickLp2_ += clickA2_ * (clickLp1_ - clickLp2_);
-            float attackGain = 1.0f;
-            if (clickAttackRemaining_ > 0) {
-                const float p = 1.0f - static_cast<float>(clickAttackRemaining_) /
-                                          static_cast<float>(clickAttackTotal_);
-                attackGain = 0.5f * (1.0f - static_cast<float>(std::cos(kPi * static_cast<double>(p))));
-                --clickAttackRemaining_;
+            float sample = body_.process(bank_.processSample());
+            if (attackRemaining_ > 0) {
+                const float p = 1.0f - static_cast<float>(attackRemaining_) /
+                                          static_cast<float>(attackTotal_);
+                const float attack = 0.5f * (1.0f - static_cast<float>(std::cos(kPi * static_cast<double>(p))));
+                sample *= attack;
+                --attackRemaining_;
             }
-            sample += (clickLp1_ - clickLp2_) * clickEnv_ * clickGain_ * 1.5f * attackGain;
-            clickEnv_ *= clickDecay_;
-        }
 
-        sample *= releaseGain_;
-        bool ghostDone = false;
-        if (ghostFadeRemaining_ > 0) {
-            sample *= ghostFadeGain(ghostFadeRemaining_, ghostFadeTotal_);
-            --ghostFadeRemaining_;
-            ghostDone = (ghostFadeRemaining_ == 0);
-        }
-        if (!std::isfinite(sample)) {
-            active_ = false;
-            return;
-        }
+            if (clickEnv_ > 1.0e-5f) {
+                const float white = rng_.bipolar();
+                clickLp1_ += clickA1_ * (white - clickLp1_);
+                clickLp2_ += clickA2_ * (clickLp1_ - clickLp2_);
+                float attackGain = 1.0f;
+                if (clickAttackRemaining_ > 0) {
+                    const float p = 1.0f - static_cast<float>(clickAttackRemaining_) /
+                                              static_cast<float>(clickAttackTotal_);
+                    attackGain = 0.5f * (1.0f - static_cast<float>(std::cos(kPi * static_cast<double>(p))));
+                    --clickAttackRemaining_;
+                }
+                sample += (clickLp1_ - clickLp2_) * clickEnv_ * clickGain_ * 1.5f * attackGain;
+                clickEnv_ *= clickDecay_;
+            }
 
-        left[i] += sample * panL_;
-        right[i] += sample * panR_;
-        if (ghostDone) {
-            active_ = false;
-            return;
-        }
-
-        if (releasing_) {
-            releaseGain_ *= releaseCoeff_;
-            if (releaseGain_ < 1.0e-5f) {
+            sample *= releaseGain_;
+            bool ghostDone = false;
+            if (ghostFadeRemaining_ > 0) {
+                sample *= ghostFadeGain(ghostFadeRemaining_, ghostFadeTotal_);
+                --ghostFadeRemaining_;
+                ghostDone = (ghostFadeRemaining_ == 0);
+            }
+            if (!std::isfinite(sample)) {
                 active_ = false;
                 return;
             }
-        }
-        ++ageSamples_;
-        levelEstimate_ *= levelDecay_;
-        if (levelEstimate_ < 1.0e-7f && ghostFadeRemaining_ == 0) {
-            active_ = false;
-            return;
-        }
+
+            left[i] += sample * panL_;
+            right[i] += sample * panR_;
+            if (ghostDone) {
+                active_ = false;
+                return;
+            }
+
+            if (releasing_) {
+                releaseGain_ *= releaseCoeff_;
+                if (releaseGain_ < 1.0e-5f) {
+                    active_ = false;
+                    return;
+                }
+            }
+            ++ageSamples_;
+            levelEstimate_ *= levelDecay_;
+            if (levelEstimate_ < 1.0e-7f && ghostFadeRemaining_ == 0) {
+                active_ = false;
+                return;
+            }
     }
 }
 
@@ -234,6 +319,8 @@ void MalletVoice::addSamples(float* left, float* right, int frames) {
 void MembraneVoice::prepare(double sampleRate) {
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
     bank_ = ModalBank{};
+    body_.prepare(sampleRate_);
+    body_.configure(kMembraneBody, static_cast<int>(sizeof(kMembraneBody) / sizeof(kMembraneBody[0])), 0.11f);
     active_ = false;
     releasing_ = false;
     ghostFadeRemaining_ = 0;
@@ -253,9 +340,19 @@ void MembraneVoice::prepare(double sampleRate) {
     thumpFrequencyHz_ = 0.0;
     baseThumpFrequencyHz_ = 0.0;
     pitchRatio_ = 1.0;
+    targetPitchRatio_ = 1.0;
+    pitchGlideDrop_ = 0.0;
+    pitchGlideElapsed_ = 0;
+    pitchGlideTotal_ = 1;
     thumpAmp_ = 0.0f;
     thumpEnv_ = 0.0f;
     thumpEnvDecay_ = 1.0f;
+    cavityPhase_ = 0.0;
+    cavityFrequencyHz_ = 0.0;
+    cavityAmp_ = 0.0f;
+    cavityEnv_ = 0.0f;
+    cavityEnvDecay_ = 1.0f;
+    sineTable_ = sharedSineTable().data();
     rng_ = SplitMix64{};
     clickGain_ = clickEnv_ = 0.0f;
     clickDecay_ = 1.0f;
@@ -275,10 +372,13 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     midi_ = std::clamp(midi, 0, 127);
     ageSamples_ = 0;
     releaseGain_ = 1.0f;
+    body_.reset();
 
     const double sr = sampleRate_;
     const double f0 = midiToHz(static_cast<double>(midi_));
-    const double appliedPitchRatio = (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0;
+    const double targetRatio = (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0;
+    targetPitchRatio_ = targetRatio;
+    pitchRatio_ = targetRatio;
     const double vel = std::clamp(static_cast<double>(velocity), 0.001, 1.0);
     const double velGain = std::pow(vel, 1.2);
     const double out = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0) * velGain;
@@ -292,19 +392,36 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     double weights[kMaxModalModes];
     int n = 0;
     double sumAbs = 0.0;
+    // Loud strokes excite more upper-membrane motion; soft strokes are rounder.
+    const double rolloff = 0.18 + 0.30 * (1.0 - vel);
     for (int k = 0; k < 16; ++k) {
         const double ratio = kMembraneRatios[k];
         const double fn = f0 * ratio;
         if (fn >= 0.45 * sr) {
             continue;
         }
-        const double weight = 1.0 / (1.0 + 0.35 * (ratio - 1.0));
-        weights[n] = weight;
-        sumAbs += weight;
-        specs[n].frequencyHz = fn;
-        specs[n].amplitude = 0.0;
-        specs[n].t60Seconds = 1.0;
-        ++n;
+        const double weight = 1.0 / (1.0 + rolloff * (ratio - 1.0));
+        if (n < kMaxModalModes) {
+            weights[n] = weight;
+            sumAbs += weight;
+            specs[n].frequencyHz = fn;
+            specs[n].amplitude = 0.0;
+            specs[n].t60Seconds = 1.0;
+            ++n;
+        }
+        // Split doublet for the lower eight modes (drumhead/housing asymmetry).
+        if (k < 8) {
+            const double twinFn = fn * (1.0 + kMembraneSplits[k]);
+            if (twinFn < 0.45 * sr && n < kMaxModalModes) {
+                const double twinWeight = weight * 0.38;
+                weights[n] = twinWeight;
+                sumAbs += twinWeight;
+                specs[n].frequencyHz = twinFn;
+                specs[n].amplitude = 0.0;
+                specs[n].t60Seconds = 1.0;
+                ++n;
+            }
+        }
     }
     if (n == 0) {
         specs[0] = {std::min(f0, 0.44 * sr), 0.0, 1.0};
@@ -318,28 +435,42 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
 
     for (int i = 0; i < n; ++i) {
         const double ratio = specs[i].frequencyHz / f0;
-        specs[i].t60Seconds = std::max(0.025, baseT60 / (1.0 + 0.85 * (ratio - 1.0)));
-        specs[i].amplitude = weights[i] / sumAbs * out * 0.72;
+        const double spread = ratio - 1.0;
+        specs[i].t60Seconds =
+            std::max(0.025, baseT60 / (1.0 + 0.62 * spread + 0.030 * spread * spread));
+        specs[i].amplitude = weights[i] / sumAbs * out * 0.80;
     }
+
+    // Tension modulation: a struck membrane starts slightly sharp and relaxes
+    // to its tuned pitch. The thump carries the full glide; the modal bank
+    // follows with a slightly smaller, quadratic settle over 50 ms.
+    const double dropAmount = clampd(params.pitchDrop, 0.0, 0.15) * (0.55 + 0.65 * vel);
+    pitchGlideDrop_ = dropAmount * 0.65;
+    pitchGlideTotal_ = std::max(1, static_cast<int>(std::lround(0.050 * sr)));
+    pitchGlideElapsed_ = 0;
+
     bank_.configure(specs, n, sr, 1.0f);
-    if (appliedPitchRatio != 1.0) {
-        pitchRatio_ = bank_.retune(appliedPitchRatio);
-    } else {
-        pitchRatio_ = 1.0;
-    }
+    bank_.retune(targetRatio * (1.0 + pitchGlideDrop_));
     bank_.trigger(1.0);
 
     // Low thump: a sine phase accumulator with a real downward pitch glide
-    // from f0*(1+pitchDrop) toward f0 over about 30 ms.
-    drop_ = static_cast<float>(clampd(params.pitchDrop, 0.0, 0.15));
+    // from f0*(1+drop) toward f0 over about 30 ms.
+    drop_ = static_cast<float>(dropAmount);
     dropEnv_ = 1.0f;
     dropDecay_ = static_cast<float>(std::exp(-1.0 / (0.03 * sr)));
     thumpPhase_ = 0.0;
     baseThumpFrequencyHz_ = std::min(f0, 0.44 * sr);
-    thumpFrequencyHz_ = std::min(baseThumpFrequencyHz_ * pitchRatio_, 0.44 * sr);
-    thumpAmp_ = static_cast<float>(out * 0.42);
+    thumpFrequencyHz_ = std::min(baseThumpFrequencyHz_ * targetRatio, 0.44 * sr);
+    thumpAmp_ = static_cast<float>(out * 0.33);
     thumpEnv_ = 1.0f;
     thumpEnvDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (std::max(0.05, baseT60 * 0.65) * sr)));
+
+    // Kettle/air-cavity mode below the membrane fundamental.
+    cavityPhase_ = 0.0;
+    cavityFrequencyHz_ = std::min(thumpFrequencyHz_ * 0.56, 0.44 * sr);
+    cavityAmp_ = static_cast<float>(out * 0.13);
+    cavityEnv_ = 1.0f;
+    cavityEnvDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (std::max(0.06, baseT60 * 0.55) * sr)));
 
     const double pan = clampd((static_cast<double>(midi_) - 48.0) / 36.0, -1.0, 1.0) * 0.26;
     const double angle = (pan + 1.0) * kPi * 0.25;
@@ -351,12 +482,12 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     levelEstimate_ = 1.0f;
     levelVelocityScale_ = static_cast<float>(0.05 + vel);
 
-    clickGain_ = static_cast<float>(clampd(params.noiseLevel, 0.0, 2.0) * out * 0.5);
+    clickGain_ = static_cast<float>(clampd(params.noiseLevel, 0.0, 2.0) * out * (0.36 + 0.16 * vel));
     clickEnv_ = 1.0f;
-    clickDecay_ = static_cast<float>(std::exp(-1.0 / (0.0018 * sr)));
+    clickDecay_ = static_cast<float>(std::exp(-1.0 / ((0.0023 - 0.0005 * vel) * sr)));
     clickLp1_ = clickLp2_ = 0.0f;
-    clickA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 6000.0 / sr));
-    clickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 1800.0 / sr));
+    clickA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * (2600.0 + 4800.0 * vel) / sr));
+    clickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * (500.0 + 1700.0 * vel) / sr));
     clickAttackTotal_ = std::max(1, static_cast<int>(std::lround(0.0003 * sr)));
     clickAttackRemaining_ = clickAttackTotal_;
     rng_ = SplitMix64(mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL + 29ULL));
@@ -379,8 +510,13 @@ void MembraneVoice::setPitchRatio(double pitchRatio) {
     if (!active_ || !std::isfinite(pitchRatio) || pitchRatio <= 0.0) {
         return;
     }
+    targetPitchRatio_ = pitchRatio;
     pitchRatio_ = bank_.retune(pitchRatio);
-    thumpFrequencyHz_ = std::min(baseThumpFrequencyHz_ * pitchRatio_, 0.44 * sampleRate_);
+    // A live retune/bend settles immediately; cancel any remaining attack glide.
+    pitchGlideElapsed_ = pitchGlideTotal_;
+    pitchGlideDrop_ = 0.0;
+    thumpFrequencyHz_ = std::min(baseThumpFrequencyHz_ * pitchRatio, 0.44 * sampleRate_);
+    cavityFrequencyHz_ = std::min(thumpFrequencyHz_ * 0.56, 0.44 * sampleRate_);
 }
 
 float MembraneVoice::stealScore() const {
@@ -396,7 +532,21 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
     }
 
     const double phaseScale = kTwoPi / sampleRate_;
+    if (sineTable_ == nullptr) {
+        sineTable_ = sharedSineTable().data();
+    }
     for (int i = 0; i < frames; ++i) {
+        if (pitchGlideElapsed_ < pitchGlideTotal_) {
+            ++pitchGlideElapsed_;
+            if (pitchGlideElapsed_ >= pitchGlideTotal_) {
+                bank_.retune(targetPitchRatio_);
+            } else if ((pitchGlideElapsed_ & 127) == 0) {
+                const double remain = 1.0 - static_cast<double>(pitchGlideElapsed_) /
+                                                static_cast<double>(pitchGlideTotal_);
+                bank_.retune(targetPitchRatio_ * (1.0 + pitchGlideDrop_ * remain * remain));
+            }
+        }
+
         float sample = bank_.processSample();
         if (thumpAmp_ > 0.0f && thumpEnv_ > 1.0e-6f) {
             const double freqNow = thumpFrequencyHz_ *
@@ -405,10 +555,19 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
             if (thumpPhase_ >= kTwoPi) {
                 thumpPhase_ -= kTwoPi;
             }
-            sample += thumpAmp_ * thumpEnv_ * fastSin2Pi(thumpPhase_);
+            sample += thumpAmp_ * thumpEnv_ * sharedSineLookup(sineTable_, thumpPhase_);
             thumpEnv_ *= thumpEnvDecay_;
             dropEnv_ *= dropDecay_;
         }
+        if (cavityAmp_ > 0.0f && cavityEnv_ > 1.0e-6f) {
+            cavityPhase_ += phaseScale * cavityFrequencyHz_;
+            if (cavityPhase_ >= kTwoPi) {
+                cavityPhase_ -= kTwoPi;
+            }
+            sample += cavityAmp_ * cavityEnv_ * sharedSineLookup(sineTable_, cavityPhase_);
+            cavityEnv_ *= cavityEnvDecay_;
+        }
+        sample = body_.process(sample);
 
         if (clickEnv_ > 1.0e-5f) {
             const float white = rng_.bipolar();

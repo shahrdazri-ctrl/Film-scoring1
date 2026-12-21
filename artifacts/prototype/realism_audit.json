@@ -1,0 +1,900 @@
+{
+  "generatedBy": "tools/audit_realism.py",
+  "method": "Isolated dry single notes rendered by film_realism_probe; objective proxies only, not a listening test.",
+  "metrics": {
+    "attackMs": "1 ms RMS envelope, time from 10% to 90% of the first peak.",
+    "decayRippleDb": "Std-dev in dB of a 60 ms RMS envelope after removing a linear-in-dB exponential decay trend; beating/multi-polarisation raises this.",
+    "early2VsRef": "RMS of first 2 ms / RMS of 20-60 ms; pick/finger transient energy before the loop period.",
+    "stereoWidth": "Side RMS / mid RMS over the opening sustain.",
+    "hfRatio1k": "Share of spectral energy above 1 kHz in the first 150 ms.",
+    "partialCount": "Local spectral peaks within 30 dB of the strongest peak, 60 Hz to 9 kHz.",
+    "pitchGlideCents": "1200*log2(early frequency / late frequency); autocorrelation for piano and membrane, interpolated FFT peak for plucked string.",
+    "early5VsRef": "RMS of first 5 ms / RMS of 20-60 ms; pick/finger transient energy before the loop period.",
+    "bodyLowMid": "Share of 70-650 Hz energy in the early sustain; body/shell colouration proxy."
+  },
+  "after": {
+    "directory": "artifacts/prototype/realism",
+    "instruments": {
+      "feltPiano": {
+        "file": "realism_felt_piano.wav",
+        "params": {
+          "modes": 32,
+          "felt": 0.65,
+          "hammerNoise": true,
+          "hammerNoiseLevel": 0.32,
+          "outputLevel": 0.5,
+          "decayScale": 1.0
+        },
+        "notes": {
+          "C4_soft": {
+            "attackMs": 3.25,
+            "decayRippleDb": 0.22679050799487788,
+            "stereoWidth": 0.07516595174479981,
+            "hfRatio1k": 0.052110325137415744,
+            "midRatio": 0.947889575091084,
+            "centroidHz": 431.3160179476583,
+            "partialCount": 6,
+            "early2msRms": 0.009423147848701094,
+            "early5msRms": 0.023792296850207707,
+            "early2VsRef": 0.40148088897414635,
+            "early5VsRef": 1.0136901854378588,
+            "bodyLowMid": 0.885974155001882,
+            "pitchGlideCents": 1.8997080857060005
+          },
+          "C4_hard": {
+            "attackMs": 3.25,
+            "decayRippleDb": 0.2854841354708764,
+            "stereoWidth": 0.07675234526516997,
+            "hfRatio1k": 0.1596081055693224,
+            "midRatio": 0.8403917791005383,
+            "centroidHz": 575.6123199508468,
+            "partialCount": 12,
+            "early2msRms": 0.042885296170528955,
+            "early5msRms": 0.08384755473467452,
+            "early2VsRef": 0.5537334076443892,
+            "early5VsRef": 1.082636622614424,
+            "bodyLowMid": 0.7580617282835618,
+            "pitchGlideCents": 1.6793342753360134
+          },
+          "C4_medium": {
+            "attackMs": 3.25,
+            "decayRippleDb": 0.2824864690375414,
+            "stereoWidth": 0.07635362127490722,
+            "hfRatio1k": 0.1246066957534583,
+            "midRatio": 0.8753932056417274,
+            "centroidHz": 531.6206341324094,
+            "partialCount": 9,
+            "early2msRms": 0.028667442189726104,
+            "early5msRms": 0.05619540344198254,
+            "early2VsRef": 0.5256348950371074,
+            "early5VsRef": 1.030376717751972,
+            "bodyLowMid": 0.7924414588544424,
+            "pitchGlideCents": 1.4314462570980835
+          },
+          "C5_medium": {
+            "attackMs": 1.25,
+            "decayRippleDb": 1.2778988566951883,
+            "stereoWidth": 0.053757379291436924,
+            "hfRatio1k": 0.4265040411515582,
+            "midRatio": 0.573495844057517,
+            "centroidHz": 862.7325039516562,
+            "partialCount": 6,
+            "early2msRms": 0.06791251376784711,
+            "early5msRms": 0.07770111677508398,
+            "early2VsRef": 0.98341740389251,
+            "early5VsRef": 1.1251627468791927,
+            "bodyLowMid": 0.7060903422989514,
+            "pitchGlideCents": -0.5836872107173493
+          }
+        }
+      },
+      "mallet": {
+        "file": "realism_mallet.wav",
+        "params": {
+          "hardness": 0.55,
+          "decaySeconds": 1.25,
+          "outputLevel": 0.5
+        },
+        "notes": {
+          "C4_soft": {
+            "attackMs": 2.25,
+            "decayRippleDb": 2.3332578899065473,
+            "stereoWidth": 0.011789152722779958,
+            "hfRatio1k": 0.00026901101401011315,
+            "midRatio": 0.9997309862704205,
+            "centroidHz": 265.3556140862176,
+            "partialCount": 3,
+            "early2msRms": 0.05637440303818879,
+            "early5msRms": 0.0670827376634502,
+            "early2VsRef": 1.016999915488451,
+            "early5VsRef": 1.2101793519347335,
+            "bodyLowMid": 0.997882180831426,
+            "pitchGlideCents": NaN
+          },
+          "C4_hard": {
+            "attackMs": 2.25,
+            "decayRippleDb": 1.686751419591304,
+            "stereoWidth": 0.011782945430241686,
+            "hfRatio1k": 0.0007112913522258082,
+            "midRatio": 0.9992887077436242,
+            "centroidHz": 267.97542564390415,
+            "partialCount": 3,
+            "early2msRms": 0.23710391540749054,
+            "early5msRms": 0.26733606326274506,
+            "early2VsRef": 1.1500723107273763,
+            "early5VsRef": 1.2967133144509522,
+            "bodyLowMid": 0.9963270667308342,
+            "pitchGlideCents": NaN
+          },
+          "C5_medium": {
+            "attackMs": 0.75,
+            "decayRippleDb": 2.5435087593477093,
+            "stereoWidth": 0.05897397730192081,
+            "hfRatio1k": 0.008304812798459052,
+            "midRatio": 0.9916951861191,
+            "centroidHz": 529.4895963570027,
+            "partialCount": 3,
+            "early2msRms": 0.12085130966313602,
+            "early5msRms": 0.13415756947091004,
+            "early2VsRef": 1.1371610244030537,
+            "early5VsRef": 1.2623674460476269,
+            "bodyLowMid": 0.992147600671663,
+            "pitchGlideCents": NaN
+          },
+          "G4_medium": {
+            "attackMs": 1.25,
+            "decayRippleDb": 3.0395232024006935,
+            "stereoWidth": 0.02946201541346581,
+            "hfRatio1k": 0.0035459148718030072,
+            "midRatio": 0.9964540842871061,
+            "centroidHz": 397.1930049387697,
+            "partialCount": 3,
+            "early2msRms": 0.12008285526429824,
+            "early5msRms": 0.13130400796931155,
+            "early2VsRef": 1.1448898820903686,
+            "early5VsRef": 1.2518742152750262,
+            "bodyLowMid": 0.9929452316872276,
+            "pitchGlideCents": NaN
+          }
+        }
+      },
+      "membrane": {
+        "file": "realism_membrane.wav",
+        "params": {
+          "decaySeconds": 0.9,
+          "damping": 0.6,
+          "pitchDrop": 0.03,
+          "noiseLevel": 0.45,
+          "outputLevel": 0.5
+        },
+        "notes": {
+          "C2_soft": {
+            "attackMs": 0.5,
+            "decayRippleDb": 1.7471419058536144,
+            "stereoWidth": 0.06818261058844889,
+            "hfRatio1k": 1.3291894870316172e-07,
+            "midRatio": 0.09514196391842739,
+            "centroidHz": 76.01159887519059,
+            "partialCount": 6,
+            "early2msRms": 0.05824105085233312,
+            "early5msRms": 0.045739780632454256,
+            "early2VsRef": 2.670050066655728,
+            "early5VsRef": 2.0969316751538396,
+            "bodyLowMid": 0.06743966547722006,
+            "pitchGlideCents": 131.82878836369426
+          },
+          "C2_hard": {
+            "attackMs": 0.5,
+            "decayRippleDb": 1.94350827263121,
+            "stereoWidth": 0.06817365945966164,
+            "hfRatio1k": 1.5391673466581615e-08,
+            "midRatio": 0.09261097150222694,
+            "centroidHz": 76.15240998893384,
+            "partialCount": 6,
+            "early2msRms": 0.21775480168427663,
+            "early5msRms": 0.16741123734063973,
+            "early2VsRef": 2.954757093030264,
+            "early5VsRef": 2.2716355146208747,
+            "bodyLowMid": 0.06624005083172038,
+            "pitchGlideCents": 130.06549623259946
+          },
+          "G2_medium": {
+            "attackMs": 0.25,
+            "decayRippleDb": 1.3350896593754922,
+            "stereoWidth": 0.02837466836104833,
+            "hfRatio1k": 2.6589556655055387e-08,
+            "midRatio": 0.9461795982005954,
+            "centroidHz": 110.13180250898321,
+            "partialCount": 7,
+            "early2msRms": 0.1440266668399127,
+            "early5msRms": 0.10910690140898717,
+            "early2VsRef": 2.7576272641128603,
+            "early5VsRef": 2.0890309595425425,
+            "bodyLowMid": 0.9675812024111212,
+            "pitchGlideCents": -7.95512366297514
+          },
+          "C3_medium": {
+            "attackMs": 0.0,
+            "decayRippleDb": 0.7748758928047857,
+            "stereoWidth": 0.0,
+            "hfRatio1k": 7.886392884048466e-08,
+            "midRatio": 0.9472291169521713,
+            "centroidHz": 141.8311851257591,
+            "partialCount": 9,
+            "early2msRms": 0.1095083354965893,
+            "early5msRms": 0.08094637049173824,
+            "early2VsRef": 2.5899735451043004,
+            "early5VsRef": 1.9144566228234112,
+            "bodyLowMid": 0.9990105679786891,
+            "pitchGlideCents": 32.83349726601858
+          }
+        }
+      },
+      "pluckedString": {
+        "file": "realism_plucked_string.wav",
+        "params": {
+          "damping": 0.5,
+          "pluckPosition": 0.21,
+          "decayScale": 1.0,
+          "outputLevel": 0.55
+        },
+        "notes": {
+          "C3_soft": {
+            "attackMs": 9.75,
+            "decayRippleDb": 0.13031599785652018,
+            "stereoWidth": 0.03144025959847895,
+            "hfRatio1k": 0.4991760558247511,
+            "midRatio": 0.5007458370595249,
+            "centroidHz": 1682.8444979382425,
+            "partialCount": 56,
+            "early2msRms": 0.0034790197979570146,
+            "early5msRms": 0.0026029367679138277,
+            "early2VsRef": 0.1978550898417806,
+            "early5VsRef": 0.14803143355794943,
+            "bodyLowMid": 0.39642487660155984,
+            "pitchGlideCents": -2.6074329284899296
+          },
+          "C3_hard": {
+            "attackMs": 10.0,
+            "decayRippleDb": 0.11731296965751004,
+            "stereoWidth": 0.03142618011376492,
+            "hfRatio1k": 0.4769114705875873,
+            "midRatio": 0.5227722150816968,
+            "centroidHz": 2483.84733523767,
+            "partialCount": 63,
+            "early2msRms": 0.023020164634145086,
+            "early5msRms": 0.018398053390293354,
+            "early2VsRef": 0.3509080941109903,
+            "early5VsRef": 0.280450898294796,
+            "bodyLowMid": 0.4315894215611194,
+            "pitchGlideCents": 0.031142419040011502
+          },
+          "C4_medium": {
+            "attackMs": 4.750000000000001,
+            "decayRippleDb": 0.1519283149046124,
+            "stereoWidth": 0.022447537408796542,
+            "hfRatio1k": 0.5194834767332699,
+            "midRatio": 0.4804926549495563,
+            "centroidHz": 1957.2570198661076,
+            "partialCount": 29,
+            "early2msRms": 0.013037308971429141,
+            "early5msRms": 0.02701384649461718,
+            "early2VsRef": 0.2925126998162172,
+            "early5VsRef": 0.6060984815101093,
+            "bodyLowMid": 0.4190906617576733,
+            "pitchGlideCents": 3.112088010181874
+          },
+          "C5_medium": {
+            "attackMs": 2.25,
+            "decayRippleDb": 0.12498865050126802,
+            "stereoWidth": 0.07644555464049217,
+            "hfRatio1k": 0.8709570001880138,
+            "midRatio": 0.12903197578562756,
+            "centroidHz": 1600.0039697350667,
+            "partialCount": 15,
+            "early2msRms": 0.015899588015560333,
+            "early5msRms": 0.046811863280845196,
+            "early2VsRef": 0.37870938630378026,
+            "early5VsRef": 1.1150032313715001,
+            "bodyLowMid": 0.16007706622101603,
+            "pitchGlideCents": 3.1416250100504453
+          }
+        }
+      }
+    }
+  },
+  "comparison": [
+    {
+      "instrument": "feltPiano",
+      "metric": "attackMs_hard",
+      "before": 3.25,
+      "after": 3.25,
+      "delta": 0.0
+    },
+    {
+      "instrument": "feltPiano",
+      "metric": "decayRippleDb_medium",
+      "before": 0.09836245620143678,
+      "after": 0.2824864690375414,
+      "delta": 0.18412401283610458
+    },
+    {
+      "instrument": "feltPiano",
+      "metric": "decayRippleDb_hard",
+      "before": 0.10720652829438966,
+      "after": 0.2854841354708764,
+      "delta": 0.17827760717648677
+    },
+    {
+      "instrument": "feltPiano",
+      "metric": "stereoWidth_medium",
+      "before": 0.0,
+      "after": 0.07635362127490722,
+      "delta": 0.07635362127490722
+    },
+    {
+      "instrument": "feltPiano",
+      "metric": "stereoWidth_hard",
+      "before": 0.0,
+      "after": 0.07675234526516997,
+      "delta": 0.07675234526516997
+    },
+    {
+      "instrument": "feltPiano",
+      "metric": "brightnessHardOverSoft",
+      "before": 1.9608617550221252,
+      "after": 3.062888307613382,
+      "delta": 1.1020265525912567
+    },
+    {
+      "instrument": "feltPiano",
+      "metric": "partialCount_hard",
+      "before": 15.0,
+      "after": 12.0,
+      "delta": -3.0
+    },
+    {
+      "instrument": "feltPiano",
+      "metric": "bodyLowMid_medium",
+      "before": 0.6281391287253711,
+      "after": 0.7924414588544424,
+      "delta": 0.16430233012907125
+    },
+    {
+      "instrument": "mallet",
+      "metric": "attackMs_hard",
+      "before": 0.25,
+      "after": 2.25,
+      "delta": 2.0
+    },
+    {
+      "instrument": "mallet",
+      "metric": "decayRippleDb_medium",
+      "before": 5.104294533365316,
+      "after": 2.5435087593477093,
+      "delta": -2.5607857740176065
+    },
+    {
+      "instrument": "mallet",
+      "metric": "decayRippleDb_hard",
+      "before": 4.194369446691651,
+      "after": 1.686751419591304,
+      "delta": -2.5076180271003468
+    },
+    {
+      "instrument": "mallet",
+      "metric": "brightnessHardOverSoft",
+      "before": 3.632545364842441,
+      "after": 2.6440975096992423,
+      "delta": -0.9884478551431988
+    },
+    {
+      "instrument": "mallet",
+      "metric": "partialCount_hard",
+      "before": 2.0,
+      "after": 3.0,
+      "delta": 1.0
+    },
+    {
+      "instrument": "mallet",
+      "metric": "bodyLowMid_hard",
+      "before": 0.9997693246692815,
+      "after": 0.9963270667308342,
+      "delta": -0.003442257938447324
+    },
+    {
+      "instrument": "mallet",
+      "metric": "stereoWidth_hard",
+      "before": 0.011781473522995653,
+      "after": 0.011782945430241686,
+      "delta": 1.4719072460329247e-06
+    },
+    {
+      "instrument": "membrane",
+      "metric": "attackMs_hard",
+      "before": 0.5,
+      "after": 0.5,
+      "delta": 0.0
+    },
+    {
+      "instrument": "membrane",
+      "metric": "pitchGlideCents_C3",
+      "before": 31.11818414642197,
+      "after": 32.83349726601858,
+      "delta": 1.7153131195966118
+    },
+    {
+      "instrument": "membrane",
+      "metric": "decayRippleDb_hard",
+      "before": 2.165702329697582,
+      "after": 1.94350827263121,
+      "delta": -0.22219405706637207
+    },
+    {
+      "instrument": "membrane",
+      "metric": "decayRippleDb_medium",
+      "before": 2.428327631424278,
+      "after": 1.3350896593754922,
+      "delta": -1.093237972048786
+    },
+    {
+      "instrument": "membrane",
+      "metric": "brightnessHardOverSoft",
+      "before": 0.09967508644663746,
+      "after": 0.11579743608230551,
+      "delta": 0.016122349635668054
+    },
+    {
+      "instrument": "membrane",
+      "metric": "partialCount_hard",
+      "before": 5.0,
+      "after": 6.0,
+      "delta": 1.0
+    },
+    {
+      "instrument": "membrane",
+      "metric": "bodyLowMid_hard",
+      "before": 0.03199998535436189,
+      "after": 0.06624005083172038,
+      "delta": 0.03424006547735849
+    },
+    {
+      "instrument": "membrane",
+      "metric": "stereoWidth_hard",
+      "before": 0.06817322749427666,
+      "after": 0.06817365945966164,
+      "delta": 4.3196538497547454e-07
+    },
+    {
+      "instrument": "pluckedString",
+      "metric": "early2VsRef_C4",
+      "before": 0.0,
+      "after": 0.2925126998162172,
+      "delta": 0.2925126998162172
+    },
+    {
+      "instrument": "pluckedString",
+      "metric": "early2VsRef_C3",
+      "before": 0.0,
+      "after": 0.3509080941109903,
+      "delta": 0.3509080941109903
+    },
+    {
+      "instrument": "pluckedString",
+      "metric": "pitchGlideCents_C4",
+      "before": 0.010061268192991139,
+      "after": 3.112088010181874,
+      "delta": 3.1020267419888827
+    },
+    {
+      "instrument": "pluckedString",
+      "metric": "pitchGlideCents_C5",
+      "before": -0.005842207718116692,
+      "after": 3.1416250100504453,
+      "delta": 3.147467217768562
+    },
+    {
+      "instrument": "pluckedString",
+      "metric": "decayRippleDb_C4",
+      "before": 0.20327531485509165,
+      "after": 0.1519283149046124,
+      "delta": -0.051346999950479255
+    },
+    {
+      "instrument": "pluckedString",
+      "metric": "brightnessHardOverSoft",
+      "before": 0.9571788346007843,
+      "after": 0.9553973293042318,
+      "delta": -0.0017815052965525213
+    },
+    {
+      "instrument": "pluckedString",
+      "metric": "bodyLowMid_C4",
+      "before": 0.42082082038090624,
+      "after": 0.4190906617576733,
+      "delta": -0.0017301586232329469
+    },
+    {
+      "instrument": "pluckedString",
+      "metric": "partialCount_C4",
+      "before": 33.0,
+      "after": 29.0,
+      "delta": -4.0
+    }
+  ],
+  "before": {
+    "directory": "/tmp/realism_baseline",
+    "instruments": {
+      "feltPiano": {
+        "file": "realism_felt_piano.wav",
+        "params": {
+          "modes": 32,
+          "felt": 0.65,
+          "hammerNoise": true,
+          "hammerNoiseLevel": 0.32,
+          "outputLevel": 0.5,
+          "decayScale": 1.0
+        },
+        "notes": {
+          "C4_soft": {
+            "attackMs": 3.25,
+            "decayRippleDb": 0.07922167228670352,
+            "stereoWidth": 0.0,
+            "hfRatio1k": 0.12098965816124023,
+            "midRatio": 0.8790101283674405,
+            "centroidHz": 544.8486978992086,
+            "partialCount": 8,
+            "early2msRms": 0.024642669845225302,
+            "early5msRms": 0.02597810858215165,
+            "early2VsRef": 1.224376946903945,
+            "early5VsRef": 1.2907285400456252,
+            "bodyLowMid": 0.7314892135851672,
+            "pitchGlideCents": 1.273199711912504
+          },
+          "C4_hard": {
+            "attackMs": 3.25,
+            "decayRippleDb": 0.10720652829438966,
+            "stereoWidth": 0.0,
+            "hfRatio1k": 0.2372439934415765,
+            "midRatio": 0.7627557621808103,
+            "centroidHz": 687.0783437010992,
+            "partialCount": 15,
+            "early2msRms": 0.0961156819234235,
+            "early5msRms": 0.09733757494172446,
+            "early2VsRef": 1.3610538733062096,
+            "early5VsRef": 1.378356588035418,
+            "bodyLowMid": 0.5904703118940317,
+            "pitchGlideCents": 1.3465108968372506
+          },
+          "C4_medium": {
+            "attackMs": 3.25,
+            "decayRippleDb": 0.09836245620143678,
+            "stereoWidth": 0.0,
+            "hfRatio1k": 0.20126866867167337,
+            "midRatio": 0.7987311314652925,
+            "centroidHz": 641.8172511251543,
+            "partialCount": 13,
+            "early2msRms": 0.0663964174538766,
+            "early5msRms": 0.06263702032395221,
+            "early2VsRef": 1.3569948027933678,
+            "early5VsRef": 1.2801611035883236,
+            "bodyLowMid": 0.6281391287253711,
+            "pitchGlideCents": 0.4367658648885512
+          },
+          "C5_medium": {
+            "attackMs": 1.25,
+            "decayRippleDb": 0.09473986348276094,
+            "stereoWidth": 0.04940941214902295,
+            "hfRatio1k": 0.5579776173599214,
+            "midRatio": 0.44202218242922686,
+            "centroidHz": 1020.4261813166222,
+            "partialCount": 7,
+            "early2msRms": 0.09200047073351923,
+            "early5msRms": 0.08835134227882621,
+            "early2VsRef": 1.425859650291128,
+            "early5VsRef": 1.3693040155123999,
+            "bodyLowMid": 0.4783721897527595,
+            "pitchGlideCents": -0.7858029682628679
+          }
+        }
+      },
+      "mallet": {
+        "file": "realism_mallet.wav",
+        "params": {
+          "hardness": 0.55,
+          "decaySeconds": 1.25,
+          "outputLevel": 0.5
+        },
+        "notes": {
+          "C4_soft": {
+            "attackMs": 0.25,
+            "decayRippleDb": 4.3120398618907085,
+            "stereoWidth": 0.011788638539915283,
+            "hfRatio1k": 7.151477579189964e-05,
+            "midRatio": 0.9999284816593316,
+            "centroidHz": 264.9342340818764,
+            "partialCount": 2,
+            "early2msRms": 0.05289062734909823,
+            "early5msRms": 0.055297016079669775,
+            "early2VsRef": 1.2209139226299868,
+            "early5VsRef": 1.2764623941015545,
+            "bodyLowMid": 0.9998795207969714,
+            "pitchGlideCents": NaN
+          },
+          "C4_hard": {
+            "attackMs": 0.25,
+            "decayRippleDb": 4.194369446691651,
+            "stereoWidth": 0.011781473522995653,
+            "hfRatio1k": 0.00025978066732061146,
+            "midRatio": 0.9997402182924671,
+            "centroidHz": 266.5483179277821,
+            "partialCount": 2,
+            "early2msRms": 0.17710573850073996,
+            "early5msRms": 0.18501043349323107,
+            "early2VsRef": 1.2782771792535739,
+            "early5VsRef": 1.3353300523191136,
+            "bodyLowMid": 0.9997693246692815,
+            "pitchGlideCents": NaN
+          },
+          "C5_medium": {
+            "attackMs": 1.25,
+            "decayRippleDb": 5.104294533365316,
+            "stereoWidth": 0.05897216716573548,
+            "hfRatio1k": 0.01392626962270159,
+            "midRatio": 0.9860737295739814,
+            "centroidHz": 531.7104883741678,
+            "partialCount": 2,
+            "early2msRms": 0.13373060885922144,
+            "early5msRms": 0.13322993824678725,
+            "early2VsRef": 1.3292149046991153,
+            "early5VsRef": 1.324238490951587,
+            "bodyLowMid": 0.987778815354267,
+            "pitchGlideCents": NaN
+          },
+          "G4_medium": {
+            "attackMs": 0.0,
+            "decayRippleDb": 5.268955573707242,
+            "stereoWidth": 0.029462025594850356,
+            "hfRatio1k": 0.00046803700867922697,
+            "midRatio": 0.9995319621129289,
+            "centroidHz": 397.90828926678785,
+            "partialCount": 2,
+            "early2msRms": 0.11554570903987699,
+            "early5msRms": 0.11648529716876158,
+            "early2VsRef": 1.3024517179706692,
+            "early5VsRef": 1.3130429219437068,
+            "bodyLowMid": 0.9908946983496534,
+            "pitchGlideCents": NaN
+          }
+        }
+      },
+      "membrane": {
+        "file": "realism_membrane.wav",
+        "params": {
+          "decaySeconds": 0.9,
+          "damping": 0.6,
+          "pitchDrop": 0.03,
+          "noiseLevel": 0.45,
+          "outputLevel": 0.5
+        },
+        "notes": {
+          "C2_soft": {
+            "attackMs": 0.5,
+            "decayRippleDb": 1.2282804493588286,
+            "stereoWidth": 0.06818494876609295,
+            "hfRatio1k": 1.226600630435639e-07,
+            "midRatio": 0.045549350644037416,
+            "centroidHz": 71.3198545315981,
+            "partialCount": 6,
+            "early2msRms": 0.0527330392454506,
+            "early5msRms": 0.041958362202228566,
+            "early2VsRef": 2.3794156398007758,
+            "early5VsRef": 1.8932415933720619,
+            "bodyLowMid": 0.0324184319894288,
+            "pitchGlideCents": 108.97724523344881
+          },
+          "C2_hard": {
+            "attackMs": 0.5,
+            "decayRippleDb": 2.165702329697582,
+            "stereoWidth": 0.06817322749427666,
+            "hfRatio1k": 1.2226152387417232e-08,
+            "midRatio": 0.041779707204422215,
+            "centroidHz": 70.79969724133898,
+            "partialCount": 5,
+            "early2msRms": 0.19633915824207268,
+            "early5msRms": 0.15624258612638794,
+            "early2VsRef": 2.523747200809745,
+            "early5VsRef": 2.0083451152295435,
+            "bodyLowMid": 0.03199998535436189,
+            "pitchGlideCents": 108.50719385340658
+          },
+          "G2_medium": {
+            "attackMs": 0.25,
+            "decayRippleDb": 2.428327631424278,
+            "stereoWidth": 0.028371838281401628,
+            "hfRatio1k": 2.410316369303723e-08,
+            "midRatio": 0.9999434314353415,
+            "centroidHz": 103.79555304643337,
+            "partialCount": 7,
+            "early2msRms": 0.13031561749500276,
+            "early5msRms": 0.09942397375335747,
+            "early2VsRef": 2.403133002576604,
+            "early5VsRef": 1.8334643012620162,
+            "bodyLowMid": 0.9999991002412005,
+            "pitchGlideCents": 39.050414974755455
+          },
+          "C3_medium": {
+            "attackMs": 0.0,
+            "decayRippleDb": 1.0540986782766915,
+            "stereoWidth": 0.0,
+            "hfRatio1k": 7.730843868308343e-08,
+            "midRatio": 0.9999995690031795,
+            "centroidHz": 138.59171324561743,
+            "partialCount": 7,
+            "early2msRms": 0.0996945723728545,
+            "early5msRms": 0.0760876149506779,
+            "early2VsRef": 2.257292707995005,
+            "early5VsRef": 1.722782036263217,
+            "bodyLowMid": 0.999998865254591,
+            "pitchGlideCents": 31.11818414642197
+          }
+        }
+      },
+      "pluckedString": {
+        "file": "realism_plucked_string.wav",
+        "params": {
+          "damping": 0.5,
+          "pluckPosition": 0.21,
+          "decayScale": 1.0,
+          "outputLevel": 0.55
+        },
+        "notes": {
+          "C3_soft": {
+            "attackMs": 2.75,
+            "decayRippleDb": 0.22053664475324045,
+            "stereoWidth": 0.031433715277317115,
+            "hfRatio1k": 0.8969346853126619,
+            "midRatio": 0.10216175919444483,
+            "centroidHz": 3738.8254397293567,
+            "partialCount": 60,
+            "early2msRms": 0.0,
+            "early5msRms": 0.0,
+            "early2VsRef": 0.0,
+            "early5VsRef": 0.0,
+            "bodyLowMid": 0.06690184620223456,
+            "pitchGlideCents": -0.059232054736142924
+          },
+          "C3_hard": {
+            "attackMs": 4.5,
+            "decayRippleDb": 0.29342810062207436,
+            "stereoWidth": 0.03142682602176515,
+            "hfRatio1k": 0.8585268968005949,
+            "midRatio": 0.14063568990772826,
+            "centroidHz": 3904.0290896997003,
+            "partialCount": 63,
+            "early2msRms": 0.0,
+            "early5msRms": 0.0,
+            "early2VsRef": 0.0,
+            "early5VsRef": 0.0,
+            "bodyLowMid": 0.2033533884486049,
+            "pitchGlideCents": -0.410137371011027
+          },
+          "C4_medium": {
+            "attackMs": 1.5,
+            "decayRippleDb": 0.20327531485509165,
+            "stereoWidth": 0.022450218455216723,
+            "hfRatio1k": 0.7392657283483899,
+            "midRatio": 0.2605521528502494,
+            "centroidHz": 2834.4356731575854,
+            "partialCount": 33,
+            "early2msRms": 0.0,
+            "early5msRms": 0.04478327992394584,
+            "early2VsRef": 0.0,
+            "early5VsRef": 1.0340323474544355,
+            "bodyLowMid": 0.42082082038090624,
+            "pitchGlideCents": 0.010061268192991139
+          },
+          "C5_medium": {
+            "attackMs": 1.7499999999999998,
+            "decayRippleDb": 0.10779577441501322,
+            "stereoWidth": 0.07644378453542933,
+            "hfRatio1k": 0.900792352983387,
+            "midRatio": 0.09915104167068393,
+            "centroidHz": 2223.9649639321187,
+            "partialCount": 17,
+            "early2msRms": 0.013614219812707698,
+            "early5msRms": 0.07475844479047475,
+            "early2VsRef": 0.27070640965703957,
+            "early5VsRef": 1.486503851060447,
+            "bodyLowMid": 0.14704924616314302,
+            "pitchGlideCents": -0.005842207718116692
+          }
+        }
+      }
+    }
+  },
+  "summaryBefore": {
+    "feltPiano": {
+      "attackMs_hard": 3.25,
+      "decayRippleDb_medium": 0.09836245620143678,
+      "decayRippleDb_hard": 0.10720652829438966,
+      "stereoWidth_medium": 0.0,
+      "stereoWidth_hard": 0.0,
+      "brightnessHardOverSoft": 1.9608617550221252,
+      "partialCount_hard": 15.0,
+      "bodyLowMid_medium": 0.6281391287253711
+    },
+    "mallet": {
+      "attackMs_hard": 0.25,
+      "decayRippleDb_medium": 5.104294533365316,
+      "decayRippleDb_hard": 4.194369446691651,
+      "brightnessHardOverSoft": 3.632545364842441,
+      "partialCount_hard": 2.0,
+      "bodyLowMid_hard": 0.9997693246692815,
+      "stereoWidth_hard": 0.011781473522995653
+    },
+    "membrane": {
+      "attackMs_hard": 0.5,
+      "pitchGlideCents_C3": 31.11818414642197,
+      "decayRippleDb_hard": 2.165702329697582,
+      "decayRippleDb_medium": 2.428327631424278,
+      "brightnessHardOverSoft": 0.09967508644663746,
+      "partialCount_hard": 5.0,
+      "bodyLowMid_hard": 0.03199998535436189,
+      "stereoWidth_hard": 0.06817322749427666
+    },
+    "pluckedString": {
+      "early2VsRef_C4": 0.0,
+      "early2VsRef_C3": 0.0,
+      "pitchGlideCents_C4": 0.010061268192991139,
+      "pitchGlideCents_C5": -0.005842207718116692,
+      "decayRippleDb_C4": 0.20327531485509165,
+      "brightnessHardOverSoft": 0.9571788346007843,
+      "bodyLowMid_C4": 0.42082082038090624,
+      "partialCount_C4": 33.0
+    }
+  },
+  "baselineCommit": "a8d91df",
+  "baselineReproduction": "tools/build_realism_baseline.sh /tmp/realism_baseline && .venv/bin/python tools/audit_realism.py --before /tmp/realism_baseline",
+  "summaryAfter": {
+    "feltPiano": {
+      "attackMs_hard": 3.25,
+      "decayRippleDb_medium": 0.2824864690375414,
+      "decayRippleDb_hard": 0.2854841354708764,
+      "stereoWidth_medium": 0.07635362127490722,
+      "stereoWidth_hard": 0.07675234526516997,
+      "brightnessHardOverSoft": 3.062888307613382,
+      "partialCount_hard": 12.0,
+      "bodyLowMid_medium": 0.7924414588544424
+    },
+    "mallet": {
+      "attackMs_hard": 2.25,
+      "decayRippleDb_medium": 2.5435087593477093,
+      "decayRippleDb_hard": 1.686751419591304,
+      "brightnessHardOverSoft": 2.6440975096992423,
+      "partialCount_hard": 3.0,
+      "bodyLowMid_hard": 0.9963270667308342,
+      "stereoWidth_hard": 0.011782945430241686
+    },
+    "membrane": {
+      "attackMs_hard": 0.5,
+      "pitchGlideCents_C3": 32.83349726601858,
+      "decayRippleDb_hard": 1.94350827263121,
+      "decayRippleDb_medium": 1.3350896593754922,
+      "brightnessHardOverSoft": 0.11579743608230551,
+      "partialCount_hard": 6.0,
+      "bodyLowMid_hard": 0.06624005083172038,
+      "stereoWidth_hard": 0.06817365945966164
+    },
+    "pluckedString": {
+      "early2VsRef_C4": 0.2925126998162172,
+      "early2VsRef_C3": 0.3509080941109903,
+      "pitchGlideCents_C4": 3.112088010181874,
+      "pitchGlideCents_C5": 3.1416250100504453,
+      "decayRippleDb_C4": 0.1519283149046124,
+      "brightnessHardOverSoft": 0.9553973293042318,
+      "bodyLowMid_C4": 0.4190906617576733,
+      "partialCount_C4": 29.0
+    }
+  }
+}

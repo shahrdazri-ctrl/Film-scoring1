@@ -1,16 +1,16 @@
 {
   "sampleRate": 48000,
   "demos": {
-    "felt_piano_demo.wav": {"durationSeconds": 18.333333, "peak": 0.35383016, "rms": 0.034220245, "notes": 33, "reverb": "hall", "reverbWet": 0.24},
-    "modal_pluck_demo.wav": {"durationSeconds": 13.8, "peak": 0.34387285, "rms": 0.031686326, "notes": 72, "reverb": "plate", "reverbWet": 0.22},
-    "cue_intimate.wav": {"durationSeconds": 80.45, "peak": 0.44434723, "rms": 0.050111393, "notes": 291, "reverb": "room", "reverbWet": 0.18000001, "kind": "cue", "cueKey": "intimate"},
-    "cue_tension.wav": {"durationSeconds": 74.296146, "peak": 0.68122524, "rms": 0.050106039, "notes": 895, "reverb": "room", "reverbWet": 0.15000001, "kind": "cue", "cueKey": "tension"},
-    "cue_action.wav": {"durationSeconds": 72.45, "peak": 0.49254641, "rms": 0.05012281, "notes": 1591, "reverb": "plate", "reverbWet": 0.16, "kind": "cue", "cueKey": "action"}
+    "felt_piano_demo.wav": {"durationSeconds": 18.333333, "peak": 0.33951765, "rms": 0.036736508, "notes": 33, "reverb": "hall", "reverbWet": 0.24},
+    "modal_pluck_demo.wav": {"durationSeconds": 13.8, "peak": 0.34997982, "rms": 0.028829202, "notes": 72, "reverb": "plate", "reverbWet": 0.22},
+    "cue_intimate.wav": {"durationSeconds": 80.45, "peak": 0.47998983, "rms": 0.054037129, "notes": 291, "reverb": "room", "reverbWet": 0.18000001, "kind": "cue", "cueKey": "intimate"},
+    "cue_tension.wav": {"durationSeconds": 74.296146, "peak": 0.61131454, "rms": 0.050675602, "notes": 895, "reverb": "room", "reverbWet": 0.15000001, "kind": "cue", "cueKey": "tension"},
+    "cue_action.wav": {"durationSeconds": 72.45, "peak": 0.44393516, "rms": 0.049004332, "notes": 1591, "reverb": "plate", "reverbWet": 0.16, "kind": "cue", "cueKey": "action"}
   },
   "cues": [
-    {"key": "intimate", "title": "Intimate", "file": "cue_intimate.wav", "description": "Twenty-four-bar felt-piano nocturne in D-flat major: sparse broken chords and melody open, develop through F minor and E-flat minor, and return to a close Room reverb.", "instruments": "felt piano, FDN Room reverb", "durationSeconds": 80.45, "peak": 0.44434723, "rms": 0.050111393, "notes": 291, "tempoBpm": 72, "reverb": "room", "reverbWet": 0.18000001},
-    {"key": "tension", "title": "Tension", "file": "cue_tension.wav", "description": "Thirty-two-bar tension cue in D minor with an E-flat colour: low membrane heartbeat and ticking mallets under a muted plucked ostinato, joined by felt-piano chords that build, peak and recede to an open fifth.", "instruments": "plucked waveguide, membrane, mallet, felt piano, FDN Room reverb", "durationSeconds": 74.296146, "peak": 0.68122524, "rms": 0.050106039, "notes": 895, "tempoBpm": 104, "reverb": "room", "reverbWet": 0.15000001},
-    {"key": "action", "title": "Action", "file": "cue_action.wav", "description": "Thirty-six-bar action cue in D minor: plucked sixteenth-note pulse, membrane groove, mallet accents and rhythmic felt-piano chords and melody that build through B-flat, F, C, G minor and A7 to a final D minor hit.", "instruments": "felt piano, mallet, membrane, plucked waveguide, FDN Plate reverb", "durationSeconds": 72.45, "peak": 0.49254641, "rms": 0.05012281, "notes": 1591, "tempoBpm": 120, "reverb": "plate", "reverbWet": 0.16}
+    {"key": "intimate", "title": "Intimate", "file": "cue_intimate.wav", "description": "Twenty-four-bar felt-piano nocturne in D-flat major: sparse broken chords and melody open, develop through F minor and E-flat minor, and return to a close Room reverb.", "instruments": "felt piano, FDN Room reverb", "durationSeconds": 80.45, "peak": 0.47998983, "rms": 0.054037129, "notes": 291, "tempoBpm": 72, "reverb": "room", "reverbWet": 0.18000001},
+    {"key": "tension", "title": "Tension", "file": "cue_tension.wav", "description": "Thirty-two-bar tension cue in D minor with an E-flat colour: low membrane heartbeat and ticking mallets under a muted plucked ostinato, joined by felt-piano chords that build, peak and recede to an open fifth.", "instruments": "plucked waveguide, membrane, mallet, felt piano, FDN Room reverb", "durationSeconds": 74.296146, "peak": 0.61131454, "rms": 0.050675602, "notes": 895, "tempoBpm": 104, "reverb": "room", "reverbWet": 0.15000001},
+    {"key": "action", "title": "Action", "file": "cue_action.wav", "description": "Thirty-six-bar action cue in D minor: plucked sixteenth-note pulse, membrane groove, mallet accents and rhythmic felt-piano chords and melody that build through B-flat, F, C, G minor and A7 to a final D minor hit.", "instruments": "felt piano, mallet, membrane, plucked waveguide, FDN Plate reverb", "durationSeconds": 72.45, "peak": 0.44393516, "rms": 0.049004332, "notes": 1591, "tempoBpm": 120, "reverb": "plate", "reverbWet": 0.16}
   ],
   "reverbIRs": [
     {"name": "room", "file": "reverb_room_ir.wav", "rt60Config": 0.89999998, "durationSeconds": 4, "peak": 0.066526756, "tailPeakLastSecond": 1.5095263e-12},

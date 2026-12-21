@@ -11,6 +11,14 @@ constexpr float kSqrtHalf = 0.7071067811865475f;
 inline float velocityGain(float velocity) {
     return std::pow(std::max(velocity, 0.001f), 1.3f);
 }
+
+constexpr BodyResonanceSpec kPianoBody[] = {
+    {92.0, 1.6, 0.45f},   // soundboard/case air warmth
+    {176.0, 1.9, 0.70f},  // low wooden body
+    {315.0, 2.1, 0.55f},  // felt-piano box colour
+    {640.0, 1.5, 0.30f},  // upper soundboard presence
+};
+constexpr int kPianoTwinCount = 8;
 } // namespace
 
 double FeltPianoVoice::fundamentalT60Design(int midi) {
@@ -20,9 +28,13 @@ double FeltPianoVoice::fundamentalT60Design(int midi) {
 void FeltPianoVoice::prepare(double sampleRate) {
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
     bank_ = ModalBank{};
+    twinBank_ = ModalBank{};
+    body_.prepare(sampleRate_);
+    body_.configure(kPianoBody, static_cast<int>(sizeof(kPianoBody) / sizeof(kPianoBody[0])), 0.125f);
     active_ = false;
     releasing_ = false;
     hammerActive_ = false;
+    twinActive_ = false;
     ghostFadeRemaining_ = 0;
     ghostFadeTotal_ = 1;
     noteId_ = 0;
@@ -30,12 +42,16 @@ void FeltPianoVoice::prepare(double sampleRate) {
     midi_ = 60;
     velocity_ = 0.0f;
     panL_ = panR_ = kSqrtHalf;
+    twinPanL_ = twinPanR_ = kSqrtHalf;
     releaseGain_ = 1.0f;
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.035 * sampleRate_)));
     levelEstimate_ = 0.0f;
     levelDecay_ = 1.0f;
     levelVelocityScale_ = 1.0f;
     t60Fund_ = 4.0f;
+    releaseNoiseLevel_ = 0.0f;
+    attackRemaining_ = 0;
+    attackTotal_ = 1;
     pitchRatio_ = 1.0;
     rng_ = SplitMix64{};
     noiseGain_ = 0.0f;
@@ -45,6 +61,14 @@ void FeltPianoVoice::prepare(double sampleRate) {
     noiseA1_ = noiseA2_ = 0.0f;
     noiseAttackRemaining_ = 0;
     noiseAttackTotal_ = 1;
+    releaseNoiseActive_ = false;
+    releaseNoiseGain_ = 0.0f;
+    releaseNoiseEnv_ = 0.0f;
+    releaseNoiseDecay_ = 1.0f;
+    releaseNoiseLp1_ = releaseNoiseLp2_ = 0.0f;
+    releaseNoiseA1_ = releaseNoiseA2_ = 0.0f;
+    releaseNoiseAttackRemaining_ = 0;
+    releaseNoiseAttackTotal_ = 1;
 }
 
 void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const FeltPianoParams& params,
@@ -52,6 +76,7 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     active_ = true;
     releasing_ = false;
     hammerActive_ = false;
+    twinActive_ = false;
     ghostFadeRemaining_ = 0;
     ghostFadeTotal_ = 1;
     noteId_ = noteId;
@@ -59,6 +84,7 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     ageSamples_ = 0;
     velocity_ = std::clamp(velocity, 0.001f, 1.0f);
     releaseGain_ = 1.0f;
+    body_.reset();
 
     const double sr = sampleRate_;
     const double f0 = midiToHz(static_cast<double>(midi_));
@@ -72,15 +98,38 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     const double stiffness = 0.00008 + 0.00030 * std::pow(f0 / 440.0, 1.3);
     const double hammerPosition = 0.118; // fraction of speaking length
     // Felt lowers the hammer spectrum's corner; velocity opens it again.
-    const double hammerCornerHz = 500.0 + 4200.0 * vel * (1.0 - 0.82 * felt);
+    const double hammerCornerHz = 420.0 + 5200.0 * std::pow(vel, 1.35) * (1.0 - 0.84 * felt);
+    const double partialTilt = 0.80 + 0.40 * felt;
+
+    t60Fund_ = clampd(fundamentalT60Design(midi_) * clampd(static_cast<double>(params.decayScale), 0.25, 4.0),
+                      0.25, 40.0);
+    const double outputLevel = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0);
 
     const int requested = std::clamp(params.modes, 1, kMaxModalModes);
+    // Full 32+ mode voices carry 8 unison twins; reduced-mode voices carry 6
+    // so the low-mode 20-instance patch keeps its CPU budget without losing
+    // the audible low-partial beating.
+    const int twinCap = requested >= 32 ? kPianoTwinCount : std::min(6, kPianoTwinCount);
+    const int twinCount = requested >= 2 ? std::min(twinCap, requested) : 0;
     ModeSpec specs[kMaxModalModes];
     double weights[kMaxModalModes];
+    ModeSpec twinSpecs[kPianoTwinCount];
+    double twinWeights[kPianoTwinCount];
     int n = 0;
+    int tn = 0;
     double sumAbs = 0.0;
 
-    for (int k = 1; k <= requested; ++k) {
+    auto modeT60 = [this](int partialIndex, double fn) {
+        return std::max(0.04, t60Fund_ /
+                                 (1.0 + 0.14 * static_cast<double>(partialIndex) +
+                                  0.45 * (fn / 4000.0) * (fn / 4000.0)));
+    };
+    // Unison detune grows from bass to treble, and with partial number: a
+    // fraction of a hertz at the fundamental, up to a few hertz in the upper
+    // partials. This is what gives a real piano its slow chorus and double decay.
+    const double registerPos = clampd((static_cast<double>(midi_) - 36.0) / 60.0, 0.0, 1.0);
+
+    for (int k = 1; k <= requested && n < kMaxModalModes; ++k) {
         const double dk = static_cast<double>(k);
         // Anchor mode 1 exactly at f0, then stretch upper partials relative to it.
         const double fn = dk * f0 * std::sqrt((1.0 + stiffness * dk * dk) / (1.0 + stiffness));
@@ -90,61 +139,111 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
         const double comb = std::sin(kPi * dk * hammerPosition);
         const double ratio = fn / hammerCornerHz;
         const double hammerSpectrum = 1.0 / (1.0 + ratio * ratio);
-        double weight = comb * hammerSpectrum / std::pow(dk, 0.85);
+        double weight = comb * hammerSpectrum / std::pow(dk, partialTilt);
         if (std::fabs(weight) < 1.0e-10) {
             weight = 0.0;
         }
-        weights[n] = weight;
-        sumAbs += std::fabs(weight);
+        const double mainT60 = modeT60(k - 1, fn);
         specs[n].frequencyHz = fn;
+        specs[n].t60Seconds = mainT60;
         specs[n].amplitude = 0.0;
-        specs[n].t60Seconds = 1.0;
+        weights[n] = weight;
         ++n;
+
+        // A paired unison string: slightly sharp, slightly faster damping,
+        // lower amplitude. Only the first eight partials get a twin, keeping
+        // the extra modal work bounded (8 extra resonators at the default 32).
+        if (k <= twinCount && tn < kPianoTwinCount) {
+            const double detuneCents = (0.85 + 1.35 * registerPos) * (0.90 + 0.05 * dk);
+            const double twinFn = fn * std::exp2(detuneCents / 1200.0);
+            if (twinFn < 0.45 * sr) {
+                weights[n - 1] = 0.64 * weight;
+                twinSpecs[tn].frequencyHz = twinFn;
+                twinSpecs[tn].t60Seconds = std::max(0.035, mainT60 * 0.84);
+                twinSpecs[tn].amplitude = 0.0;
+                // Small deterministic imbalance between the two strings.
+                const double imbalance = 0.92 + 0.16 * std::fabs(std::sin(static_cast<double>(midi_) * 0.37 + dk));
+                twinWeights[tn] = 0.42 * weight * imbalance;
+                ++tn;
+            }
+        }
     }
 
     if (n == 0) {
-        // Extremely high notes at low sample rates still fall back to f0.
         specs[0].frequencyHz = std::min(f0, 0.44 * sr);
+        specs[0].t60Seconds = t60Fund_;
         weights[0] = 1.0;
-        sumAbs = 1.0;
         n = 1;
+    }
+    for (int i = 0; i < n; ++i) {
+        sumAbs += std::fabs(weights[i]);
+    }
+    for (int i = 0; i < tn; ++i) {
+        sumAbs += std::fabs(twinWeights[i]);
     }
     if (sumAbs < 1.0e-12) {
         sumAbs = 1.0;
     }
-
-    t60Fund_ = clampd(fundamentalT60Design(midi_) * clampd(static_cast<double>(params.decayScale), 0.25, 4.0),
-                      0.25, 40.0);
-    const double outputLevel = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0);
     for (int i = 0; i < n; ++i) {
-        const double fn = specs[i].frequencyHz;
-        const double modeIndex = static_cast<double>(i);
-        const double t60 = std::max(
-            0.04, t60Fund_ / (1.0 + 0.14 * modeIndex + 0.45 * (fn / 4000.0) * (fn / 4000.0)));
-        specs[i].t60Seconds = t60;
         specs[i].amplitude = weights[i] / sumAbs * outputLevel * velGain;
+    }
+    for (int i = 0; i < tn; ++i) {
+        twinSpecs[i].amplitude = twinWeights[i] / sumAbs * outputLevel * velGain;
     }
 
     bank_.configure(specs, n, sr, 1.0f);
+    if (tn > 0) {
+        twinBank_.configure(twinSpecs, tn, sr, 1.0f);
+    } else {
+        // ModalBank::reset() keeps coefficients; clear the twin bank completely
+        // so single-mode probes and mode-count diagnostics see zero twins.
+        twinBank_.configure(nullptr, 0, sr, 1.0f);
+    }
     if (appliedPitchRatio != 1.0) {
         pitchRatio_ = bank_.retune(appliedPitchRatio);
+        if (tn > 0) {
+            twinBank_.retune(pitchRatio_);
+        }
     } else {
         pitchRatio_ = 1.0;
     }
     bank_.trigger(1.0);
+    if (tn > 0) {
+        twinBank_.trigger(1.0);
+    }
+    twinActive_ = tn > 0;
 
-    // Slight constant-power pan based on register: low notes left, high notes right.
+    // Soft hammer-contact rise: real felt hammers compress the string over a
+    // few milliseconds; an instant modal step sounds synthetic and clicky.
+    const double attackSeconds =
+        (0.0009 + 0.0029 * felt * felt + 0.0006 * felt) * (1.15 - 0.35 * vel);
+    attackTotal_ = std::max(1, static_cast<int>(std::lround(clampd(attackSeconds, 0.0003, 0.006) * sr)));
+    attackRemaining_ = attackTotal_;
+
+    // Slight constant-power pan based on register: low notes left, high notes
+    // right. The detuned twin string is offset to the other side, so its
+    // beating is heard as natural stereo movement instead of a mono wobble.
     const double pan = clampd((static_cast<double>(midi_) - 60.0) / 42.0, -1.0, 1.0) * 0.22;
     const double angle = (pan + 1.0) * kPi * 0.25;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
+    const double spreadSign = (midi_ % 2 == 0) ? -1.0 : 1.0;
+    const double twinPan = clampd(pan + spreadSign * 0.24, -0.65, 0.65);
+    const double twinAngle = (twinPan + 1.0) * kPi * 0.25;
+    twinPanL_ = static_cast<float>(std::cos(twinAngle));
+    twinPanR_ = static_cast<float>(std::sin(twinAngle));
 
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.035 * sr)));
     levelDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (t60Fund_ * sr)));
     levelEstimate_ = 1.0f;
     levelVelocityScale_ = static_cast<float>(0.05 + vel);
+    const bool noiseEnabled = params.hammerNoise && params.outputLevel > 0.0f;
+    releaseNoiseLevel_ = noiseEnabled ? static_cast<float>(0.050 * velGain * (0.45 + 0.55 * felt)) : 0.0f;
+    releaseNoiseActive_ = false;
 
-    if (params.hammerNoise) {
+    // Hammer/damper RNG is always seeded so either noise layer is deterministic.
+    rng_ = SplitMix64(mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL));
+    if (noiseEnabled) {
         hammerActive_ = true;
         noiseEnv_ = 1.0f;
         noiseDecay_ = static_cast<float>(std::exp(-1.0 / (0.006 * sr)));
@@ -155,13 +254,28 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
         noiseA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 400.0 / sr));
         noiseAttackTotal_ = std::max(1, static_cast<int>(std::lround(0.0008 * sr)));
         noiseAttackRemaining_ = noiseAttackTotal_;
-        rng_ = SplitMix64(mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL));
+    } else {
+        hammerActive_ = false;
+        noiseEnv_ = 0.0f;
     }
 }
 
 void FeltPianoVoice::release() {
-    if (active_ && ghostFadeRemaining_ == 0) {
+    if (active_ && ghostFadeRemaining_ == 0 && !releasing_) {
         releasing_ = true;
+        if (releaseNoiseLevel_ > 0.0f) {
+            releaseNoiseActive_ = true;
+            releaseNoiseEnv_ = 1.0f;
+            releaseNoiseGain_ = releaseNoiseLevel_;
+            releaseNoiseDecay_ = static_cast<float>(std::exp(-1.0 / (0.018 * sampleRate_)));
+            releaseNoiseLp1_ = 0.0f;
+            releaseNoiseLp2_ = 0.0f;
+            releaseNoiseA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 1400.0 / sampleRate_));
+            releaseNoiseA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 220.0 / sampleRate_));
+            releaseNoiseAttackTotal_ =
+                std::max(1, static_cast<int>(std::lround(0.0007 * sampleRate_)));
+            releaseNoiseAttackRemaining_ = releaseNoiseAttackTotal_;
+        }
     }
 }
 
@@ -177,6 +291,9 @@ void FeltPianoVoice::setPitchRatio(double pitchRatio) {
         return;
     }
     pitchRatio_ = bank_.retune(pitchRatio);
+    if (twinActive_) {
+        twinBank_.retune(pitchRatio_);
+    }
 }
 
 float FeltPianoVoice::stealScore() const {
@@ -192,60 +309,96 @@ void FeltPianoVoice::addSamples(float* left, float* right, int frames) {
     }
 
     for (int i = 0; i < frames; ++i) {
-        float sample = bank_.processSample();
+            // Main string group first, through the driven soundboard resonances.
+            float mainSample = body_.process(bank_.processSample());
+            float twinSample = twinActive_ ? twinBank_.processSample() : 0.0f;
 
-        if (hammerActive_) {
-            const float white = rng_.bipolar();
-            noiseLp1_ += noiseA1_ * (white - noiseLp1_);
-            noiseLp2_ += noiseA2_ * (noiseLp1_ - noiseLp2_);
             float attackGain = 1.0f;
-            if (noiseAttackRemaining_ > 0) {
-                const float p = 1.0f - static_cast<float>(noiseAttackRemaining_) /
-                                          static_cast<float>(noiseAttackTotal_);
+            if (attackRemaining_ > 0) {
+                const float p = 1.0f - static_cast<float>(attackRemaining_) /
+                                          static_cast<float>(attackTotal_);
                 attackGain = 0.5f * (1.0f - static_cast<float>(std::cos(kPi * static_cast<double>(p))));
-                --noiseAttackRemaining_;
+                --attackRemaining_;
             }
-            sample += (noiseLp1_ - noiseLp2_) * noiseEnv_ * noiseGain_ * 1.6f * attackGain;
-            noiseEnv_ *= noiseDecay_;
-            if (noiseEnv_ < 1.0e-5f) {
-                hammerActive_ = false;
+            mainSample *= attackGain;
+            twinSample *= attackGain;
+
+            float noise = 0.0f;
+            if (hammerActive_) {
+                const float white = rng_.bipolar();
+                noiseLp1_ += noiseA1_ * (white - noiseLp1_);
+                noiseLp2_ += noiseA2_ * (noiseLp1_ - noiseLp2_);
+                float attack = 1.0f;
+                if (noiseAttackRemaining_ > 0) {
+                    const float p = 1.0f - static_cast<float>(noiseAttackRemaining_) /
+                                              static_cast<float>(noiseAttackTotal_);
+                    attack = 0.5f * (1.0f - static_cast<float>(std::cos(kPi * static_cast<double>(p))));
+                    --noiseAttackRemaining_;
+                }
+                // Felt is a soft low thud plus a little surface brush, not a hiss.
+                noise += (0.72f * (noiseLp1_ - noiseLp2_) + 0.45f * noiseLp2_) *
+                         noiseEnv_ * noiseGain_ * 1.6f * attack;
+                noiseEnv_ *= noiseDecay_;
+                if (noiseEnv_ < 1.0e-5f) {
+                    hammerActive_ = false;
+                }
             }
-        }
+            if (releaseNoiseActive_) {
+                const float white = rng_.bipolar();
+                releaseNoiseLp1_ += releaseNoiseA1_ * (white - releaseNoiseLp1_);
+                releaseNoiseLp2_ += releaseNoiseA2_ * (releaseNoiseLp1_ - releaseNoiseLp2_);
+                float attack = 1.0f;
+                if (releaseNoiseAttackRemaining_ > 0) {
+                    const float p = 1.0f - static_cast<float>(releaseNoiseAttackRemaining_) /
+                                              static_cast<float>(releaseNoiseAttackTotal_);
+                    attack = 0.5f * (1.0f - static_cast<float>(std::cos(kPi * static_cast<double>(p))));
+                    --releaseNoiseAttackRemaining_;
+                }
+                noise += (0.68f * (releaseNoiseLp1_ - releaseNoiseLp2_) + 0.52f * releaseNoiseLp2_) *
+                         releaseNoiseEnv_ * releaseNoiseGain_ * 1.4f * attack;
+                releaseNoiseEnv_ *= releaseNoiseDecay_;
+                if (releaseNoiseEnv_ < 1.0e-4f) {
+                    releaseNoiseActive_ = false;
+                }
+            }
 
-        sample *= releaseGain_;
+            float sample = (mainSample + noise) * releaseGain_;
+            float twinOut = twinSample * releaseGain_;
 
-        bool ghostDone = false;
-        if (ghostFadeRemaining_ > 0) {
-            sample *= ghostFadeGain(ghostFadeRemaining_, ghostFadeTotal_);
-            --ghostFadeRemaining_;
-            ghostDone = (ghostFadeRemaining_ == 0);
-        }
+            bool ghostDone = false;
+            if (ghostFadeRemaining_ > 0) {
+                const float g = ghostFadeGain(ghostFadeRemaining_, ghostFadeTotal_);
+                sample *= g;
+                twinOut *= g;
+                --ghostFadeRemaining_;
+                ghostDone = (ghostFadeRemaining_ == 0);
+            }
 
-        if (!std::isfinite(sample)) {
-            active_ = false;
-            return;
-        }
-
-        left[i] += sample * panL_;
-        right[i] += sample * panR_;
-        if (ghostDone) {
-            active_ = false;
-            return;
-        }
-
-        if (releasing_) {
-            releaseGain_ *= releaseCoeff_;
-            if (releaseGain_ < 1.0e-5f) {
+            if (!std::isfinite(sample) || !std::isfinite(twinOut)) {
                 active_ = false;
                 return;
             }
-        }
-        ++ageSamples_;
-        levelEstimate_ *= levelDecay_;
-        if (levelEstimate_ < 1.0e-7f && ghostFadeRemaining_ == 0) {
-            active_ = false;
-            return;
-        }
+
+            left[i] += sample * panL_ + twinOut * twinPanL_;
+            right[i] += sample * panR_ + twinOut * twinPanR_;
+            if (ghostDone) {
+                active_ = false;
+                return;
+            }
+
+            if (releasing_) {
+                releaseGain_ *= releaseCoeff_;
+                if (releaseGain_ < 1.0e-5f) {
+                    active_ = false;
+                    return;
+                }
+            }
+            ++ageSamples_;
+            levelEstimate_ *= levelDecay_;
+            if (levelEstimate_ < 1.0e-7f && ghostFadeRemaining_ == 0) {
+                active_ = false;
+                return;
+            }
     }
 }
 

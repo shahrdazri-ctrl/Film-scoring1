@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/body_resonator.h"
 #include "core/dsp_util.h"
 #include "core/poly_instrument.h"
 
@@ -53,9 +54,10 @@ private:
 };
 
 // Waveguide plucked-string voice. A fractional-delay loop is excited by a
-// deterministic comb-shaped noise burst. Loop delay is phase-calibrated at
-// note-on so the fundamental lands on the target pitch even with the damping
-// filter and first-order all-pass fractional-delay interpolation included.
+// band-limited, windowed comb-shaped noise burst, plus a short direct pick/
+// finger transient. A driven wooden body resonator colours the output, a
+// velocity-dependent damping law opens the tone for harder plucks, and a
+// short tension-modulation glide starts slightly sharp and settles to pitch.
 class PluckedStringVoice {
 public:
     PluckedStringVoice() = default;
@@ -72,11 +74,14 @@ public:
     // Recalibrates the loop and grows the active ring within retained capacity.
     void setPitchRatio(double pitchRatio);
     double pitchRatio() const { return pitchRatio_; }
+    double targetPitchRatio() const { return targetPitchRatio_; }
+    bool tensionGlideActive() const { return !cleanProbe_ && pitchGlideElapsed_ < pitchGlideTotal_; }
 
     // Diagnostic clean-path probe: drives a pure sine into the same delay,
     // all-pass fractional delay, damping filter and loop-gain path as normal
-    // plucks. Noise excitation and stereo panning are bypassed; both output
-    // channels receive the loop's raw sample at equal gain.
+    // plucks. Noise excitation, pick transient, body colour, tension glide and
+    // stereo panning are bypassed; both output channels receive the loop's raw
+    // sample at equal gain.
     void startCleanPathProbe(double frequencyHz, double targetAmplitude, double t60Seconds,
                              const PluckedStringParams& params);
     bool isCleanPathProbe() const { return cleanProbe_; }
@@ -117,6 +122,8 @@ private:
     int excPos_ = 0;
     int excNoiseSamples_ = 0;
     int excTotalSamples_ = 0;
+    float excNoiseLpState_ = 0.0f;
+    float excNoiseLpCoeff_ = 1.0f;
 
     uint64_t noteId_ = 0;
     uint64_t ageSamples_ = 0;
@@ -135,7 +142,28 @@ private:
     float excGain_ = 0.0f;
     double t60_ = 4.0;
     double pitchRatio_ = 1.0;
+    double targetPitchRatio_ = 1.0;
     double dampingParam_ = 0.55;
+    double baseFrequencyHz_ = 0.0;
+    double baseDampingCoeff_ = 0.2;
+    double pitchGlideDrop_ = 0.0;
+    int pitchGlideElapsed_ = 0;
+    int pitchGlideTotal_ = 1;
+
+    // Driven wooden body resonances (main path only).
+    BodyResonator body_{};
+
+    // Direct pick/finger transient noise.
+    bool pickNoiseActive_ = false;
+    float pickGain_ = 0.0f;
+    float pickEnv_ = 0.0f;
+    float pickDecay_ = 1.0f;
+    float pickLp1_ = 0.0f;
+    float pickLp2_ = 0.0f;
+    float pickA1_ = 0.0f;
+    float pickA2_ = 0.0f;
+    int pickAttackRemaining_ = 0;
+    int pickAttackTotal_ = 1;
 
     float panL_ = 0.70710678f;
     float panR_ = 0.70710678f;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/body_resonator.h"
 #include "core/dsp_util.h"
 #include "core/modal_bank.h"
 #include "core/poly_instrument.h"
@@ -10,7 +11,7 @@
 namespace proto {
 
 struct FeltPianoParams {
-    int modes = 32;                 // 24–48 is the blueprint range; 32 is the prototype default
+    int modes = 32;                 // main stiff-string partials (24-48); the first 8 get detuned twins
     float felt = 0.72f;             // 0 = bright hammer, 1 = very soft felt
     bool hammerNoise = true;        // short procedural hammer thump
     float hammerNoiseLevel = 0.35f; // relative level of the thump
@@ -18,8 +19,11 @@ struct FeltPianoParams {
     float decayScale = 1.0f;        // multiplier on the pitch-dependent T60 design
 };
 
-// One felt-piano voice: stiff-string modal bank + felt-shaped hammer spectrum +
-// short deterministic hammer noise + smooth release damper.
+// One felt-piano voice: stiff-string modal bank + detuned unison twins (the
+// free-string "chorus" and double decay of a real piano), driven wooden
+// soundboard resonances, felt-shaped hammer spectrum, short deterministic
+// hammer thump, and a soft damper-release noise. Mode 1 of the main bank stays
+// anchored at exactly f0, and single-mode calibration probes stay single-mode.
 class FeltPianoVoice {
 public:
     FeltPianoVoice() = default;
@@ -44,7 +48,9 @@ public:
     void addSamples(float* left, float* right, int frames);
 
     // Diagnostics used by the gate harness and profile tool.
-    int modalModeCount() const { return bank_.modeCount(); }
+    int modalModeCount() const { return bank_.modeCount() + twinBank_.modeCount(); }
+    int mainModeCount() const { return bank_.modeCount(); }
+    int twinModeCount() const { return twinBank_.modeCount(); }
     double t60Fundamental() const { return t60Fund_; }
     // Heap bytes owned outside this voice object (inline storage is counted
     // by PolyInstrument::memoryBytes via sizeof(Voice)).
@@ -54,6 +60,8 @@ public:
 
 private:
     ModalBank bank_{};
+    ModalBank twinBank_{};
+    BodyResonator body_{};
     double sampleRate_ = 48000.0;
     double pitchRatio_ = 1.0;
 
@@ -64,18 +72,26 @@ private:
     bool active_ = false;
     bool releasing_ = false;
     bool hammerActive_ = false;
+    bool twinActive_ = false;
 
     float velocity_ = 0.0f;
     float panL_ = 0.70710678f;
     float panR_ = 0.70710678f;
+    float twinPanL_ = 0.70710678f;
+    float twinPanR_ = 0.70710678f;
     float releaseGain_ = 1.0f;
     float releaseCoeff_ = 1.0f;
     float levelEstimate_ = 0.0f;
     float levelDecay_ = 1.0f;
     float levelVelocityScale_ = 1.0f;
     float t60Fund_ = 4.0f;
+    float releaseNoiseLevel_ = 0.0f;
 
-    // Deterministic hammer noise (band-limited, short).
+    // Soft hammer-contact envelope applied to the modal strings.
+    int attackRemaining_ = 0;
+    int attackTotal_ = 1;
+
+    // Deterministic hammer noise and damper-release noise.
     SplitMix64 rng_{};
     float noiseGain_ = 0.0f;
     float noiseEnv_ = 0.0f;
@@ -86,6 +102,17 @@ private:
     float noiseA2_ = 0.0f;
     int noiseAttackRemaining_ = 0;
     int noiseAttackTotal_ = 1;
+
+    bool releaseNoiseActive_ = false;
+    float releaseNoiseGain_ = 0.0f;
+    float releaseNoiseEnv_ = 0.0f;
+    float releaseNoiseDecay_ = 1.0f;
+    float releaseNoiseLp1_ = 0.0f;
+    float releaseNoiseLp2_ = 0.0f;
+    float releaseNoiseA1_ = 0.0f;
+    float releaseNoiseA2_ = 0.0f;
+    int releaseNoiseAttackRemaining_ = 0;
+    int releaseNoiseAttackTotal_ = 1;
 
     // Linear fade used only when this voice lives in a ghost slot.
     int ghostFadeRemaining_ = 0;

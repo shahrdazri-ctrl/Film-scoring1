@@ -1,0 +1,153 @@
+# Instrument realism audit — 21 December 2026
+
+## 1. Scope and honest verdict
+
+The request was to make the four built instruments (felt piano, mallet, membrane, plucked string) "100x more realistic". No finite audio change can be measured as a literal 100× improvement in realism, and this pass did **not** run a listening test or recruit composers. What this pass does is:
+
+1. Audit the four built physical models and name the concrete defects that made them sound synthetic.
+2. Implement a physics-motivated fix for each defect, using only code and equations (pure-code rule intact).
+3. Measure objective before/after proxies on isolated dry notes, re-run the full engine/probe suite, and keep every existing tuning, stability, clean-path, determinism, allocation and gate contract honest.
+
+The result is a substantial structural upgrade of all four voices, verified numerically. Whether it sounds "100×" better, or even clearly better, remains a listening question; the blind review pack is refreshed for that test.
+
+**Baseline:** commit `a8d91df` (pre-change). **After:** the realism pass in this repository.
+
+## 2. Defects found, ranked by audible impact
+
+| Rank | Instrument | Defect in the pre-change model | Why it sounded synthetic |
+|---:|---|---|---|
+| 1 | Felt piano | One modal bank, no unison strings, no body coupling, mono C4. | No slow beating, no double decay, no soundboard colour, no stereo movement. |
+| 2 | Plucked string | Excitation was a full-band noise burst starting and ending abruptly; no direct pick/finger transient; no body colour; one fixed damping law; no tension settle. | Notes began after the loop delay with a clicky noise edge; every pluck had the same brightness; no wooden box or "pluck" attack. |
+| 3 | Mallet | 13 modes, mostly dominant fundamental; hardness only scaled a simple tilt; near-instant attack; no body colour; no strike click. | Sounded close to a sine with slow beating, not a struck bar/bell. |
+| 4 | Membrane | Single un-split modal bank per mode, weak body coupling, no sub-octave cavity mode, modal bank did not glide with tension (only the low thump did), no strike click. | Sterile steady partials, thin shell/body, no drumhead tension settle, no hand/finger contact noise. |
+| 5 | All four | No shared body-resonance stage; output was the raw resonator sum. | No wooden/shell/air colouration, the main cue sound was "dry math" rather than an instrument object. |
+
+## 3. Changes implemented
+
+### Shared `BodyResonator` (`src/core/body_resonator.h`)
+
+A four-band driven constant-peak band-pass biquad bank (RBJ band-pass), summed with the dry signal at a per-instrument mix. It is cheaper than another modal bank, rejects invalid/out-of-band specs, is stable at all supported sample rates, and is fully procedural. No stored samples or measured impulse responses are used.
+
+After the first benchmark exposed the 20-instance CPU cost of the additions, hot paths were optimized without changing the model: `BodyResonator` uses a three-multiply direct-form-I band-pass with gain folded into `b0` and four bands in one SSE vector; `ModalBank::processSample` has an AVX2/FMA four-mode path (guarded by the native-release flags, with a scalar fallback) and keeps its double-precision state; the membrane's two sine oscillators share a 2048-entry interpolated sine table; and reduced-mode piano voices (under 32 main modes) carry 6 unison twins instead of 8 while full 32+ mode voices keep all 8. These changes cut the 20-instance CPU row from 117–131% (failed gate) to the passing range recorded in section 6. A block-rendering experiment made CPU worse and was reverted; it is not in the final code.
+
+### Felt piano (`src/core/felt_piano.h/.cpp`)
+
+- Added a second modal bank of up to 8 unison twin strings, detuned sharp by a small register- and partial-dependent number of cents. Twins have lower amplitude and faster decay (`mainT60 × 0.84`), giving slow beating and a double decay. Twins are panned with a ±0.24 opposite-direction offset from the main bank's register pan, so the two banks partly decorrelate L/R; for notes far from centre both can still lean to the same side.
+- Mode 1 of the main bank remains anchored at exactly `f0`; `modes == 1` probes still build one mode and zero twins, preserving all tuning contracts.
+- Velocity- and felt-dependent hammer corner (`420 Hz + 5200·vel^1.35·(1−0.84·felt)`) and steeper partial tilt, so hard hits open the top end and soft hits stay dark.
+- Raised-cosine felt hammer-contact envelope (0.3–6 ms), preventing an instantaneous modal step.
+- Driven wooden soundboard/case body filter at 92/176/315/640 Hz.
+- Hammer noise re-shaped with a slower 0.8 ms raised-cosine onset and low-passed band; new deterministic damper-release noise on note-off.
+
+### Mallet (`src/core/percussion.h/.cpp`)
+
+- Expanded the analytic bar/bell partial table from 13 to 18 modes, including split doublets at 1.0032, 4.006, 5.412, 8.941 and 13.352, plus added upper octave/bell partials.
+- Velocity- and hardness-dependent effective hardness, mallet contact time, and contact low-pass; higher partials receive progressive modal decay scaling.
+- Raised-cosine contact attack (0.2–2.5 ms) on the modal sum, so strikes are not instantaneous steps.
+- Driven wooden/bar body filter at 230/470/1150 Hz.
+- Hardness- and velocity-dependent strike click (band-limited noise tick with its own short attack and decay).
+
+### Membrane (`src/core/percussion.h/.cpp`)
+
+- Split doublets for the first eight membrane modes (`+0.35 %` to `+0.70 %`), creating natural drumhead beating instead of eight sterile single partials.
+- Velocity-dependent spectral roll-off (`0.18 + 0.30·(1−vel)`) so soft strokes are rounder and loud strokes brighter.
+- Driven shell/body filter at 78/148/275 Hz.
+- A sub-octave air-cavity mode at `0.56·f0` for timpani/kettle body weight.
+- Tension modulation now drives the **modal bank itself**: it starts `pitchDrop × (0.55 + 0.65·vel) × 0.65` sharp and settles quadratically over 50 ms, recalibrating every 128 samples, then lands exactly on the tuned target. The existing thump glide remains. Live retune cancels the glide and sets the new target.
+- Velocity-dependent strike click.
+
+### Plucked string (`src/core/plucked_string.h/.cpp`)
+
+- Excitation white noise is now low-passed with a velocity/damping-dependent cutoff (`500 + 6200·vel·(1−0.60·damping)`) and windowed with raised-cosine fade-in/fade-out ramps so the burst never ends abruptly.
+- Harder plucks lower string damping (`damping − 0.20·(vel − 0.50)`), opening high modes.
+- Direct pick/finger transient: a short band-limited noise click (attack ≈0.35 ms, decay ≈2.8–3.8 ms) added before the first loop period arrives, generated from the existing seeded RNG.
+- Initial tension pitch glide: starts sharp by `0.003 + 0.008·vel^1.5` (up to ~16.8 cents at full velocity) and settles quadratically to exact target over 50 ms, recalibrating every 128 samples. `setPitchRatio` cancels the glide immediately.
+- Driven wooden body filter at 105/215/430/900 Hz.
+- **Clean-path preservation:** the clean-path probe branch is unchanged and bypasses body filter, pick noise, glide and panning; it stays dual-mono and drives the same delay, all-pass, damping and loop-gain path.
+
+## 4. Objective before/after proxies
+
+Measured by `tools/audit_realism.py` on isolated dry single notes rendered by `film_realism_probe`. The full data is in [artifacts/prototype/realism_audit.json](../artifacts/prototype/realism_audit.json); after WAVs and `realism_probe.json` are in `artifacts/prototype/realism/`. The baseline is reproducible: `tools/build_realism_baseline.sh /tmp/realism_baseline` builds the current probe against commit `a8d91df` in a temporary directory, and `tools/audit_realism.py --before /tmp/realism_baseline` regenerates the complete before/after JSON without hand edits. These are **proxies, not listening scores**.
+
+| Instrument | Metric | Before | After | Reading |
+|---|---|---:|---:|---|
+| Felt piano | Attack hard (ms) | 3.25 | 3.25 | Proxy unchanged at its 1 ms RMS resolution; contact envelope is in the engine. |
+| Felt piano | Decay ripple medium / hard (dB) | 0.098 / 0.107 | 0.283 / 0.286 | More live unison beating (was unnaturally flat). |
+| Felt piano | Stereo width medium / hard | 0.000 / 0.000 | 0.076 / 0.077 | Unison twins now decorrelate L/R at C4. |
+| Felt piano | Hard/soft HF brightness | 1.96× | 3.06× | Stronger velocity-dependent hammer brightness. |
+| Felt piano | Prominent partials (hard) | 15 | 12 | Lower count because body/low weighting shifted; still spectrally rich. |
+| Felt piano | Low-mid body share (medium) | 0.628 | 0.792 | Soundboard filter adds low-mid warmth. |
+| Mallet | Attack hard (ms) | 0.25 | 2.25 | Contact envelope softens the instant modal step. |
+| Mallet | Decay ripple medium / hard (dB) | 5.10 / 4.19 | 2.54 / 1.69 | Smoother decay with varied partial decay rates. |
+| Mallet | Hard/soft HF brightness | 3.63× | 2.64× | Still clearly harder-brighter; soft mallets now also have upper partials. |
+| Mallet | Prominent partials > −30 dB (hard) | 2 | 3 | Manual spectrum check shows 5 partials within −40 dB (up to 5.4× f0). |
+| Mallet | Low-mid body share (hard) | 0.9998 | 0.9963 | Proxy dominated by fundamental in both; change is small. |
+| Mallet | Stereo width (hard) | 0.012 | 0.012 | Unchanged; mallet remains nearly mono. |
+| Membrane | Pitch glide C3 (cents) | 31.1 | 32.8 | Glide proxy; the modal bank now also glides, verified by unit test. |
+| Membrane | Decay ripple medium / hard (dB) | 2.43 / 2.17 | 1.34 / 1.94 | Doublets change ripple; medium hit smoother, hard hit slightly tighter. |
+| Membrane | Hard/soft HF brightness | 0.100× | 0.116× | Slight increase in velocity tilt contrast. |
+| Membrane | Prominent partials (hard) | 5 | 6 | Split doublets add spectral peaks. |
+| Membrane | Low-mid body share (hard) | 0.032 | 0.066 | Shell resonance doubles the low-mid share. |
+| Membrane | Stereo width (hard) | 0.068 | 0.068 | Unchanged; split doublets are summed mono before the fixed pan. |
+| Plucked string | Early 2 ms / reference RMS, C4 | 0.000 | 0.293 | Direct pick/finger transient now exists before the first loop period. |
+| Plucked string | Early 2 ms / reference RMS, C3 | 0.000 | 0.351 | Same, low register. |
+| Plucked string | Pitch glide C4 / C5 (cents) | +0.01 / −0.01 | +3.11 / +3.14 | Window-averaged sharp-to-target tension settle begins. |
+| Plucked string | Decay ripple C4 (dB) | 0.203 | 0.152 | Slightly more even decay. |
+| Plucked string | Hard/soft HF brightness | 0.957× | 0.955× | Proxy essentially unchanged; shaped excitation changes spectrum, not the proxy ratio. |
+| Plucked string | Low-mid body share C4 | 0.421 | 0.419 | Body filter is subtle on this metric. |
+| Plucked string | Prominent partials C4 | 33 | 29 | Excitation low-pass removes the top few peaks. |
+
+### Proxy limits
+
+- The pitch-glide proxies average a transient window and under-report short glides; the membrane and pluck unit tests directly check that the modal bank/loop starts sharp and settles exactly at target.
+- Stereo width for mallet and membrane did not increase: their doublets are summed into one modal bank with a fixed pan. A future pass could route split doublets to separate L/R banks for true stereo radiation.
+- Some mallet/piano/pluck counts moved down (piano 15→12, pluck 33→29) because body filtering and shaped excitation trade raw peak count for colour. Peak count is not a quality score.
+- None of these numbers is a substitute for listening; no blind or expert listening result exists yet.
+
+## 5. Verification and gates
+
+- **Build:** release and sanitizer builds compile cleanly with `-Wall -Wextra -Wpedantic -Werror`.
+- **Unit tests:** **192/192** checks pass in release, ASan/UBSan, and TSan builds (up from 166). New tests cover `BodyResonator` validation/reset/passthrough, piano twin counts and stereo width, single-mode probe isolation, mallet 18-mode construction and hardness brightness, membrane glide start/settle/retune, pluck pick transient, glide timing/cancel and clean-path dual-mono output, and piano silence when `outputLevel` is 0 and `hammerNoise` is off.
+- **Core checks:** all pass in release, ASan/UBSan, and TSan. Canonical hash changed from `0xa8edd3d8da24366f` to `0x5f1f9e465ba35aca` (expected: the sound changed). Determinism across buffers, instances, steals, sample rates and processes still passes; preset recall (`0x1554bfaa571f1880`) and macro recall (`0xecd4e9ae498bc817`) are sample-identical and deterministic.
+- **Tuning and T60:** all existing ±0.5-cent tuning probes and T60 checks pass unchanged (piano single-mode probes bypass twins; pluck measurement starts after the 50 ms settle).
+- **Clean-path probes:** unchanged; waveguide clean path stays dual-mono and below the THD+N/level limits.
+- **Cues:** re-rendered; 0 clipped samples, RMS spread 0.849 dB (limit ≤ 1.0 dB), peaks 0.44–0.61 linear. Existing cue output gains needed no change. Blind pack rebuilt and `--check` passes.
+- **Gate report:** regenerated `artifacts/prototype/gates.json` from fresh release, sanitizer and TSan artifacts, three benchmark runs and profile. Gate totals and CPU measurements are recorded in section 6 and in `gates.json`.
+- **Baseline reproduction:** `tools/build_realism_baseline.sh /tmp/realism_baseline` builds the current probe against commit `a8d91df` in a temporary directory, and `tools/audit_realism.py --before /tmp/realism_baseline` regenerates the complete before/after JSON. No baseline data is hand-edited.
+- **Audit requirement:** a single `freebuff-auditor` review was run after the changes and its worthwhile findings were fixed and re-checked; see section 7.
+
+## 6. Gate and performance results
+
+All evidence below was regenerated from the final source after the CPU optimization work. Authoritative files: `artifacts/prototype/gates.json`, `benchmark_runs.json`, `profile.json`, `unit_tests*.json`, `core_checks*.json`.
+
+- **Gate totals:** **18 PASS, 1 PARTIAL, 0 FAIL, 2 NOT RUN, 2 NOT APPLICABLE** (23 gates). The only PARTIAL is `cpu_callback_deadlines`; the NOT RUN gates are the 24-hour soak and 30-minute real-time xrun soak; the NOT APPLICABLE gates are aliasing and loudness/mono for unbuilt features.
+- **Unit tests:** 192/192 checks pass in release, ASan/UBSan and TSan builds (`unit_tests.json`, `unit_tests_sanitize.json`, `unit_tests_tsan.json`).
+- **Core checks:** all pass in release, ASan/UBSan and TSan (`core_checks.json`, `core_checks_repeat.json`, `core_checks_sanitize.json`, `core_checks_tsan.json`). Release canonical hash `0x5f1f9e465ba35aca` (was `0xa8edd3d8da24366f`); steal-heavy hash `0x3302b8aa43361bd2`; preset recall `0x1554bfaa571f1880`; macro recall `0xecd4e9ae498bc817`. Sanitizer and TSan core-check hashes match each other (`0x1686d62ca39be130`, preset `0x986091df9fdd3393`).
+- **Stability/memory (final recorded release run):** 10,000-note soak passes with RSS growth 0.0664 MB (limit 5 MB; earlier recorded runs measured about 0.13 MB), 0 non-finite samples, 7,428 steals; release render path reports 0 allocations; 1,600-note burst peak 1.645; bends+presets stress peak 2.925 with 0 allocations and 0 non-finite; zero render allocations confirmed.
+- **Tuning and T60:** piano 12-TET worst 0.0034 cent (A4 = 440.0000 Hz); pluck worst 0.0036 cent; microtuning probe worst 0.0001 cent; modal T60 worst deviation 0.004%; clean-path THD+N worst modal 0.00976% and waveguide 0.00511% (waveguide level error 0.001 dB) — all unchanged and passing.
+- **Single-instance CPU (final recorded run 3):** 64 piano voices 32 modes 5.55% (limit 35%); 96 piano voices 32 modes 7.40% (limit 45%); 64 piano voices 48 modes 5.51% (limit 45%); Hall 0.53% (limit 10%); 24 pluck voices 0.78% (limit 30%); whole built subset 8.42% (64 piano, limit 60%) and 10.71% (96 piano, limit 60%).
+- **20 instances at 256 frames:** **79.06% / 79.87% / 88.31%** of one core across three consecutive runs (limit ≤100%), RTF 0.791 / 0.799 / 0.883; median callback 4,114 / 4,090 / 4,312 µs; p99.9 6,147 / 7,291 / 9,351 µs against a 5,333 µs budget. Deadline misses in this row were 5/150, 11/150 and 20/150 per run.
+- **Callback deadlines (PARTIAL):** across the 10 gated scenarios the recorded run has **35 CPU-time and 35 wall-clock misses** — 2/750 in 64-voice 32-mode 48 kHz piano, 1/750 in 96-voice 32-mode piano, 20/150 in the 20-instance row, and 12/1,125 in the 64-voice 96 kHz piano row. Worst p99.9/budget ratio is **1.75×** at the 20-instance row. No 30-minute real-time soak was run; shared-VM stalls also remain.
+- **Profile (20-engine interleaved host-block workload):** target 42 voices/instance at 24 piano modes uses **82.58%** (runs 80.78 / 82.58 / 93.04, 12/150 misses); pooled target 76.71% (0/3,000 misses). Isolated lane CPU: piano 32 voices/32 modes 62.63%, mallet 8 voices 9.13%, membrane 8 voices 15.15%, pluck 8 voices 7.15%, Hall only 17.98%. Fleet footprint at the target is 32.41 MiB.
+- **Demos and cues:** 5 stereo WAVs, 0 clipped samples. Cues: Intimate 80.45 s peak 0.48 RMS −25.35 dBFS; Tension 74.30 s peak 0.6113 RMS −25.90 dBFS; Action 72.45 s peak 0.4439 RMS −26.20 dBFS; cue RMS spread 0.849 dB (limit ≤1.0 dB). Demos: felt piano peak 0.3395, modal pluck peak 0.35. Blind pack rebuilt against the final cue WAVs and `--check` passes.
+- **Audit note:** the source changes altered every rendered artifact/hash; `artifacts/prototype/render_meta.json` and the blind-pack answer key were regenerated to match.
+
+
+## 7. Post-implementation audit
+
+A single `freebuff-auditor` review ran after the draft completion. It confirmed the builds, 191 checks at that point, blind-pack check, probe rerun and gate/doc values, and named these issues; all worthwhile items were fixed and re-checked:
+
+- **Unreproducible baseline and hand-edited JSON (fixed):** added `tools/build_realism_baseline.sh` to build the current probe against commit `a8d91df` in a temporary directory, and regenerated `realism_audit.json` through `tools/audit_realism.py --before /tmp/realism_baseline`. The tool now records `baselineCommit` and `baselineReproduction`, and no longer writes the duplicate `summaryRows` key. Rerunning the script reproduced every table value to its displayed precision (the few raw differences are below 0.25% on near-zero pluck pitch-glide numbers).
+- **Piano release/hammer noise ignored `hammerNoise` and `outputLevel` (fixed):** `FeltPianoVoice::start()` now disables both hammer and release noise when `hammerNoise` is false or `outputLevel` is 0, and a new unit check verifies that a muted voice emits no noise before or after release. The default path is unchanged, so the canonical hash stays `0x5f1f9e465ba35aca`. Unit checks are now **192/192** in release, ASan/UBSan and TSan; release core checks and `gates.json` were regenerated. The final release core-check soak recorded +0.0664 MB RSS growth.
+- **Doc/code mismatches (fixed):** the shared sine table belongs to the membrane thump and sub-octave cavity mode, not the modal glide (which retunes coefficients); the SSE body filter is four-lane, not two-lane; piano twins use an opposite-direction ±0.24 pan offset rather than always sitting on the opposite side; the audit tool now describes FFT peak measurement for the plucked pitch glide; and pre-audit wording that claimed the review or push was already complete was corrected.
+- **Design and cleanup suggestions (not changed):** five similar noise-burst blocks remain in the voice classes, body filtering is still inconsistent between main/twin banks and clicks, glides still update coefficients every 128 samples, probe parameter JSON is still written by hand, and some loop indentation is irregular. These are behaviour-preserving refactors or model changes that would require a new full artifact regeneration and listening risk near release; they are left as future work rather than changed without re-verification.
+- **Re-check after fixes:** release, ASan/UBSan and TSan unit tests 192/192; release `film_prototype verify` twice (canonical `0x5f1f9e465ba35aca`, all checks pass); probe and audit regenerated; `tools/analyze_prototype.py` regenerated `gates.json` with 18 PASS, 1 PARTIAL, 0 FAIL, 2 NOT RUN, 2 NOT APPLICABLE; blind-pack `--check` was already confirmed by the auditor and its inputs did not change.
+
+## 8. Limits and next steps
+
+- No human listening test was done. The strongest next step is to send `artifacts/prototype/blind_pack/reviewer/` to composers and compare against their sample libraries.
+- Mallet and membrane stereo width are still narrow; separate stereo routing for split doublets is the clearest next realism gain.
+- The mallet's upper partials (above −40 dB) are richer than before, but the −30 dB peak-count proxy still reads only 3; a harder mallet in the probe set would show more.
+- Felt-piano attack-time improvement is not visible in the 1 ms RMS proxy; verify by ear or with a finer onset analysis.
+- The prototype still lacks a plugin, UI, factory preset library, hybrid lanes, MIDI/MPE parser, limiter and 30-minute real-time soak; none of those gaps changed in this pass.
+- All sound remains 100% procedural: no samples, impulse responses, or sample-derived wavetables were added.

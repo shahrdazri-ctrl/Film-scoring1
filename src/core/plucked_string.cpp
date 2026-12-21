@@ -9,6 +9,13 @@ namespace proto {
 namespace {
 constexpr float kSqrtHalf = 0.7071067811865475f;
 
+constexpr BodyResonanceSpec kPluckBody[] = {
+    {105.0, 2.1, 0.50f}, // harp/guitar body air/wood low
+    {215.0, 1.8, 0.46f},
+    {430.0, 1.6, 0.42f},
+    {900.0, 1.3, 0.28f},
+};
+
 double pluckT60Design(int midi, double decayScale) {
     const double base = 4.5 * std::exp2(-((static_cast<double>(midi) - 45.0) / 24.0));
     return std::clamp(base, 1.0, 6.5) * std::clamp(decayScale, 0.25, 2.0);
@@ -68,6 +75,9 @@ void PluckedStringVoice::prepare(double sampleRate) {
         std::fill(excBuffer_.begin(), excBuffer_.end(), 0.0f);
     }
 
+    body_.prepare(sampleRate_);
+    body_.configure(kPluckBody, static_cast<int>(sizeof(kPluckBody) / sizeof(kPluckBody[0])), 0.17f);
+
     active_ = false;
     releasing_ = false;
     ghostFadeRemaining_ = 0;
@@ -85,9 +95,24 @@ void PluckedStringVoice::prepare(double sampleRate) {
     dampingCoeff_ = 0.2f;
     prevRaw_ = 0.0f;
     excGain_ = 0.0f;
+    excNoiseLpState_ = 0.0f;
+    excNoiseLpCoeff_ = 1.0f;
     t60_ = 4.0;
     pitchRatio_ = 1.0;
+    targetPitchRatio_ = 1.0;
     dampingParam_ = 0.55;
+    baseFrequencyHz_ = 0.0;
+    baseDampingCoeff_ = 0.2;
+    pitchGlideDrop_ = 0.0;
+    pitchGlideElapsed_ = 0;
+    pitchGlideTotal_ = 1;
+    pickNoiseActive_ = false;
+    pickGain_ = pickEnv_ = 0.0f;
+    pickDecay_ = 1.0f;
+    pickLp1_ = pickLp2_ = 0.0f;
+    pickA1_ = pickA2_ = 0.0f;
+    pickAttackRemaining_ = 0;
+    pickAttackTotal_ = 1;
     panL_ = panR_ = kSqrtHalf;
     releaseGain_ = 1.0f;
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.035 * sampleRate_)));
@@ -226,17 +251,21 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     midi_ = std::clamp(midi, 0, 127);
     ageSamples_ = 0;
     releaseGain_ = 1.0f;
+    body_.reset();
 
     const double sr = sampleRate_;
     const double baseHz = midiToHz(static_cast<double>(midi_));
     pitchRatio_ = clampPluckPitchRatio(pitchRatio, midi_, maxBufferSize_, sr);
+    targetPitchRatio_ = pitchRatio_;
     const double f0 = baseHz * pitchRatio_;
-    dampingParam_ = static_cast<double>(params.damping);
+    baseFrequencyHz_ = f0;
     const double vel = std::clamp(static_cast<double>(velocity), 0.001, 1.0);
     const double velGain = std::pow(vel, 1.25);
     const double out = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0) * velGain;
     const double period = sr / f0;
 
+    // Harder plucks sound brighter: the string's high modes see less damping.
+    dampingParam_ = clampd(static_cast<double>(params.damping) - 0.20 * (vel - 0.50), 0.0, 1.0);
     t60_ = pluckT60Design(midi_, static_cast<double>(params.decayScale));
     // Size the logical ring to the active note's period (power of two plus
     // margin). Capacity stays at maxBufferSize_, so this never allocates.
@@ -244,8 +273,15 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
         maxBufferSize_, nextPowerOfTwo(std::max(64, static_cast<int>(std::ceil(period)) + 8)));
     bufferSize_ = activeSize;
     bufferMask_ = activeSize - 1;
+
     const double d = dampingForLoop(f0, dampingParam_, t60_);
-    calibrateLoop(f0, d, t60_);
+    baseDampingCoeff_ = d;
+    // Real string tension is slightly higher during the first cycles of a
+    // plucked note: start a few cents sharp and settle to exact pitch in 40 ms.
+    pitchGlideDrop_ = 0.003 + 0.008 * std::pow(vel, 1.5);
+    pitchGlideTotal_ = std::max(1, static_cast<int>(std::lround(0.050 * sr)));
+    pitchGlideElapsed_ = 0;
+    calibrateLoop(f0 * (1.0 + pitchGlideDrop_), d, t60_);
     dampingCoeff_ = static_cast<float>(d);
 
     buffer_.resize(static_cast<size_t>(bufferSize_));
@@ -266,9 +302,29 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     excNoiseSamples_ = std::max(4, static_cast<int>(std::ceil(period)));
     excTotalSamples_ = excNoiseSamples_ + M;
     excPos_ = 0;
+    // Pick/finger softness band-limits the excitation noise instead of feeding
+    // full-band white noise into the loop.
+    const double excCutoff =
+        clampd(500.0 + 6200.0 * vel * (1.0 - 0.60 * dampingParam_), 350.0, 0.42 * sr);
+    excNoiseLpCoeff_ = static_cast<float>(1.0 - std::exp(-kTwoPi * excCutoff / sr));
+    excNoiseLpState_ = 0.0f;
 
     excGain_ = static_cast<float>(out);
     rng_ = SplitMix64(mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL + 41ULL));
+
+    // Direct pick/finger transient, before the first loop period arrives.
+    pickNoiseActive_ = true;
+    pickEnv_ = 1.0f;
+    pickGain_ = static_cast<float>(out * (0.07 + 0.17 * vel) *
+                                   (0.65 + 0.35 * (1.0 - dampingParam_)));
+    pickDecay_ = static_cast<float>(std::exp(-1.0 / ((0.0028 + 0.0010 * vel) * sr)));
+    pickLp1_ = pickLp2_ = 0.0f;
+    const double pickHighHz = 3800.0 + 5200.0 * vel * (1.0 - 0.50 * dampingParam_);
+    const double pickLowHz = 450.0 + 700.0 * vel;
+    pickA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * pickHighHz / sr));
+    pickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * pickLowHz / sr));
+    pickAttackTotal_ = std::max(1, static_cast<int>(std::lround(0.00035 * sr)));
+    pickAttackRemaining_ = pickAttackTotal_;
 
     const double pan = clampd((static_cast<double>(midi_) - 55.0) / 42.0, -1.0, 1.0) * 0.24;
     const double angle = (pan + 1.0) * kPi * 0.25;
@@ -291,15 +347,22 @@ void PluckedStringVoice::startCleanPathProbe(double frequencyHz, double targetAm
     ageSamples_ = 0;
     midi_ = 69;
     pitchRatio_ = 1.0;
+    targetPitchRatio_ = 1.0;
     releaseGain_ = 1.0f;
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.035 * sampleRate_)));
     levelEstimate_ = 1.0f;
     levelDecay_ = 1.0f;
     levelVelocityScale_ = 1.0f;
+    pitchGlideDrop_ = 0.0;
+    pitchGlideElapsed_ = 1;
+    pitchGlideTotal_ = 1;
+    pickNoiseActive_ = false;
+    body_.reset();
 
     const double sr = sampleRate_;
     const double f0 = clampd(frequencyHz, 20.0, 0.4 * sr);
     probeFrequencyHz_ = f0;
+    baseFrequencyHz_ = f0;
     t60_ = std::max(0.1, t60Seconds);
     const double period = sr / f0;
     const int activeSize = std::min(
@@ -308,6 +371,7 @@ void PluckedStringVoice::startCleanPathProbe(double frequencyHz, double targetAm
     bufferMask_ = activeSize - 1;
 
     const double d = dampingForLoop(f0, static_cast<double>(params.damping), t60_);
+    baseDampingCoeff_ = d;
     calibrateLoop(f0, d, t60_);
     dampingCoeff_ = static_cast<float>(d);
     buffer_.resize(static_cast<size_t>(bufferSize_));
@@ -380,9 +444,14 @@ void PluckedStringVoice::setPitchRatio(double pitchRatio) {
         bufferMask_ = needed - 1;
     }
     const double d = dampingForLoop(f0, dampingParam_, t60_);
+    baseDampingCoeff_ = d;
+    baseFrequencyHz_ = f0;
+    pitchGlideDrop_ = 0.0;
+    pitchGlideElapsed_ = pitchGlideTotal_ = 1;
     calibrateLoop(f0, d, t60_);
     dampingCoeff_ = static_cast<float>(d);
     pitchRatio_ = applied;
+    targetPitchRatio_ = applied;
 }
 
 float PluckedStringVoice::stealScore() const {
@@ -453,6 +522,20 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
     }
 
     for (int i = 0; i < frames; ++i) {
+        if (pitchGlideElapsed_ < pitchGlideTotal_) {
+            ++pitchGlideElapsed_;
+            if (pitchGlideElapsed_ >= pitchGlideTotal_) {
+                calibrateLoop(baseFrequencyHz_, baseDampingCoeff_, t60_);
+                dampingCoeff_ = static_cast<float>(baseDampingCoeff_);
+            } else if ((pitchGlideElapsed_ & 127) == 0) {
+                const double remain = 1.0 - static_cast<double>(pitchGlideElapsed_) /
+                                                static_cast<double>(pitchGlideTotal_);
+                const double dropNow = pitchGlideDrop_ * remain * remain;
+                calibrateLoop(baseFrequencyHz_ * (1.0 + dropNow), baseDampingCoeff_, t60_);
+                dampingCoeff_ = static_cast<float>(baseDampingCoeff_);
+            }
+        }
+
         // Fractional-delay read: integer delay i0 followed by a first-order
         // all-pass whose group delay is approximately frac samples and whose
         // magnitude is exactly one.
@@ -479,7 +562,24 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         if (excPos_ < excTotalSamples_) {
             float u = 0.0f;
             if (excPos_ < excNoiseSamples_) {
-                u = rng_.bipolar();
+                const float white = rng_.bipolar();
+                excNoiseLpState_ += excNoiseLpCoeff_ * (white - excNoiseLpState_);
+                float shaped = excNoiseLpState_ + 0.18f * white;
+                // Window the noise burst at both ends so the excitation does
+                // not cut off as a step (which adds a synthetic buzz).
+                const int n = excNoiseSamples_;
+                const int fadeIn = std::max(2, std::min(48, n / 8));
+                const int fadeOut = std::max(4, std::min(96, n / 5));
+                float env = 1.0f;
+                if (excPos_ < fadeIn) {
+                    const float p = static_cast<float>(excPos_ + 1) / static_cast<float>(fadeIn + 1);
+                    env = 0.5f - 0.5f * static_cast<float>(std::cos(kPi * static_cast<double>(p)));
+                } else if (excPos_ >= n - fadeOut) {
+                    const float p = static_cast<float>(excPos_ - (n - fadeOut) + 1) /
+                                    static_cast<float>(fadeOut + 1);
+                    env = 0.5f + 0.5f * static_cast<float>(std::cos(kPi * static_cast<double>(p)));
+                }
+                u = shaped * env;
             }
             excBuffer_[static_cast<size_t>(excNear_)] = u;
             const float delayed = excBuffer_[static_cast<size_t>(excFar_)];
@@ -492,7 +592,26 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         buffer_[static_cast<size_t>(writePos_)] = loopGain_ * loopFiltered + excitation;
         writePos_ = (writePos_ + 1) & bufferMask_;
 
-        float sample = raw * releaseGain_;
+        float sample = raw;
+        if (pickNoiseActive_) {
+            const float white = rng_.bipolar();
+            pickLp1_ += pickA1_ * (white - pickLp1_);
+            pickLp2_ += pickA2_ * (pickLp1_ - pickLp2_);
+            float attack = 1.0f;
+            if (pickAttackRemaining_ > 0) {
+                const float p = 1.0f - static_cast<float>(pickAttackRemaining_) /
+                                          static_cast<float>(pickAttackTotal_);
+                attack = 0.5f * (1.0f - static_cast<float>(std::cos(kPi * static_cast<double>(p))));
+                --pickAttackRemaining_;
+            }
+            sample += (pickLp1_ - pickLp2_) * pickEnv_ * pickGain_ * 1.5f * attack;
+            pickEnv_ *= pickDecay_;
+            if (pickEnv_ < 1.0e-4f) {
+                pickNoiseActive_ = false;
+            }
+        }
+        sample = body_.process(sample) * releaseGain_;
+
         bool ghostDone = false;
         if (ghostFadeRemaining_ > 0) {
             sample *= ghostFadeGain(ghostFadeRemaining_, ghostFadeTotal_);

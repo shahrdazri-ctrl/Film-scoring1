@@ -1,8 +1,10 @@
 #pragma once
 
+#include "core/body_resonator.h"
 #include "core/dsp_util.h"
 #include "core/modal_bank.h"
 #include "core/poly_instrument.h"
+#include "core/sine_table.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -15,8 +17,9 @@ struct MalletParams {
     float outputLevel = 0.55f;
 };
 
-// Struck bar / bell-like voice: two nearly degenerate fundamental modes plus
-// inharmonic bar partials and a short band-limited mallet click.
+// Struck bar / bell-like voice: paired near-degenerate fundamental and upper
+// partials, progressively faster high-partial decay, mallet-contact low-pass,
+// driven wooden/bar body colour and a hardness/velocity-dependent mallet click.
 class MalletVoice {
 public:
     MalletVoice() = default;
@@ -45,6 +48,7 @@ public:
 
 private:
     ModalBank bank_{};
+    BodyResonator body_{};
     double sampleRate_ = 48000.0;
     double pitchRatio_ = 1.0;
     uint64_t noteId_ = 0;
@@ -59,6 +63,9 @@ private:
     float levelEstimate_ = 0.0f;
     float levelDecay_ = 1.0f;
     float levelVelocityScale_ = 1.0f;
+
+    int attackRemaining_ = 0;
+    int attackTotal_ = 1;
 
     SplitMix64 rng_{};
     float clickGain_ = 0.0f;
@@ -80,13 +87,16 @@ using MalletInstrument = PolyInstrument<MalletVoice, MalletParams, 8>;
 struct MembraneParams {
     float decaySeconds = 0.9f;  // T60 scale at C4 before damping
     float damping = 0.6f;       // 0 = long ring, 1 = short damped stroke
-    float pitchDrop = 0.03f;    // fractional downward pitch glide of the thump (3% fall over ~30 ms)
+    float pitchDrop = 0.03f;    // fractional downward tension glide after a stroke
     float noiseLevel = 0.45f;   // relative level of the hand/finger click
     float outputLevel = 0.6f;
 };
 
-// Struck membrane / hand-drum voice: circular-membrane mode series plus a
-// low thump with a short downward pitch glide and a brief click.
+// Struck membrane / hand-drum voice: circular-membrane mode series with split
+// doublets, velocity-dependent spectral tilt, driven shell/body resonances, a
+// low thump with downward pitch glide, a sub-octave air-cavity mode and a
+// velocity-dependent strike click. The modal bank itself glides down with
+// tension over the first 50 ms, then settles at the exact tuned pitch.
 class MembraneVoice {
 public:
     MembraneVoice() = default;
@@ -100,6 +110,9 @@ public:
     // Live pitch change on an active voice (table retune or per-note bend).
     void setPitchRatio(double pitchRatio);
     double pitchRatio() const { return pitchRatio_; }
+    double targetPitchRatio() const { return targetPitchRatio_; }
+    double modalPitchRatio() const { return bank_.pitchRatio(); }
+    bool pitchGlideActive() const { return pitchGlideElapsed_ < pitchGlideTotal_; }
 
     bool isActive() const { return active_; }
     bool isReleasing() const { return releasing_ || ghostFadeRemaining_ > 0; }
@@ -115,9 +128,14 @@ public:
 
 private:
     ModalBank bank_{};
+    BodyResonator body_{};
     double sampleRate_ = 48000.0;
     double pitchRatio_ = 1.0;
+    double targetPitchRatio_ = 1.0;
     double baseThumpFrequencyHz_ = 0.0;
+    double pitchGlideDrop_ = 0.0;
+    int pitchGlideElapsed_ = 0;
+    int pitchGlideTotal_ = 1;
     uint64_t noteId_ = 0;
     uint64_t ageSamples_ = 0;
     int midi_ = 60;
@@ -138,6 +156,14 @@ private:
     float thumpAmp_ = 0.0f;
     float thumpEnv_ = 0.0f;
     float thumpEnvDecay_ = 1.0f;
+
+    // Sub-octave kettle/air-cavity mode.
+    double cavityPhase_ = 0.0;
+    double cavityFrequencyHz_ = 0.0;
+    float cavityAmp_ = 0.0f;
+    float cavityEnv_ = 0.0f;
+    float cavityEnvDecay_ = 1.0f;
+    const float* sineTable_ = nullptr;
 
     SplitMix64 rng_{};
     float clickGain_ = 0.0f;

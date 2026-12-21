@@ -162,128 +162,128 @@
         "piano": {
           "pass": true,
           "withinCents": 0.5,
-          "worstAbsCents": 0.0045810142583970455,
-          "a4MeasuredHz": 439.99999932803587,
+          "worstAbsCents": 0.0033934159609518852,
+          "a4MeasuredHz": 439.99997775105027,
           "notes": [
             {
               "name": "C1",
               "midi": 24,
               "expectedHz": 32.7032,
-              "measuredHz": 32.70319450426353,
-              "errorCents": -0.00029093198553467755
+              "measuredHz": 32.703189180619674,
+              "errorCents": -0.0005727538196452799
             },
             {
               "name": "C2",
               "midi": 36,
               "expectedHz": 65.4064,
-              "measuredHz": 65.40638539956485,
-              "errorCents": -0.00038645718598077835
+              "measuredHz": 65.40639483137495,
+              "errorCents": -0.00013680771350876365
             },
             {
               "name": "C3",
               "midi": 48,
               "expectedHz": 130.813,
-              "measuredHz": 130.8127835190056,
-              "errorCents": -0.002865002550152274
+              "measuredHz": 130.81279137775832,
+              "errorCents": -0.0027609963549180983
             },
             {
               "name": "C4",
               "midi": 60,
               "expectedHz": 261.626,
-              "measuredHz": 261.6255634761726,
-              "errorCents": -0.002888572021240231
+              "measuredHz": 261.6255571311284,
+              "errorCents": -0.0029305585786198
             },
             {
               "name": "A4",
               "midi": 69,
               "expectedHz": 440,
-              "measuredHz": 439.99999932803587,
-              "errorCents": -2.6439253226143546e-06
+              "measuredHz": 439.99997775105027,
+              "errorCents": -8.754122803564968e-05
             },
             {
               "name": "C5",
               "midi": 72,
               "expectedHz": 523.251,
-              "measuredHz": 523.2511627505997,
-              "errorCents": 0.0005384783515169943
+              "measuredHz": 523.2511784927656,
+              "errorCents": 0.000590563038776885
             },
             {
               "name": "C6",
               "midi": 84,
               "expectedHz": 1046.5,
-              "measuredHz": 1046.5020828875386,
-              "errorCents": 0.0034457355362618905
+              "measuredHz": 1046.5019387639982,
+              "errorCents": 0.0032073111683348808
             },
             {
               "name": "C7",
               "midi": 96,
               "expectedHz": 2093,
-              "measuredHz": 2093.0055382895994,
-              "errorCents": 0.0045810142583970455
+              "measuredHz": 2093.004102522458,
+              "errorCents": 0.0033934159609518852
             }
           ]
         },
         "pluck": {
           "pass": true,
           "withinCents": 0.5,
-          "worstAbsCents": 0.0036281933611351487,
+          "worstAbsCents": 0.003645217018852118,
           "notes": [
             {
               "name": "C1",
               "midi": 24,
               "expectedHz": 32.7032,
-              "measuredHz": 32.703191907582585,
-              "errorCents": -0.00042839447841927015
+              "measuredHz": 32.70319573124714,
+              "errorCents": -0.0002259782156865383
             },
             {
               "name": "C2",
               "midi": 36,
               "expectedHz": 65.4064,
-              "measuredHz": 65.40641043905283,
-              "errorCents": 0.00027630999813296357
+              "measuredHz": 65.40638406709898,
+              "errorCents": -0.00042172607124009106
             },
             {
               "name": "C3",
               "midi": 48,
               "expectedHz": 130.813,
-              "measuredHz": 130.81280492089385,
-              "errorCents": -0.0025817605484494727
+              "measuredHz": 130.81277321817876,
+              "errorCents": -0.0030013282390582187
             },
             {
               "name": "C4",
               "midi": 60,
               "expectedHz": 261.626,
-              "measuredHz": 261.62556902530355,
-              "errorCents": -0.0028518521984871367
+              "measuredHz": 261.6255573252743,
+              "errorCents": -0.0029292738721662308
             },
             {
               "name": "C5",
               "midi": 72,
               "expectedHz": 523.251,
-              "measuredHz": 523.2499034100755,
-              "errorCents": -0.0036281933611351487
+              "measuredHz": 523.2510644050903,
+              "errorCents": 0.00021309138153770754
             },
             {
               "name": "C6",
               "midi": 84,
               "expectedHz": 1046.5,
-              "measuredHz": 1046.5018714046957,
-              "errorCents": 0.003095878291643764
+              "measuredHz": 1046.5022034707717,
+              "errorCents": 0.003645217018852118
             },
             {
               "name": "C7",
               "midi": 96,
               "expectedHz": 2093,
-              "measuredHz": 2093.004176755452,
-              "errorCents": 0.003454817983054288
+              "measuredHz": 2093.0042067890786,
+              "errorCents": 0.0034796603778291476
             }
           ]
         },
         "microtuning": {
           "pass": true,
           "available": true,
-          "worstAbsCents": 0.00015447898567400075,
-          "a4WorstCents": 7.546441436383192e-05,
+          "worstAbsCents": 0.00013045810905848806,
+          "a4WorstCents": 0.00013045810905848806,
           "withinCents": 0.5,
           "intervalLimitCents": 1.0,
           "tablesExact": true,
@@ -292,7 +292,7 @@
               "table": "QuarterCommaMeantone",
               "name": "Quarter-comma meantone",
               "pass": true,
-              "worstAbsCents": 0.00015447898567400075,
+              "worstAbsCents": 0.00013045810905848806,
               "notes": [
                 {
                   "name": "C4",
@@ -300,8 +300,8 @@
                   "expectedHz": 263.1814288811032,
                   "metaExpectedHz": 263.181,
                   "metaExpectedErrorCents": -0.0028212255592753115,
-                  "measuredHz": 263.1814053972777,
-                  "errorCents": -0.00015447898567400075,
+                  "measuredHz": 263.18144443023425,
+                  "errorCents": 0.0001022837529178853,
                   "offsetCents": 10.264999999999986,
                   "pass": true
                 },
@@ -311,8 +311,8 @@
                   "expectedHz": 328.976840474059,
                   "metaExpectedHz": 328.977,
                   "metaExpectedErrorCents": 0.0008395018733218382,
-                  "measuredHz": 328.9768322176926,
-                  "errorCents": -4.3448963551729326e-05,
+                  "measuredHz": 328.9768298956943,
+                  "errorCents": -5.5668433531506284e-05,
                   "offsetCents": -3.4209999999999354,
                   "pass": true
                 },
@@ -322,8 +322,8 @@
                   "expectedHz": 393.5479315175241,
                   "metaExpectedHz": 393.548,
                   "metaExpectedErrorCents": 0.0003012572908777103,
-                  "measuredHz": 393.5479265981418,
-                  "errorCents": -2.164057150111286e-05,
+                  "measuredHz": 393.5479278487898,
+                  "errorCents": -1.6138917836312036e-05,
                   "offsetCents": 6.842999999999961,
                   "pass": true
                 },
@@ -333,8 +333,8 @@
                   "expectedHz": 440.0,
                   "metaExpectedHz": 440.0,
                   "metaExpectedErrorCents": 0.0,
-                  "measuredHz": 439.9999808204202,
-                  "errorCents": -7.546441436383192e-05,
+                  "measuredHz": 440.00003315644705,
+                  "errorCents": 0.00013045810905848806,
                   "offsetCents": 0.0,
                   "pass": true
                 },
@@ -344,8 +344,8 @@
                   "expectedHz": 526.3628577622064,
                   "metaExpectedHz": 526.363,
                   "metaExpectedErrorCents": 0.00046782723092125253,
-                  "measuredHz": 526.3628195384415,
-                  "errorCents": -0.00012571989977211534,
+                  "measuredHz": 526.3628525976674,
+                  "errorCents": -1.6986430135003407e-05,
                   "offsetCents": 10.264999999999986,
                   "pass": true
                 }
@@ -353,16 +353,16 @@
               "intervals": [
                 {
                   "name": "C4-E4",
-                  "measuredCents": 386.3141110300223,
+                  "measuredCents": 386.31384204781364,
                   "expectedCents": 386.3140000000002,
-                  "errorCents": 0.00011103002208301405,
+                  "errorCents": -0.00015795218655512144,
                   "pass": true
                 },
                 {
                   "name": "C4-G4",
-                  "measuredCents": 696.5781328384143,
+                  "measuredCents": 696.577881577329,
                   "expectedCents": 696.578,
-                  "errorCents": 0.0001328384142880168,
+                  "errorCents": -0.00011842267099382298,
                   "pass": true
                 }
               ]
@@ -371,7 +371,7 @@
               "table": "FiveLimitJust",
               "name": "Five-limit just",
               "pass": true,
-              "worstAbsCents": 0.00012312624322322288,
+              "worstAbsCents": 0.00013045810905848806,
               "notes": [
                 {
                   "name": "C4",
@@ -379,8 +379,8 @@
                   "expectedHz": 263.9999562346064,
                   "metaExpectedHz": 264.0,
                   "metaExpectedErrorCents": 0.0002870005528174135,
-                  "measuredHz": 263.99996197061915,
-                  "errorCents": 3.7615084129060684e-05,
+                  "measuredHz": 263.99996663444233,
+                  "errorCents": 6.81990635142226e-05,
                   "offsetCents": 15.640999999999963,
                   "pass": true
                 },
@@ -390,8 +390,8 @@
                   "expectedHz": 329.99999983504375,
                   "metaExpectedHz": 330.0,
                   "metaExpectedErrorCents": 8.65387602463829e-07,
-                  "measuredHz": 330.00002330481186,
-                  "errorCents": 0.00012312624322322288,
+                  "measuredHz": 330.00000488199674,
+                  "errorCents": 2.64771417226661e-05,
                   "offsetCents": 1.955000000000041,
                   "pass": true
                 },
@@ -401,8 +401,8 @@
                   "expectedHz": 395.99993415396204,
                   "metaExpectedHz": 396.0,
                   "metaExpectedErrorCents": 0.00028786594027641516,
-                  "measuredHz": 395.9999312542069,
-                  "errorCents": -1.2677160775771906e-05,
+                  "measuredHz": 395.99994805222883,
+                  "errorCents": 6.076049563885325e-05,
                   "offsetCents": 17.59599999999989,
                   "pass": true
                 },
@@ -412,8 +412,8 @@
                   "expectedHz": 440.0,
                   "metaExpectedHz": 440.0,
                   "metaExpectedErrorCents": 0.0,
-                  "measuredHz": 439.9999808204202,
-                  "errorCents": -7.546441436383192e-05,
+                  "measuredHz": 440.00003315644705,
+                  "errorCents": 0.00013045810905848806,
                   "offsetCents": 0.0,
                   "pass": true
                 },
@@ -423,8 +423,8 @@
                   "expectedHz": 527.9999124692127,
                   "metaExpectedHz": 528.0,
                   "metaExpectedErrorCents": 0.0002870005528174135,
-                  "measuredHz": 527.9999302770666,
-                  "errorCents": 5.838933223603151e-05,
+                  "measuredHz": 527.9999260622901,
+                  "errorCents": 4.456970073605741e-05,
                   "offsetCents": 15.640999999999963,
                   "pass": true
                 }
@@ -432,16 +432,16 @@
               "intervals": [
                 {
                   "name": "C4-E4",
-                  "measuredCents": 386.31408551115925,
+                  "measuredCents": 386.3139582780784,
                   "expectedCents": 386.31399999999985,
-                  "errorCents": 8.551115939781084e-05,
+                  "errorCents": -4.172192143414577e-05,
                   "pass": true
                 },
                 {
                   "name": "C4-G4",
-                  "measuredCents": 701.9549497077547,
+                  "measuredCents": 701.9549925614319,
                   "expectedCents": 701.9549999999997,
-                  "errorCents": -5.029224496411189e-05,
+                  "errorCents": -7.438567763529136e-06,
                   "pass": true
                 }
               ]
@@ -454,18 +454,18 @@
           "table": "QuarterCommaMeantone",
           "liveRetune": {
             "pass": true,
-            "worstErrorCents": 0.00022248453,
+            "worstErrorCents": 0.00022526136,
             "activeVoicesAtEnd": 4,
-            "peak": 2.1412859,
+            "peak": 2.2461393,
             "nonFinite": 0,
             "notes": [
               {
                 "midi": 60,
-                "beforeHz": 261.62557,
+                "beforeHz": 261.62558,
                 "afterHz": 263.18146,
                 "expectedShiftCents": 10.265,
-                "measuredShiftCents": 10.265127,
-                "errorCents": 0.00012653074,
+                "measuredShiftCents": 10.265125,
+                "errorCents": 0.00012454736,
                 "pass": true
               },
               {
@@ -473,8 +473,8 @@
                 "beforeHz": 329.62751,
                 "afterHz": 328.9768,
                 "expectedShiftCents": -3.421,
-                "measuredShiftCents": -3.4209408,
-                "errorCents": 5.9167655e-05,
+                "measuredShiftCents": -3.4209477,
+                "errorCents": 5.2337722e-05,
                 "pass": true
               },
               {
@@ -482,8 +482,8 @@
                 "beforeHz": 391.99548,
                 "afterHz": 393.54792,
                 "expectedShiftCents": 6.843,
-                "measuredShiftCents": 6.8427775,
-                "errorCents": 0.00022248453,
+                "measuredShiftCents": 6.8427747,
+                "errorCents": 0.00022526136,
                 "pass": true
               },
               {
@@ -492,7 +492,7 @@
                 "afterHz": 526.36286,
                 "expectedShiftCents": 10.265,
                 "measuredShiftCents": 10.264992,
-                "errorCents": 8.4139401e-06,
+                "errorCents": 8.2835479e-06,
                 "pass": true
               }
             ]
@@ -503,7 +503,7 @@
               "midi": 60,
               "expectedHz": 263.18143,
               "measuredHz": 263.18143,
-              "errorCents": 1.7534032e-07,
+              "errorCents": 2.8116603e-08,
               "pass": true
             },
             {
@@ -511,17 +511,17 @@
               "midi": 60,
               "expectedHz": 263.18143,
               "measuredHz": 263.18142,
-              "errorCents": -8.2331333e-05,
+              "errorCents": -7.0887307e-05,
               "pass": true
             }
           ],
-          "worstTunedErrorCents": 8.2331333e-05,
+          "worstTunedErrorCents": 7.0887307e-05,
           "tunedNotesPass": true,
           "allLanesFinite": true,
-          "allLanesPeak": 1.4220165
+          "allLanesPeak": 1.5082788
         }
       },
-      "notes": "MEASURED PASS: 12-TET C1-C7 (+A4) probes for felt piano and waveguide pluck at 48 kHz are far inside +/-0.5 cent (piano worst 0.0046 cent, A4 440.0000 Hz; pluck worst 0.0036 cent). Both microtuning tables are measured on the rendered felt-piano fundamental (probe worst |error| 0.0002 cent, A4 within 0.0001 cent of 440 Hz; theoretical intervals: quarter-comma meantone major third 386.314 cent and fifth 696.578 cent; five-limit just major third 386.314 cent and fifth 701.955 cent). Polyphonic retuning is measured on a held four-note piano chord retuned mid-render, and tuned piano and pluck notes are measured in polyphonicRetune (worst errors reported there); all four lanes accept a tuned note and stay finite. Microtuning tables are fixed built-in tables (12-TET, quarter-comma meantone, five-limit just); .scl/.kbm import is not built."
+      "notes": "MEASURED PASS: 12-TET C1-C7 (+A4) probes for felt piano and waveguide pluck at 48 kHz are far inside +/-0.5 cent (piano worst 0.0034 cent, A4 440.0000 Hz; pluck worst 0.0036 cent). Both microtuning tables are measured on the rendered felt-piano fundamental (probe worst |error| 0.0001 cent, A4 within 0.0001 cent of 440 Hz; theoretical intervals: quarter-comma meantone major third 386.314 cent and fifth 696.578 cent; five-limit just major third 386.314 cent and fifth 701.955 cent). Polyphonic retuning is measured on a held four-note piano chord retuned mid-render, and tuned piano and pluck notes are measured in polyphonicRetune (worst errors reported there); all four lanes accept a tuned note and stay finite. Microtuning tables are fixed built-in tables (12-TET, quarter-comma meantone, five-limit just); .scl/.kbm import is not built."
     },
     {
       "id": "physical_model_stability",
@@ -593,7 +593,7 @@
               "pass": true,
               "freed": true,
               "freedAtSeconds": 0.904,
-              "preFreeTailPeak": 8.8283314e-06,
+              "preFreeTailPeak": 6.1360761e-06,
               "endTailPeak": 0
             },
             {
@@ -601,7 +601,7 @@
               "pass": true,
               "freed": true,
               "freedAtSeconds": 1.0186667,
-              "preFreeTailPeak": 2.6751334e-08,
+              "preFreeTailPeak": 4.3020105e-08,
               "endTailPeak": 0
             },
             {
@@ -609,7 +609,7 @@
               "pass": true,
               "freed": true,
               "freedAtSeconds": 0.96266667,
-              "preFreeTailPeak": 3.2196126e-10,
+              "preFreeTailPeak": 3.4820669e-10,
               "endTailPeak": 0
             },
             {
@@ -617,7 +617,7 @@
               "pass": true,
               "freed": true,
               "freedAtSeconds": 0.904,
-              "preFreeTailPeak": 1.3853545e-06,
+              "preFreeTailPeak": 1.7523773e-06,
               "endTailPeak": 0
             }
           ],
@@ -625,7 +625,7 @@
             "pass": true,
             "freed": true,
             "freedAtSeconds": 4.0133333,
-            "preFreeTailPeak": 4.6488724e-09,
+            "preFreeTailPeak": 3.0386753e-09,
             "endTailPeak": 0
           },
           "reverb": [
@@ -664,26 +664,26 @@
             {
               "lane": 0,
               "pass": true,
-              "mean": 2.0705092e-05,
-              "meanDb": -93.678457
+              "mean": -4.2493766e-06,
+              "meanDb": -107.4335
             },
             {
               "lane": 1,
               "pass": true,
-              "mean": 3.1967582e-05,
-              "meanDb": -89.905804
+              "mean": 1.4480588e-05,
+              "meanDb": -96.784276
             },
             {
               "lane": 2,
               "pass": true,
-              "mean": 2.7024549e-05,
-              "meanDb": -91.364831
+              "mean": 3.3956451e-05,
+              "meanDb": -89.381554
             },
             {
               "lane": 3,
               "pass": true,
-              "mean": -6.4832311e-10,
-              "meanDb": -183.76417
+              "mean": 8.8320979e-06,
+              "meanDb": -101.07872
             }
           ]
         },
@@ -694,8 +694,8 @@
               "sampleRate": 44100,
               "pass": true,
               "nonFinite": 0,
-              "peak": 0.60008609,
-              "rms": 0.087973088,
+              "peak": 0.65607816,
+              "rms": 0.092046109,
               "reverbFinite": true,
               "reverbSilentAfterReset": true
             },
@@ -703,8 +703,8 @@
               "sampleRate": 48000,
               "pass": true,
               "nonFinite": 0,
-              "peak": 0.57164854,
-              "rms": 0.087327018,
+              "peak": 0.49772188,
+              "rms": 0.091409081,
               "reverbFinite": true,
               "reverbSilentAfterReset": true
             },
@@ -712,8 +712,8 @@
               "sampleRate": 96000,
               "pass": true,
               "nonFinite": 0,
-              "peak": 0.59350771,
-              "rms": 0.089157466,
+              "peak": 0.64375168,
+              "rms": 0.093167534,
               "reverbFinite": true,
               "reverbSilentAfterReset": true
             },
@@ -721,8 +721,8 @@
               "sampleRate": 192000,
               "pass": true,
               "nonFinite": 0,
-              "peak": 0.50374109,
-              "rms": 0.087241883,
+              "peak": 0.49290085,
+              "rms": 0.088830738,
               "reverbFinite": true,
               "reverbSilentAfterReset": true
             }
@@ -732,7 +732,7 @@
           "pass": true,
           "freed": true,
           "freedAtSeconds": 4.0133333,
-          "preFreeTailPeak": 4.6488724e-09,
+          "preFreeTailPeak": 3.0386753e-09,
           "endTailPeak": 0
         }
       },
@@ -756,7 +756,7 @@
           "pass": true,
           "notes": 1600,
           "durationSeconds": 10,
-          "peak": 1.6054475,
+          "peak": 1.6447645,
           "nonFinite": 0,
           "allEventsApplied": true,
           "activeVoices": 0,
@@ -766,41 +766,41 @@
           "pass": true,
           "referenceBuffer": 128,
           "renderSeconds": 2.0,
-          "referenceHash": "0xbfbf08ddad8399e1",
-          "peak": 0.57164854,
+          "referenceHash": "0x9aae4330974237cd",
+          "peak": 0.49772188,
           "finite": true,
           "samples": [
             {
               "buffer": 1,
               "maxAbsDiff": 0,
-              "hash": "0xbfbf08ddad8399e1"
+              "hash": "0x9aae4330974237cd"
             },
             {
               "buffer": 7,
               "maxAbsDiff": 0,
-              "hash": "0xbfbf08ddad8399e1"
+              "hash": "0x9aae4330974237cd"
             },
             {
               "buffer": 17,
               "maxAbsDiff": 0,
-              "hash": "0xbfbf08ddad8399e1"
+              "hash": "0x9aae4330974237cd"
             },
             {
               "buffer": 1024,
               "maxAbsDiff": 0,
-              "hash": "0xbfbf08ddad8399e1"
+              "hash": "0x9aae4330974237cd"
             },
             {
               "buffer": 4096,
               "maxAbsDiff": 0,
-              "hash": "0xbfbf08ddad8399e1"
+              "hash": "0x9aae4330974237cd"
             }
           ]
         },
         "mpePitchBend": {
           "pass": true,
           "rangeSemitones": 48,
-          "worstAbsCents": 8.0973717e-05,
+          "worstAbsCents": 7.8190196e-05,
           "pluckBendFinite": true,
           "tracking": [
             {
@@ -808,8 +808,8 @@
               "bendSemitones": 48,
               "expectedHz": 4186.009,
               "measuredHz": 4186.0092,
-              "errorCents": 8.0973717e-05,
-              "preBendErrorCents": 3.5031929e-07,
+              "errorCents": 7.8190196e-05,
+              "preBendErrorCents": 0.0041636281,
               "pass": true
             },
             {
@@ -817,8 +817,8 @@
               "bendSemitones": -48,
               "expectedHz": 16.351598,
               "measuredHz": 16.351598,
-              "errorCents": 8.0975446e-08,
-              "preBendErrorCents": 3.5031929e-07,
+              "errorCents": 3.5303981e-06,
+              "preBendErrorCents": 0.0041636281,
               "pass": true
             }
           ]
@@ -831,7 +831,7 @@
           "macroChanges": 249,
           "controlChanges": 499,
           "durationSeconds": 10,
-          "peak": 2.1942649,
+          "peak": 2.9250593,
           "nonFinite": 0,
           "allEventsApplied": true,
           "allocations": 0,
@@ -842,12 +842,12 @@
           "pass": true,
           "notes": 10000,
           "audioSeconds": 52,
-          "wallSeconds": 4.2487363,
-          "rssBeforeMb": 8.32422,
-          "rssAfterMb": 8.45312,
-          "rssGrowthMb": 0.128906,
+          "wallSeconds": 6.4127892,
+          "rssBeforeMb": 9.11328,
+          "rssAfterMb": 9.17969,
+          "rssGrowthMb": 0.0664062,
           "nonFinite": 0,
-          "peak": 1.9294509,
+          "peak": 1.9029626,
           "steals": 7428,
           "allEventsApplied": true
         },
@@ -981,29 +981,29 @@
           "pass": true,
           "referenceBuffer": 128,
           "renderSeconds": 4.0,
-          "referenceHash": "0xa8edd3d8da24366f",
-          "peak": 0.83104718,
+          "referenceHash": "0x5f1f9e465ba35aca",
+          "peak": 0.96718264,
           "finite": true,
           "samples": [
             {
               "buffer": 64,
               "maxAbsDiff": 0,
-              "hash": "0xa8edd3d8da24366f"
+              "hash": "0x5f1f9e465ba35aca"
             },
             {
               "buffer": 128,
               "maxAbsDiff": 0,
-              "hash": "0xa8edd3d8da24366f"
+              "hash": "0x5f1f9e465ba35aca"
             },
             {
               "buffer": 256,
               "maxAbsDiff": 0,
-              "hash": "0xa8edd3d8da24366f"
+              "hash": "0x5f1f9e465ba35aca"
             },
             {
               "buffer": 512,
               "maxAbsDiff": 0,
-              "hash": "0xa8edd3d8da24366f"
+              "hash": "0x5f1f9e465ba35aca"
             }
           ]
         },
@@ -1011,34 +1011,34 @@
           "pass": true,
           "referenceBuffer": 128,
           "renderSeconds": 2.0,
-          "referenceHash": "0xbfbf08ddad8399e1",
-          "peak": 0.57164854,
+          "referenceHash": "0x9aae4330974237cd",
+          "peak": 0.49772188,
           "finite": true,
           "samples": [
             {
               "buffer": 1,
               "maxAbsDiff": 0,
-              "hash": "0xbfbf08ddad8399e1"
+              "hash": "0x9aae4330974237cd"
             },
             {
               "buffer": 7,
               "maxAbsDiff": 0,
-              "hash": "0xbfbf08ddad8399e1"
+              "hash": "0x9aae4330974237cd"
             },
             {
               "buffer": 17,
               "maxAbsDiff": 0,
-              "hash": "0xbfbf08ddad8399e1"
+              "hash": "0x9aae4330974237cd"
             },
             {
               "buffer": 1024,
               "maxAbsDiff": 0,
-              "hash": "0xbfbf08ddad8399e1"
+              "hash": "0x9aae4330974237cd"
             },
             {
               "buffer": 4096,
               "maxAbsDiff": 0,
-              "hash": "0xbfbf08ddad8399e1"
+              "hash": "0x9aae4330974237cd"
             }
           ]
         },
@@ -1047,70 +1047,70 @@
           "referenceBuffer": 128,
           "renderSeconds": 1.5,
           "steals": 18,
-          "referenceHash": "0x49229e1aa1d89c46",
-          "peak": 0.88860744,
+          "referenceHash": "0x3302b8aa43361bd2",
+          "peak": 0.9377228,
           "finite": true,
           "samples": [
             {
               "buffer": 1,
               "maxAbsDiff": 0,
-              "hash": "0x49229e1aa1d89c46"
+              "hash": "0x3302b8aa43361bd2"
             },
             {
               "buffer": 7,
               "maxAbsDiff": 0,
-              "hash": "0x49229e1aa1d89c46"
+              "hash": "0x3302b8aa43361bd2"
             },
             {
               "buffer": 64,
               "maxAbsDiff": 0,
-              "hash": "0x49229e1aa1d89c46"
+              "hash": "0x3302b8aa43361bd2"
             },
             {
               "buffer": 128,
               "maxAbsDiff": 0,
-              "hash": "0x49229e1aa1d89c46"
+              "hash": "0x3302b8aa43361bd2"
             },
             {
               "buffer": 256,
               "maxAbsDiff": 0,
-              "hash": "0x49229e1aa1d89c46"
+              "hash": "0x3302b8aa43361bd2"
             },
             {
               "buffer": 512,
               "maxAbsDiff": 0,
-              "hash": "0x49229e1aa1d89c46"
+              "hash": "0x3302b8aa43361bd2"
             },
             {
               "buffer": 1024,
               "maxAbsDiff": 0,
-              "hash": "0x49229e1aa1d89c46"
+              "hash": "0x3302b8aa43361bd2"
             }
           ]
         },
         "freshInstances": {
           "pass": true,
-          "hashA": "0xa8edd3d8da24366f",
-          "hashB": "0xa8edd3d8da24366f",
+          "hashA": "0x5f1f9e465ba35aca",
+          "hashB": "0x5f1f9e465ba35aca",
           "maxAbsDiff": 0,
           "finite": true
         },
-        "canonicalHash": "0xa8edd3d8da24366f",
+        "canonicalHash": "0x5f1f9e465ba35aca",
         "separateProcess": {
           "sourceFile": "artifacts/prototype/core_checks_repeat.json",
-          "canonicalHash": "0xa8edd3d8da24366f",
+          "canonicalHash": "0x5f1f9e465ba35aca",
           "matchesCanonical": true
         },
         "presetRecall": {
           "pass": true,
           "preset": 2,
           "presetName": "Bright Meantone",
-          "hashA": "0xb50c6e9f0c1fe670",
-          "hashB": "0xb50c6e9f0c1fe670",
+          "hashA": "0x1554bfaa571f1880",
+          "hashB": "0x1554bfaa571f1880",
           "maxAbsDiff": 0,
           "macroRecallPass": true,
-          "macroHashA": "0x5aab10e36e8cfee3",
-          "macroHashB": "0x5aab10e36e8cfee3",
+          "macroHashA": "0xecd4e9ae498bc817",
+          "macroHashB": "0xecd4e9ae498bc817",
           "macroMaxAbsDiff": 0,
           "presetDiffersFromDefault": true,
           "finite": true
@@ -1118,29 +1118,29 @@
         "presetRecallSeparateProcess": {
           "available": true,
           "sourceFile": "artifacts/prototype/core_checks_repeat.json",
-          "hashA": "0xb50c6e9f0c1fe670",
+          "hashA": "0x1554bfaa571f1880",
           "matches": true
         }
       },
-      "notes": "MEASURED PASS: all buffer sizes tested (1, 7, 17, 64, 128, 256, 512, 1024, 4096), fresh instances and a steal-heavy buffer sweep are sample-identical; a second separate release process produced the same canonical hash (artifacts/prototype/core_checks_repeat.json). Preset recall is sample-identical when the same preset is loaded from different prior histories (hash 0xb50c6e9f0c1fe670), and the second release process reproduced the same preset-recall hash. The built preset layer stores 3 presets and 7 macros; a factory preset library, UI and serialization file format are not built."
+      "notes": "MEASURED PASS: all buffer sizes tested (1, 7, 17, 64, 128, 256, 512, 1024, 4096), fresh instances and a steal-heavy buffer sweep are sample-identical; a second separate release process produced the same canonical hash (artifacts/prototype/core_checks_repeat.json). Preset recall is sample-identical when the same preset is loaded from different prior histories (hash 0x1554bfaa571f1880), and the second release process reproduced the same preset-recall hash. The built preset layer stores 3 presets and 7 macros; a factory preset library, UI and serialization file format are not built."
     },
     {
       "id": "cpu_piano64_32m_48k_b128",
       "status": "PASS",
       "requirement": "64 modal felt-piano voices (32 modes) at 48 kHz/128: within the 35-45% one-core band (64-voice lower bound 35%)",
       "measured": {
-        "cpuPercentOneCore": 5.97,
-        "cpuMedianCallbackUs": 144,
-        "cpuP999CallbackUs": 1042,
-        "cpuTimeDeadlineMisses": 0,
-        "wallMedianCallbackUs": 143.6,
-        "wallP999CallbackUs": 1041,
-        "wallMaxCallbackUs": 2207,
-        "wallDeadlineMisses": 0,
+        "cpuPercentOneCore": 5.552,
+        "cpuMedianCallbackUs": 123.9,
+        "cpuP999CallbackUs": 3206,
+        "cpuTimeDeadlineMisses": 2,
+        "wallMedianCallbackUs": 123.6,
+        "wallP999CallbackUs": 3202,
+        "wallMaxCallbackUs": 3231,
+        "wallDeadlineMisses": 2,
         "callbackBudgetUs": 2667,
         "callbacks": 750,
         "engineCallbacks": 750,
-        "realtimeFactor": 0.0597,
+        "realtimeFactor": 0.055517,
         "sampleRate": 48000,
         "bufferSize": 128,
         "detail": "",
@@ -1151,25 +1151,25 @@
         "targetPercent": 35.0
       },
       "area": "CPU",
-      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. 64-voice piano row: lower bound of the blueprint 35-45% band."
+      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. 64-voice piano row: lower bound of the blueprint 35-45% band. Average CPU passes, but 2/750 callbacks exceeded the 2667 us budget on CPU time (p99.9 3206 us, 1.20x budget); see cpu_callback_deadlines."
     },
     {
       "id": "cpu_piano96_32m_48k_b128",
       "status": "PASS",
       "requirement": "96 modal felt-piano voices (32 modes) at 48 kHz/128: within the 35-45% one-core band (96-voice upper bound 45%)",
       "measured": {
-        "cpuPercentOneCore": 8.648,
-        "cpuMedianCallbackUs": 222.1,
-        "cpuP999CallbackUs": 634,
-        "cpuTimeDeadlineMisses": 0,
-        "wallMedianCallbackUs": 221.8,
-        "wallP999CallbackUs": 633.3,
-        "wallMaxCallbackUs": 804.8,
-        "wallDeadlineMisses": 0,
+        "cpuPercentOneCore": 7.404,
+        "cpuMedianCallbackUs": 183.7,
+        "cpuP999CallbackUs": 2339,
+        "cpuTimeDeadlineMisses": 1,
+        "wallMedianCallbackUs": 183.5,
+        "wallP999CallbackUs": 2337,
+        "wallMaxCallbackUs": 3573,
+        "wallDeadlineMisses": 1,
         "callbackBudgetUs": 2667,
         "callbacks": 750,
         "engineCallbacks": 750,
-        "realtimeFactor": 0.086481,
+        "realtimeFactor": 0.074039,
         "sampleRate": 48000,
         "bufferSize": 128,
         "detail": "",
@@ -1180,25 +1180,25 @@
         "targetPercent": 45.0
       },
       "area": "CPU",
-      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. 96-voice piano row: upper bound of the blueprint 35-45% band."
+      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. 96-voice piano row: upper bound of the blueprint 35-45% band. Average CPU passes, but 1/750 callbacks exceeded the 2667 us budget on CPU time (p99.9 2339 us, 0.88x budget); see cpu_callback_deadlines."
     },
     {
       "id": "cpu_piano64_48m_48k_b128",
       "status": "PASS",
       "requirement": "64 modal felt-piano voices at 48 modes, 48 kHz/128: within the 35-45% one-core band (upper bound)",
       "measured": {
-        "cpuPercentOneCore": 9.399,
-        "cpuMedianCallbackUs": 210.5,
-        "cpuP999CallbackUs": 2591,
-        "cpuTimeDeadlineMisses": 1,
-        "wallMedianCallbackUs": 210,
-        "wallP999CallbackUs": 2589,
-        "wallMaxCallbackUs": 3564,
-        "wallDeadlineMisses": 1,
+        "cpuPercentOneCore": 5.507,
+        "cpuMedianCallbackUs": 144,
+        "cpuP999CallbackUs": 220.9,
+        "cpuTimeDeadlineMisses": 0,
+        "wallMedianCallbackUs": 143.7,
+        "wallP999CallbackUs": 220.5,
+        "wallMaxCallbackUs": 231.2,
+        "wallDeadlineMisses": 0,
         "callbackBudgetUs": 2667,
         "callbacks": 750,
         "engineCallbacks": 750,
-        "realtimeFactor": 0.093987,
+        "realtimeFactor": 0.055067,
         "sampleRate": 48000,
         "bufferSize": 128,
         "detail": "",
@@ -1209,25 +1209,25 @@
         "targetPercent": 45.0
       },
       "area": "CPU",
-      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. 64-voice, 48-mode piano row: upper bound of the blueprint 35-45% band. Average CPU passes, but 1/750 callbacks exceeded the 2667 us budget on CPU time (p99.9 2591 us, 0.97x budget); see cpu_callback_deadlines."
+      "notes": "CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); measured with an unpaced offline loop on a shared 2-vCPU VM. 64-voice, 48-mode piano row: upper bound of the blueprint 35-45% band."
     },
     {
       "id": "cpu_reverb_hall_48k_b128",
       "status": "PASS",
       "requirement": "Shared 16-line FDN reverb bus (Hall) at 48 kHz/128: <= 10% of one core",
       "measured": {
-        "cpuPercentOneCore": 0.5179,
-        "cpuMedianCallbackUs": 13.42,
-        "cpuP999CallbackUs": 27.27,
+        "cpuPercentOneCore": 0.5293,
+        "cpuMedianCallbackUs": 13.78,
+        "cpuP999CallbackUs": 28.83,
         "cpuTimeDeadlineMisses": 0,
-        "wallMedianCallbackUs": 13.17,
-        "wallP999CallbackUs": 26.92,
-        "wallMaxCallbackUs": 44.06,
+        "wallMedianCallbackUs": 13.53,
+        "wallP999CallbackUs": 28.47,
+        "wallMaxCallbackUs": 37.83,
         "wallDeadlineMisses": 0,
         "callbackBudgetUs": 2667,
         "callbacks": 2250,
         "engineCallbacks": 2250,
-        "realtimeFactor": 0.0051787,
+        "realtimeFactor": 0.0052931,
         "sampleRate": 48000,
         "bufferSize": 128,
         "detail": "",
@@ -1245,18 +1245,18 @@
       "status": "PASS",
       "requirement": "24 solo modelled waveguide pluck voices at 48 kHz/128: <= 30% of one core",
       "measured": {
-        "cpuPercentOneCore": 0.4254,
-        "cpuMedianCallbackUs": 10.98,
-        "cpuP999CallbackUs": 27.22,
+        "cpuPercentOneCore": 0.7833,
+        "cpuMedianCallbackUs": 19.02,
+        "cpuP999CallbackUs": 207,
         "cpuTimeDeadlineMisses": 0,
-        "wallMedianCallbackUs": 10.73,
-        "wallP999CallbackUs": 26.9,
-        "wallMaxCallbackUs": 33.02,
+        "wallMedianCallbackUs": 18.78,
+        "wallP999CallbackUs": 206.2,
+        "wallMaxCallbackUs": 299.3,
         "wallDeadlineMisses": 0,
         "callbackBudgetUs": 2667,
         "callbacks": 750,
         "engineCallbacks": 750,
-        "realtimeFactor": 0.0042543,
+        "realtimeFactor": 0.0078325,
         "sampleRate": 48000,
         "bufferSize": 128,
         "detail": "",
@@ -1274,18 +1274,18 @@
       "status": "PASS",
       "requirement": "Whole prototype instance (64 piano + 16 each mallet/membrane/pluck + Hall) at 48 kHz/128: <= 60% of one core",
       "measured": {
-        "cpuPercentOneCore": 6.641,
-        "cpuMedianCallbackUs": 174.5,
-        "cpuP999CallbackUs": 238.7,
+        "cpuPercentOneCore": 8.422,
+        "cpuMedianCallbackUs": 216.8,
+        "cpuP999CallbackUs": 418.2,
         "cpuTimeDeadlineMisses": 0,
-        "wallMedianCallbackUs": 174.2,
-        "wallP999CallbackUs": 237.7,
-        "wallMaxCallbackUs": 269.9,
+        "wallMedianCallbackUs": 216.6,
+        "wallP999CallbackUs": 416,
+        "wallMaxCallbackUs": 2041,
         "wallDeadlineMisses": 0,
         "callbackBudgetUs": 2667,
         "callbacks": 563,
         "engineCallbacks": 563,
-        "realtimeFactor": 0.066405,
+        "realtimeFactor": 0.084215,
         "sampleRate": 48000,
         "bufferSize": 128,
         "detail": "",
@@ -1303,18 +1303,18 @@
       "status": "PASS",
       "requirement": "Whole prototype instance (96 piano + 16 each mallet/membrane/pluck + Hall) at 48 kHz/128: <= 60% of one core",
       "measured": {
-        "cpuPercentOneCore": 8.861,
-        "cpuMedianCallbackUs": 232.9,
-        "cpuP999CallbackUs": 288,
+        "cpuPercentOneCore": 10.71,
+        "cpuMedianCallbackUs": 278.5,
+        "cpuP999CallbackUs": 511.1,
         "cpuTimeDeadlineMisses": 0,
-        "wallMedianCallbackUs": 232.6,
-        "wallP999CallbackUs": 286.6,
-        "wallMaxCallbackUs": 299.7,
+        "wallMedianCallbackUs": 278.2,
+        "wallP999CallbackUs": 510.4,
+        "wallMaxCallbackUs": 682.5,
         "wallDeadlineMisses": 0,
         "callbackBudgetUs": 2667,
         "callbacks": 563,
         "engineCallbacks": 563,
-        "realtimeFactor": 0.088613,
+        "realtimeFactor": 0.1071,
         "sampleRate": 48000,
         "bufferSize": 128,
         "detail": "",
@@ -1332,18 +1332,18 @@
       "status": "PASS",
       "requirement": "20 prototype instances at 256 samples: each host callback runs all 20 instances sequentially; target preset 24 piano voices at 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall (42 voices each, 840 active total); average CPU must fit one core (RTF <= 1.0) across consecutive runs; callback deadline spikes are tracked separately under cpu_callback_deadlines",
       "measured": {
-        "cpuPercentOneCore": 54.61,
-        "cpuMedianCallbackUs": 2702,
-        "cpuP999CallbackUs": 5228,
-        "cpuTimeDeadlineMisses": 1,
-        "wallMedianCallbackUs": 2701,
-        "wallP999CallbackUs": 5225,
-        "wallMaxCallbackUs": 6188,
-        "wallDeadlineMisses": 1,
+        "cpuPercentOneCore": 88.31,
+        "cpuMedianCallbackUs": 4312,
+        "cpuP999CallbackUs": 9351,
+        "cpuTimeDeadlineMisses": 20,
+        "wallMedianCallbackUs": 4309,
+        "wallP999CallbackUs": 9347,
+        "wallMaxCallbackUs": 11800.0,
+        "wallDeadlineMisses": 20,
         "callbackBudgetUs": 5333,
         "callbacks": 150,
         "engineCallbacks": 3000,
-        "realtimeFactor": 0.5461,
+        "realtimeFactor": 0.88312,
         "sampleRate": 48000,
         "bufferSize": 256,
         "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices",
@@ -1355,35 +1355,35 @@
         "consecutiveRuns": [
           {
             "run": 1,
-            "cpuPercent": 73.25,
-            "realtimeFactor": 0.73252,
+            "cpuPercent": 79.06,
+            "realtimeFactor": 0.79055,
             "callbacks": 150,
             "activeVoicesAtEnd": 840,
-            "cpuTimeDeadlineMisses": 23,
-            "medianCallbackUs": 3537,
-            "p999CallbackUs": 6813,
+            "cpuTimeDeadlineMisses": 5,
+            "medianCallbackUs": 4114,
+            "p999CallbackUs": 6147,
             "callbackBudgetUs": 5333
           },
           {
             "run": 2,
-            "cpuPercent": 55.47,
-            "realtimeFactor": 0.55471,
+            "cpuPercent": 79.87,
+            "realtimeFactor": 0.79869,
             "callbacks": 150,
             "activeVoicesAtEnd": 840,
-            "cpuTimeDeadlineMisses": 2,
-            "medianCallbackUs": 2682,
-            "p999CallbackUs": 5693,
+            "cpuTimeDeadlineMisses": 11,
+            "medianCallbackUs": 4090,
+            "p999CallbackUs": 7291,
             "callbackBudgetUs": 5333
           },
           {
             "run": 3,
-            "cpuPercent": 54.61,
-            "realtimeFactor": 0.5461,
+            "cpuPercent": 88.31,
+            "realtimeFactor": 0.88312,
             "callbacks": 150,
             "activeVoicesAtEnd": 840,
-            "cpuTimeDeadlineMisses": 1,
-            "medianCallbackUs": 2702,
-            "p999CallbackUs": 5228,
+            "cpuTimeDeadlineMisses": 20,
+            "medianCallbackUs": 4312,
+            "p999CallbackUs": 9351,
             "callbackBudgetUs": 5333
           }
         ],
@@ -1391,7 +1391,7 @@
         "run3MatchesBenchmarkJson": true
       },
       "area": "CPU",
-      "notes": "Each 256-frame host callback runs all 20 instances sequentially (42 voices and one Hall reverb each: 24 piano voices at 24 modes + 6 mallet + 6 membrane + 6 pluck; 840 active voices total). The target voice count is reduced from the old 56-voice fleet to 42 voices/instance, with the 56-voice fleet kept as an informational stress row. Profiling the old 56-voice interleaved test showed felt-piano modal work dominated CPU and interleaved cache pressure added noticeable overhead over pooled timing. Fixes: pitch-sized active pluck rings (64-2048 floats for MIDI 19-127; capacity retained), smaller excitation rings, a padded non-power-of-two FDN line stride (6,192 vs 8,192 floats at 48 kHz), a fast polynomial membrane thump oscillator with early stop, and pre-zeroed 20-instance host-block buffers (single-instance bench rows still clear per callback). The target scenario's average CPU now fits one core with margin on this shared VM: Three consecutive runs: run 1: 73.25% CPU, RTF 0.733, median host block 3537 us, 23/150 blocks over the 5333 us budget; run 2: 55.47% CPU, RTF 0.555, median host block 2682 us, 2/150 blocks over the 5333 us budget; run 3: 54.61% CPU, RTF 0.546, median host block 2702 us, 1/150 blocks over the 5333 us budget. artifacts/prototype/benchmark.json is run 3. Range across runs: 54.61-73.25% of one core. Host blocks over the 5.333 ms callback budget numbered 23, 2, 1 of 150 in the three runs; this gate covers average CPU only. The earlier 56-voice fleet (32 piano at 32 modes + 8 each percussion/pluck + Hall) is retained as informational stress row twenty_instances_56v_stress_b256: run 3 80.58% CPU, median 4041 us, 5/150 blocks over budget. Stress runs 1-3: 82.47% (6/150 misses), 97.39% (48/150 misses), 80.58% (5/150 misses). Host-block deadline spikes on this shared VM are tracked separately under cpu_callback_deadlines; a dedicated-machine 30-minute xrun soak is still not run. Profile details: artifacts/prototype/profile.json."
+      "notes": "Each 256-frame host callback runs all 20 instances sequentially (42 voices and one Hall reverb each: 24 piano voices at 24 modes + 6 mallet + 6 membrane + 6 pluck; 840 active voices total). The target voice count is reduced from the old 56-voice fleet to 42 voices/instance, with the 56-voice fleet kept as an informational stress row. Profiling the old 56-voice interleaved test showed felt-piano modal work dominated CPU and interleaved cache pressure added noticeable overhead over pooled timing. Fixes: pitch-sized active pluck rings (64-2048 floats for MIDI 19-127; capacity retained), smaller excitation rings, a padded non-power-of-two FDN line stride (6,192 vs 8,192 floats at 48 kHz), a fast polynomial membrane thump oscillator with early stop, and pre-zeroed 20-instance host-block buffers (single-instance bench rows still clear per callback). The target scenario's average CPU now fits one core with margin on this shared VM: Three consecutive runs: run 1: 79.06% CPU, RTF 0.791, median host block 4114 us, 5/150 blocks over the 5333 us budget; run 2: 79.87% CPU, RTF 0.799, median host block 4090 us, 11/150 blocks over the 5333 us budget; run 3: 88.31% CPU, RTF 0.883, median host block 4312 us, 20/150 blocks over the 5333 us budget. artifacts/prototype/benchmark.json is run 3. Range across runs: 79.06-88.31% of one core. Host blocks over the 5.333 ms callback budget numbered 5, 11, 20 of 150 in the three runs; this gate covers average CPU only. The earlier 56-voice fleet (32 piano at 32 modes + 8 each percussion/pluck + Hall) is retained as informational stress row twenty_instances_56v_stress_b256: run 3 105.20% CPU, median 5300 us, 68/150 blocks over budget. Stress runs 1-3: 103.20% (72/150 misses), 108.60% (90/150 misses), 105.20% (68/150 misses). Host-block deadline spikes on this shared VM are tracked separately under cpu_callback_deadlines; a dedicated-machine 30-minute xrun soak is still not run. Profile details: artifacts/prototype/profile.json."
     },
     {
       "id": "cpu_callback_deadlines",
@@ -1401,18 +1401,18 @@
       "measured": {
         "scenarios": [
           {
-            "cpuPercentOneCore": 5.97,
-            "cpuMedianCallbackUs": 144,
-            "cpuP999CallbackUs": 1042,
-            "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 143.6,
-            "wallP999CallbackUs": 1041,
-            "wallMaxCallbackUs": 2207,
-            "wallDeadlineMisses": 0,
+            "cpuPercentOneCore": 5.552,
+            "cpuMedianCallbackUs": 123.9,
+            "cpuP999CallbackUs": 3206,
+            "cpuTimeDeadlineMisses": 2,
+            "wallMedianCallbackUs": 123.6,
+            "wallP999CallbackUs": 3202,
+            "wallMaxCallbackUs": 3231,
+            "wallDeadlineMisses": 2,
             "callbackBudgetUs": 2667,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "realtimeFactor": 0.0597,
+            "realtimeFactor": 0.055517,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1423,18 +1423,18 @@
             "scenario": "piano64_32m_48k_b128"
           },
           {
-            "cpuPercentOneCore": 8.648,
-            "cpuMedianCallbackUs": 222.1,
-            "cpuP999CallbackUs": 634,
-            "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 221.8,
-            "wallP999CallbackUs": 633.3,
-            "wallMaxCallbackUs": 804.8,
-            "wallDeadlineMisses": 0,
+            "cpuPercentOneCore": 7.404,
+            "cpuMedianCallbackUs": 183.7,
+            "cpuP999CallbackUs": 2339,
+            "cpuTimeDeadlineMisses": 1,
+            "wallMedianCallbackUs": 183.5,
+            "wallP999CallbackUs": 2337,
+            "wallMaxCallbackUs": 3573,
+            "wallDeadlineMisses": 1,
             "callbackBudgetUs": 2667,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "realtimeFactor": 0.086481,
+            "realtimeFactor": 0.074039,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1445,18 +1445,18 @@
             "scenario": "piano96_32m_48k_b128"
           },
           {
-            "cpuPercentOneCore": 9.399,
-            "cpuMedianCallbackUs": 210.5,
-            "cpuP999CallbackUs": 2591,
-            "cpuTimeDeadlineMisses": 1,
-            "wallMedianCallbackUs": 210,
-            "wallP999CallbackUs": 2589,
-            "wallMaxCallbackUs": 3564,
-            "wallDeadlineMisses": 1,
+            "cpuPercentOneCore": 5.507,
+            "cpuMedianCallbackUs": 144,
+            "cpuP999CallbackUs": 220.9,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 143.7,
+            "wallP999CallbackUs": 220.5,
+            "wallMaxCallbackUs": 231.2,
+            "wallDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "realtimeFactor": 0.093987,
+            "realtimeFactor": 0.055067,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1467,18 +1467,18 @@
             "scenario": "piano64_48m_48k_b128"
           },
           {
-            "cpuPercentOneCore": 0.5179,
-            "cpuMedianCallbackUs": 13.42,
-            "cpuP999CallbackUs": 27.27,
+            "cpuPercentOneCore": 0.5293,
+            "cpuMedianCallbackUs": 13.78,
+            "cpuP999CallbackUs": 28.83,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 13.17,
-            "wallP999CallbackUs": 26.92,
-            "wallMaxCallbackUs": 44.06,
+            "wallMedianCallbackUs": 13.53,
+            "wallP999CallbackUs": 28.47,
+            "wallMaxCallbackUs": 37.83,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "callbacks": 2250,
             "engineCallbacks": 2250,
-            "realtimeFactor": 0.0051787,
+            "realtimeFactor": 0.0052931,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1489,18 +1489,18 @@
             "scenario": "reverb_hall_48k_b128"
           },
           {
-            "cpuPercentOneCore": 0.4254,
-            "cpuMedianCallbackUs": 10.98,
-            "cpuP999CallbackUs": 27.22,
+            "cpuPercentOneCore": 0.7833,
+            "cpuMedianCallbackUs": 19.02,
+            "cpuP999CallbackUs": 207,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 10.73,
-            "wallP999CallbackUs": 26.9,
-            "wallMaxCallbackUs": 33.02,
+            "wallMedianCallbackUs": 18.78,
+            "wallP999CallbackUs": 206.2,
+            "wallMaxCallbackUs": 299.3,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "realtimeFactor": 0.0042543,
+            "realtimeFactor": 0.0078325,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1511,18 +1511,18 @@
             "scenario": "pluck24_48k_b128"
           },
           {
-            "cpuPercentOneCore": 6.641,
-            "cpuMedianCallbackUs": 174.5,
-            "cpuP999CallbackUs": 238.7,
+            "cpuPercentOneCore": 8.422,
+            "cpuMedianCallbackUs": 216.8,
+            "cpuP999CallbackUs": 418.2,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 174.2,
-            "wallP999CallbackUs": 237.7,
-            "wallMaxCallbackUs": 269.9,
+            "wallMedianCallbackUs": 216.6,
+            "wallP999CallbackUs": 416,
+            "wallMaxCallbackUs": 2041,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "callbacks": 563,
             "engineCallbacks": 563,
-            "realtimeFactor": 0.066405,
+            "realtimeFactor": 0.084215,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1533,18 +1533,18 @@
             "scenario": "whole_subset_64p16p_b128"
           },
           {
-            "cpuPercentOneCore": 8.861,
-            "cpuMedianCallbackUs": 232.9,
-            "cpuP999CallbackUs": 288,
+            "cpuPercentOneCore": 10.71,
+            "cpuMedianCallbackUs": 278.5,
+            "cpuP999CallbackUs": 511.1,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 232.6,
-            "wallP999CallbackUs": 286.6,
-            "wallMaxCallbackUs": 299.7,
+            "wallMedianCallbackUs": 278.2,
+            "wallP999CallbackUs": 510.4,
+            "wallMaxCallbackUs": 682.5,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "callbacks": 563,
             "engineCallbacks": 563,
-            "realtimeFactor": 0.088613,
+            "realtimeFactor": 0.1071,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1555,18 +1555,18 @@
             "scenario": "whole_subset_96p16p_b128"
           },
           {
-            "cpuPercentOneCore": 54.61,
-            "cpuMedianCallbackUs": 2702,
-            "cpuP999CallbackUs": 5228,
-            "cpuTimeDeadlineMisses": 1,
-            "wallMedianCallbackUs": 2701,
-            "wallP999CallbackUs": 5225,
-            "wallMaxCallbackUs": 6188,
-            "wallDeadlineMisses": 1,
+            "cpuPercentOneCore": 88.31,
+            "cpuMedianCallbackUs": 4312,
+            "cpuP999CallbackUs": 9351,
+            "cpuTimeDeadlineMisses": 20,
+            "wallMedianCallbackUs": 4309,
+            "wallP999CallbackUs": 9347,
+            "wallMaxCallbackUs": 11800.0,
+            "wallDeadlineMisses": 20,
             "callbackBudgetUs": 5333,
             "callbacks": 150,
             "engineCallbacks": 3000,
-            "realtimeFactor": 0.5461,
+            "realtimeFactor": 0.88312,
             "sampleRate": 48000,
             "bufferSize": 256,
             "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices",
@@ -1577,18 +1577,18 @@
             "scenario": "twenty_instances_b256"
           },
           {
-            "cpuPercentOneCore": 8.973,
-            "cpuMedianCallbackUs": 116.2,
-            "cpuP999CallbackUs": 193.3,
-            "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 116,
-            "wallP999CallbackUs": 192.4,
-            "wallMaxCallbackUs": 220.3,
-            "wallDeadlineMisses": 0,
+            "cpuPercentOneCore": 11.11,
+            "cpuMedianCallbackUs": 121.8,
+            "cpuP999CallbackUs": 2164,
+            "cpuTimeDeadlineMisses": 12,
+            "wallMedianCallbackUs": 121.5,
+            "wallP999CallbackUs": 2162,
+            "wallMaxCallbackUs": 2193,
+            "wallDeadlineMisses": 12,
             "callbackBudgetUs": 1333,
             "callbacks": 1125,
             "engineCallbacks": 1125,
-            "realtimeFactor": 0.089734,
+            "realtimeFactor": 0.11109,
             "sampleRate": 96000,
             "bufferSize": 128,
             "detail": "",
@@ -1599,18 +1599,18 @@
             "scenario": "piano64_32m_96k_b128"
           },
           {
-            "cpuPercentOneCore": 17.83,
-            "cpuMedianCallbackUs": 116.2,
-            "cpuP999CallbackUs": 189,
+            "cpuPercentOneCore": 18.76,
+            "cpuMedianCallbackUs": 121.9,
+            "cpuP999CallbackUs": 191.4,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 115.9,
-            "wallP999CallbackUs": 188.3,
-            "wallMaxCallbackUs": 295.3,
+            "wallMedianCallbackUs": 121.6,
+            "wallP999CallbackUs": 191.5,
+            "wallMaxCallbackUs": 212,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 666.7,
             "callbacks": 2250,
             "engineCallbacks": 2250,
-            "realtimeFactor": 0.1783,
+            "realtimeFactor": 0.18758,
             "sampleRate": 192000,
             "bufferSize": 128,
             "detail": "",
@@ -1621,14 +1621,14 @@
             "scenario": "piano64_32m_192k_b128"
           }
         ],
-        "cpuTimeDeadlineMisses": 2,
-        "wallDeadlineMisses": 2,
-        "worstCpuP999OverBudgetRatio": 0.9803112694543409,
+        "cpuTimeDeadlineMisses": 35,
+        "wallDeadlineMisses": 35,
+        "worstCpuP999OverBudgetRatio": 1.753422088880555,
         "worstScenario": "twenty_instances_b256",
-        "missBreakdown": "piano64_48m_48k_b128 CPU 1/750, wall 1/750, twenty_instances_b256 CPU 1/150, wall 1/150",
-        "extraMissesOutsideGate": "piano64_32m_48k_b64 CPU 1/1500, wall 1/1500, twenty_instances_56v_stress_b256 CPU 5/150, wall 5/150"
+        "missBreakdown": "piano64_32m_48k_b128 CPU 2/750, wall 2/750, piano96_32m_48k_b128 CPU 1/750, wall 1/750, twenty_instances_b256 CPU 20/150, wall 20/150, piano64_32m_96k_b128 CPU 12/1125, wall 12/1125",
+        "extraMissesOutsideGate": "twenty_instances_56v_stress_b256 CPU 68/150, wall 68/150"
       },
-      "notes": "In the recorded benchmark run, 2 CPU-time and 2 wall-clock deadline misses occurred across these 10 gated scenarios (nine 128-sample rows plus the 256-sample 20-instance host-block row) (piano64_48m_48k_b128 CPU 1/750, wall 1/750, twenty_instances_b256 CPU 1/150, wall 1/150). Worst p99.9 callback/budget ratio 0.98x at twenty_instances_b256. Outside the 10 gated scenarios, other benchmark row(s) piano64_32m_48k_b64 CPU 1/1500, wall 1/1500, twenty_instances_56v_stress_b256 CPU 5/150, wall 5/150 also missed deadlines. Repeated runs on this shared 2-vCPU VM show clustered multi-millisecond stalls in both wall and thread-CPU clocks (host contention/throttling and SMT interference). Real-time host xrun freedom on a dedicated machine and the 30-minute soak remain unverified."
+      "notes": "In the recorded benchmark run, 35 CPU-time and 35 wall-clock deadline misses occurred across these 10 gated scenarios (nine 128-sample rows plus the 256-sample 20-instance host-block row) (piano64_32m_48k_b128 CPU 2/750, wall 2/750, piano96_32m_48k_b128 CPU 1/750, wall 1/750, twenty_instances_b256 CPU 20/150, wall 20/150, piano64_32m_96k_b128 CPU 12/1125, wall 12/1125). Worst p99.9 callback/budget ratio 1.75x at twenty_instances_b256. Outside the 10 gated scenarios, other benchmark row(s) twenty_instances_56v_stress_b256 CPU 68/150, wall 68/150 also missed deadlines. Repeated runs on this shared 2-vCPU VM show clustered multi-millisecond stalls in both wall and thread-CPU clocks (host contention/throttling and SMT interference). Real-time host xrun freedom on a dedicated machine and the 30-minute soak remain unverified."
     },
     {
       "id": "cpu_global_xrun_soak",
@@ -1646,18 +1646,18 @@
       "measured": {
         "scenarios": [
           {
-            "cpuPercentOneCore": 4.671,
-            "cpuMedianCallbackUs": 58.32,
-            "cpuP999CallbackUs": 669.5,
-            "cpuTimeDeadlineMisses": 1,
-            "wallMedianCallbackUs": 58.06,
-            "wallP999CallbackUs": 529,
-            "wallMaxCallbackUs": 2089,
-            "wallDeadlineMisses": 1,
+            "cpuPercentOneCore": 4.732,
+            "cpuMedianCallbackUs": 61.66,
+            "cpuP999CallbackUs": 102.6,
+            "cpuTimeDeadlineMisses": 0,
+            "wallMedianCallbackUs": 61.41,
+            "wallP999CallbackUs": 107.9,
+            "wallMaxCallbackUs": 127.5,
+            "wallDeadlineMisses": 0,
             "callbackBudgetUs": 1333,
             "callbacks": 1500,
             "engineCallbacks": 1500,
-            "realtimeFactor": 0.046711,
+            "realtimeFactor": 0.04732,
             "sampleRate": 48000,
             "bufferSize": 64,
             "detail": "",
@@ -1669,18 +1669,18 @@
             "scenario": "piano64_32m_48k_b64"
           },
           {
-            "cpuPercentOneCore": 4.427,
-            "cpuMedianCallbackUs": 232.3,
-            "cpuP999CallbackUs": 257.4,
+            "cpuPercentOneCore": 4.683,
+            "cpuMedianCallbackUs": 248.2,
+            "cpuP999CallbackUs": 350.1,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 232,
-            "wallP999CallbackUs": 257.9,
-            "wallMaxCallbackUs": 289.3,
+            "wallMedianCallbackUs": 247.9,
+            "wallP999CallbackUs": 349,
+            "wallMaxCallbackUs": 356.4,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 5333,
             "callbacks": 375,
             "engineCallbacks": 375,
-            "realtimeFactor": 0.044269,
+            "realtimeFactor": 0.046828,
             "sampleRate": 48000,
             "bufferSize": 256,
             "detail": "",
@@ -1692,18 +1692,18 @@
             "scenario": "piano64_32m_48k_b256"
           },
           {
-            "cpuPercentOneCore": 4.558,
-            "cpuMedianCallbackUs": 470.5,
-            "cpuP999CallbackUs": 632.4,
+            "cpuPercentOneCore": 6.333,
+            "cpuMedianCallbackUs": 499.6,
+            "cpuP999CallbackUs": 2590,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 470.2,
-            "wallP999CallbackUs": 630.7,
-            "wallMaxCallbackUs": 2191,
+            "wallMedianCallbackUs": 499.3,
+            "wallP999CallbackUs": 2587,
+            "wallMaxCallbackUs": 3540,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 10670.0,
             "callbacks": 188,
             "engineCallbacks": 188,
-            "realtimeFactor": 0.04558,
+            "realtimeFactor": 0.063326,
             "sampleRate": 48000,
             "bufferSize": 512,
             "detail": "",
@@ -1715,18 +1715,18 @@
             "scenario": "piano64_32m_48k_b512"
           },
           {
-            "cpuPercentOneCore": 4.188,
-            "cpuMedianCallbackUs": 116.2,
-            "cpuP999CallbackUs": 485.9,
+            "cpuPercentOneCore": 4.51,
+            "cpuMedianCallbackUs": 123,
+            "cpuP999CallbackUs": 278,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 116,
-            "wallP999CallbackUs": 485.4,
-            "wallMaxCallbackUs": 539.9,
+            "wallMedianCallbackUs": 122.7,
+            "wallP999CallbackUs": 277.2,
+            "wallMaxCallbackUs": 1164,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 2902,
             "callbacks": 517,
             "engineCallbacks": 517,
-            "realtimeFactor": 0.041883,
+            "realtimeFactor": 0.045099,
             "sampleRate": 44100,
             "bufferSize": 128,
             "detail": "",
@@ -1738,18 +1738,18 @@
             "scenario": "piano64_32m_44k1_b128"
           },
           {
-            "cpuPercentOneCore": 8.973,
-            "cpuMedianCallbackUs": 116.2,
-            "cpuP999CallbackUs": 193.3,
-            "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 116,
-            "wallP999CallbackUs": 192.4,
-            "wallMaxCallbackUs": 220.3,
-            "wallDeadlineMisses": 0,
+            "cpuPercentOneCore": 11.11,
+            "cpuMedianCallbackUs": 121.8,
+            "cpuP999CallbackUs": 2164,
+            "cpuTimeDeadlineMisses": 12,
+            "wallMedianCallbackUs": 121.5,
+            "wallP999CallbackUs": 2162,
+            "wallMaxCallbackUs": 2193,
+            "wallDeadlineMisses": 12,
             "callbackBudgetUs": 1333,
             "callbacks": 1125,
             "engineCallbacks": 1125,
-            "realtimeFactor": 0.089734,
+            "realtimeFactor": 0.11109,
             "sampleRate": 96000,
             "bufferSize": 128,
             "detail": "",
@@ -1761,18 +1761,18 @@
             "scenario": "piano64_32m_96k_b128"
           },
           {
-            "cpuPercentOneCore": 17.83,
-            "cpuMedianCallbackUs": 116.2,
-            "cpuP999CallbackUs": 189,
+            "cpuPercentOneCore": 18.76,
+            "cpuMedianCallbackUs": 121.9,
+            "cpuP999CallbackUs": 191.4,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 115.9,
-            "wallP999CallbackUs": 188.3,
-            "wallMaxCallbackUs": 295.3,
+            "wallMedianCallbackUs": 121.6,
+            "wallP999CallbackUs": 191.5,
+            "wallMaxCallbackUs": 212,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 666.7,
             "callbacks": 2250,
             "engineCallbacks": 2250,
-            "realtimeFactor": 0.1783,
+            "realtimeFactor": 0.18758,
             "sampleRate": 192000,
             "bufferSize": 128,
             "detail": "",
@@ -1784,18 +1784,18 @@
             "scenario": "piano64_32m_192k_b128"
           },
           {
-            "cpuPercentOneCore": 0.5165,
-            "cpuMedianCallbackUs": 13.4,
-            "cpuP999CallbackUs": 29.58,
+            "cpuPercentOneCore": 0.5317,
+            "cpuMedianCallbackUs": 13.73,
+            "cpuP999CallbackUs": 31.46,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 13.15,
-            "wallP999CallbackUs": 29.15,
-            "wallMaxCallbackUs": 75.34,
+            "wallMedianCallbackUs": 13.49,
+            "wallP999CallbackUs": 31.11,
+            "wallMaxCallbackUs": 42.44,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "callbacks": 2250,
             "engineCallbacks": 2250,
-            "realtimeFactor": 0.0051648,
+            "realtimeFactor": 0.0053168,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1807,18 +1807,18 @@
             "scenario": "reverb_room_48k_b128"
           },
           {
-            "cpuPercentOneCore": 0.5113,
-            "cpuMedianCallbackUs": 13.37,
-            "cpuP999CallbackUs": 23.89,
+            "cpuPercentOneCore": 0.5269,
+            "cpuMedianCallbackUs": 13.68,
+            "cpuP999CallbackUs": 32.15,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 13.12,
-            "wallP999CallbackUs": 23.58,
-            "wallMaxCallbackUs": 53.12,
+            "wallMedianCallbackUs": 13.43,
+            "wallP999CallbackUs": 28.9,
+            "wallMaxCallbackUs": 38.17,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "callbacks": 2250,
             "engineCallbacks": 2250,
-            "realtimeFactor": 0.005113,
+            "realtimeFactor": 0.0052693,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1830,18 +1830,18 @@
             "scenario": "reverb_plate_48k_b128"
           },
           {
-            "cpuPercentOneCore": 1.032,
-            "cpuMedianCallbackUs": 13.34,
-            "cpuP999CallbackUs": 29.58,
+            "cpuPercentOneCore": 1.152,
+            "cpuMedianCallbackUs": 13.58,
+            "cpuP999CallbackUs": 76.42,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 13.1,
-            "wallP999CallbackUs": 29.21,
-            "wallMaxCallbackUs": 115.3,
+            "wallMedianCallbackUs": 13.33,
+            "wallP999CallbackUs": 76.09,
+            "wallMaxCallbackUs": 130.5,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 1333,
             "callbacks": 3000,
             "engineCallbacks": 3000,
-            "realtimeFactor": 0.01032,
+            "realtimeFactor": 0.011523,
             "sampleRate": 96000,
             "bufferSize": 128,
             "detail": "",
@@ -1853,18 +1853,18 @@
             "scenario": "reverb_hall_96k_b128"
           },
           {
-            "cpuPercentOneCore": 1.111,
-            "cpuMedianCallbackUs": 28.54,
-            "cpuP999CallbackUs": 52.58,
+            "cpuPercentOneCore": 1.958,
+            "cpuMedianCallbackUs": 42.08,
+            "cpuP999CallbackUs": 966.5,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 28.29,
-            "wallP999CallbackUs": 52.22,
-            "wallMaxCallbackUs": 71.07,
+            "wallMedianCallbackUs": 41.83,
+            "wallP999CallbackUs": 963.4,
+            "wallMaxCallbackUs": 2139,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "callbacks": 375,
             "engineCallbacks": 375,
-            "realtimeFactor": 0.011109,
+            "realtimeFactor": 0.019576,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1876,18 +1876,18 @@
             "scenario": "mallet32_48k_b128"
           },
           {
-            "cpuPercentOneCore": 1.798,
-            "cpuMedianCallbackUs": 46.74,
-            "cpuP999CallbackUs": 76.28,
+            "cpuPercentOneCore": 3.516,
+            "cpuMedianCallbackUs": 73.94,
+            "cpuP999CallbackUs": 2118,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 46.49,
-            "wallP999CallbackUs": 75.89,
-            "wallMaxCallbackUs": 162.3,
+            "wallMedianCallbackUs": 73.69,
+            "wallP999CallbackUs": 2117,
+            "wallMaxCallbackUs": 2191,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "callbacks": 338,
             "engineCallbacks": 338,
-            "realtimeFactor": 0.017978,
+            "realtimeFactor": 0.035161,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1899,18 +1899,18 @@
             "scenario": "membrane32_48k_b128"
           },
           {
-            "cpuPercentOneCore": 0.5627,
-            "cpuMedianCallbackUs": 14.53,
-            "cpuP999CallbackUs": 30.22,
+            "cpuPercentOneCore": 1.001,
+            "cpuMedianCallbackUs": 25.1,
+            "cpuP999CallbackUs": 159.8,
             "cpuTimeDeadlineMisses": 0,
-            "wallMedianCallbackUs": 14.27,
-            "wallP999CallbackUs": 29.77,
-            "wallMaxCallbackUs": 33.27,
+            "wallMedianCallbackUs": 24.86,
+            "wallP999CallbackUs": 159.1,
+            "wallMaxCallbackUs": 204.5,
             "wallDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "realtimeFactor": 0.0056273,
+            "realtimeFactor": 0.010009,
             "sampleRate": 48000,
             "bufferSize": 128,
             "detail": "",
@@ -1922,18 +1922,18 @@
             "scenario": "pluck32_48k_b128"
           },
           {
-            "cpuPercentOneCore": 80.58,
-            "cpuMedianCallbackUs": 4041,
-            "cpuP999CallbackUs": 8379,
-            "cpuTimeDeadlineMisses": 5,
-            "wallMedianCallbackUs": 4039,
-            "wallP999CallbackUs": 8376,
-            "wallMaxCallbackUs": 9873,
-            "wallDeadlineMisses": 5,
+            "cpuPercentOneCore": 105.2,
+            "cpuMedianCallbackUs": 5300,
+            "cpuP999CallbackUs": 8839,
+            "cpuTimeDeadlineMisses": 68,
+            "wallMedianCallbackUs": 5297,
+            "wallP999CallbackUs": 8836,
+            "wallMaxCallbackUs": 9970,
+            "wallDeadlineMisses": 68,
             "callbackBudgetUs": 5333,
             "callbacks": 150,
             "engineCallbacks": 3000,
-            "realtimeFactor": 0.80578,
+            "realtimeFactor": 1.0519,
             "sampleRate": 48000,
             "bufferSize": 256,
             "detail": "Stress comparison: 20 x (32 piano @ 32 modes + 8 mallet + 8 membrane + 8 pluck + Hall); 56 voices/instance, 1120 active voices",
@@ -1947,13 +1947,13 @@
         ],
         "outsideGateDeadlineMisses": {
           "scenario": "piano64_32m_48k_b64",
-          "cpuTimeDeadlineMisses": 1,
-          "wallDeadlineMisses": 1,
+          "cpuTimeDeadlineMisses": 0,
+          "wallDeadlineMisses": 0,
           "callbacks": 1500,
-          "cpuP999OverBudgetRatio": 0.5022505626406601
+          "cpuP999OverBudgetRatio": 0.07696924231057764
         }
       },
-      "notes": "48 kHz/128 has the formal targets. The sample-rate sweep shows expected scaling (192 kHz uses roughly 4x the 48 kHz CPU). Thread-CPU p99.9 values are reported alongside wall-clock values; wall-clock spikes come from host scheduling on the shared VM. Outside the formal 128-sample rows, the 64-sample piano sweep row had 1/1500 CPU-time and 1/1500 wall-clock misses (p99.9 0.50x budget)."
+      "notes": "48 kHz/128 has the formal targets. The sample-rate sweep shows expected scaling (192 kHz uses roughly 4x the 48 kHz CPU). Thread-CPU p99.9 values are reported alongside wall-clock values; wall-clock spikes come from host scheduling on the shared VM."
     },
     {
       "id": "memory_and_load",
@@ -1961,9 +1961,9 @@
       "status": "PASS",
       "requirement": "Idle memory < 250 MB; preset load < 100 ms; zero audio-thread allocations; growth < 5 MB over 10,000-note soak",
       "measured": {
-        "idleProcessRssMb": 7.89453,
-        "idleEngineDeltaMb": 3.98438,
-        "rssBeforeEngineMb": 3.91016,
+        "idleProcessRssMb": 8.375,
+        "idleEngineDeltaMb": 4.51562,
+        "rssBeforeEngineMb": 3.85938,
         "zeroRenderAllocations": {
           "pass": true,
           "allocations": 0,
@@ -1973,26 +1973,26 @@
           "pass": true,
           "notes": 10000,
           "audioSeconds": 52,
-          "wallSeconds": 4.2487363,
-          "rssBeforeMb": 8.32422,
-          "rssAfterMb": 8.45312,
-          "rssGrowthMb": 0.128906,
+          "wallSeconds": 6.4127892,
+          "rssBeforeMb": 9.11328,
+          "rssAfterMb": 9.17969,
+          "rssGrowthMb": 0.0664062,
           "nonFinite": 0,
-          "peak": 1.9294509,
+          "peak": 1.9029626,
           "steals": 7428,
           "allEventsApplied": true
         },
         "soakRssGrowthLimitMb": 5.0,
-        "reverbConfigSwitchMeanMs": 0.00679246,
+        "reverbConfigSwitchMeanMs": 0.00478599,
         "presetLoad": {
-          "presetLoadMeanMs": 0.0258767,
-          "presetLoadMaxMs": 0.17391,
+          "presetLoadMeanMs": 0.0254626,
+          "presetLoadMaxMs": 1.79236,
           "presetLoadCount": 300,
           "presetLoadLimitMs": 100.0,
           "pass": true
         }
       },
-      "notes": "PASS (release build): idle memory 7.89 MB (< 250 MB), engine delta 3.98 MB, zero global allocations during a 3 s dense render (allocation hooks are compiled out under sanitizer builds, so this proof is release-only), and RSS growth 0.129 MB over the 10,000-note soak (limit +5 MB). Preset load: 300 loads of the 3 built presets averaged 0.0259 ms (max 0.1739 ms), under the 100 ms limit; this is the control-thread preset-apply time; the audible gain/wet/width/motion/reverb-config crossfade completes in about 10 ms of audio, so load-to-settled is well below the 100 ms limit. The reverb-config switch time is informational. No factory preset library or serialization file-load path exists yet."
+      "notes": "PASS (release build): idle memory 8.38 MB (< 250 MB), engine delta 4.52 MB, zero global allocations during a 3 s dense render (allocation hooks are compiled out under sanitizer builds, so this proof is release-only), and RSS growth 0.066 MB over the 10,000-note soak (limit +5 MB). Preset load: 300 loads of the 3 built presets averaged 0.0255 ms (max 1.7924 ms), under the 100 ms limit; this is the control-thread preset-apply time; the audible gain/wet/width/motion/reverb-config crossfade completes in about 10 ms of audio, so load-to-settled is well below the 100 ms limit. The reverb-config switch time is informational. No factory preset library or serialization file-load path exists yet."
     },
     {
       "id": "loudness_and_mono",
@@ -2007,13 +2007,13 @@
               "file": "felt_piano_demo.wav",
               "durationSeconds": 18.333333333333332,
               "sampleRate": 48000,
-              "peakLinear": 0.35383159886471144,
-              "peakDbfs": -9.024067702138922,
-              "rmsDbfs": -29.314337792326164,
+              "peakLinear": 0.3395184179204688,
+              "peakDbfs": -9.382733229774594,
+              "rmsDbfs": -28.69804602056117,
               "clippedSamples": 0,
-              "dcLeft": 9.016110998593378e-05,
-              "dcRight": 8.552007701762029e-05,
-              "stereoCorrelation": 0.8476219088272988,
+              "dcLeft": -5.126173228608576e-06,
+              "dcRight": -7.294478646753798e-06,
+              "stereoCorrelation": 0.8567518815753998,
               "notes": 33,
               "reverb": "hall",
               "pass": true
@@ -2022,13 +2022,13 @@
               "file": "modal_pluck_demo.wav",
               "durationSeconds": 13.8,
               "sampleRate": 48000,
-              "peakLinear": 0.34388256477553636,
-              "peakDbfs": -9.271796856559265,
-              "rmsDbfs": -29.98256196006654,
+              "peakLinear": 0.3499862666707358,
+              "peakDbfs": -9.118979937345042,
+              "rmsDbfs": -30.803342427499807,
               "clippedSamples": 0,
-              "dcLeft": 0.0004771720074795412,
-              "dcRight": 0.000447617752056719,
-              "stereoCorrelation": 0.9330091457409333,
+              "dcLeft": 0.0005795083928849708,
+              "dcRight": 0.0005393607039396447,
+              "stereoCorrelation": 0.9233140448046651,
               "notes": 72,
               "reverb": "plate",
               "pass": true
@@ -2037,13 +2037,13 @@
               "file": "cue_intimate.wav",
               "durationSeconds": 80.45,
               "sampleRate": 48000,
-              "peakLinear": 0.44434949797051915,
-              "peakDbfs": -7.045506123293611,
-              "rmsDbfs": -26.00127019279595,
+              "peakLinear": 0.47999511703848385,
+              "peakDbfs": -6.37526361307277,
+              "rmsDbfs": -25.346154833860215,
               "clippedSamples": 0,
-              "dcLeft": 0.00015389333799273273,
-              "dcRight": 0.00015047297462065704,
-              "stereoCorrelation": 0.9509523474768014,
+              "dcLeft": -1.6685633095225062e-05,
+              "dcRight": -1.7589958111749288e-05,
+              "stereoCorrelation": 0.9416702670044806,
               "notes": 291,
               "reverb": "room",
               "pass": true,
@@ -2054,13 +2054,13 @@
               "file": "cue_tension.wav",
               "durationSeconds": 74.29614583333333,
               "sampleRate": 48000,
-              "peakLinear": 0.6812341685232093,
-              "peakDbfs": -3.334071546868269,
-              "rmsDbfs": -26.00219859455583,
+              "peakLinear": 0.6113162633136997,
+              "peakDbfs": -4.274681003771079,
+              "rmsDbfs": -25.904022094557874,
               "clippedSamples": 0,
-              "dcLeft": 0.000815416159506443,
-              "dcRight": 0.0007237274479801316,
-              "stereoCorrelation": 0.9608984041998414,
+              "dcLeft": 0.0008244979152376082,
+              "dcRight": 0.0007112040605925879,
+              "stereoCorrelation": 0.9548789889684111,
               "notes": 895,
               "reverb": "room",
               "pass": true,
@@ -2071,13 +2071,13 @@
               "file": "cue_action.wav",
               "durationSeconds": 72.45,
               "sampleRate": 48000,
-              "peakLinear": 0.4925382244331187,
-              "peakDbfs": -6.151201190994532,
-              "rmsDbfs": -25.999291452912374,
+              "peakLinear": 0.44392223883785514,
+              "peakDbfs": -7.05386195812567,
+              "rmsDbfs": -26.19531085783236,
               "clippedSamples": 0,
-              "dcLeft": 0.0010390590831112247,
-              "dcRight": 0.0009412778436905972,
-              "stereoCorrelation": 0.9405862071851664,
+              "dcLeft": 0.001043794454251157,
+              "dcRight": 0.0009101458749649997,
+              "stereoCorrelation": 0.92591986675739,
               "notes": 1591,
               "reverb": "plate",
               "pass": true,
@@ -2092,7 +2092,7 @@
             "minDurationSeconds": 60.0,
             "maxDurationSeconds": 90.0,
             "maxRmsSpreadDb": 1.0,
-            "rmsSpreadDb": 0.002907141643454736,
+            "rmsSpreadDb": 0.8491560239721458,
             "issues": []
           }
         },
@@ -2123,17 +2123,17 @@
       "requirement": "C++ unit tests for ModalBank, voices, allocator, FDN, engine determinism, sample rates, zero allocations",
       "measured": {
         "testExecutable": "film_core_tests",
-        "checksPassed": 166,
+        "checksPassed": 192,
         "checksFailed": 0,
         "sourceFile": "artifacts/prototype/unit_tests.json",
         "sanitizerUnitTestsPass": true,
         "sanitizerCoreChecksPass": true,
         "sanitizerBuild": {
-          "checksPassed": 166,
+          "checksPassed": 192,
           "checksFailed": 0,
           "sourceFile": "artifacts/prototype/unit_tests_sanitize.json"
         },
-        "sanitizerCoreCanonicalHash": "0x17daf31a409ecac8",
+        "sanitizerCoreCanonicalHash": "0x1686d62ca39be130",
         "sanitizerCoreSourceFile": "artifacts/prototype/core_checks_sanitize.json"
       },
       "notes": "Derived from artifacts/prototype/unit_tests.json, written by `film_core_tests --json <path>`. The ASan/UBSan build also passes its unit-test run and core verify."
@@ -2150,13 +2150,13 @@
             "file": "felt_piano_demo.wav",
             "durationSeconds": 18.333333333333332,
             "sampleRate": 48000,
-            "peakLinear": 0.35383159886471144,
-            "peakDbfs": -9.024067702138922,
-            "rmsDbfs": -29.314337792326164,
+            "peakLinear": 0.3395184179204688,
+            "peakDbfs": -9.382733229774594,
+            "rmsDbfs": -28.69804602056117,
             "clippedSamples": 0,
-            "dcLeft": 9.016110998593378e-05,
-            "dcRight": 8.552007701762029e-05,
-            "stereoCorrelation": 0.8476219088272988,
+            "dcLeft": -5.126173228608576e-06,
+            "dcRight": -7.294478646753798e-06,
+            "stereoCorrelation": 0.8567518815753998,
             "notes": 33,
             "reverb": "hall",
             "pass": true
@@ -2165,13 +2165,13 @@
             "file": "modal_pluck_demo.wav",
             "durationSeconds": 13.8,
             "sampleRate": 48000,
-            "peakLinear": 0.34388256477553636,
-            "peakDbfs": -9.271796856559265,
-            "rmsDbfs": -29.98256196006654,
+            "peakLinear": 0.3499862666707358,
+            "peakDbfs": -9.118979937345042,
+            "rmsDbfs": -30.803342427499807,
             "clippedSamples": 0,
-            "dcLeft": 0.0004771720074795412,
-            "dcRight": 0.000447617752056719,
-            "stereoCorrelation": 0.9330091457409333,
+            "dcLeft": 0.0005795083928849708,
+            "dcRight": 0.0005393607039396447,
+            "stereoCorrelation": 0.9233140448046651,
             "notes": 72,
             "reverb": "plate",
             "pass": true
@@ -2180,13 +2180,13 @@
             "file": "cue_intimate.wav",
             "durationSeconds": 80.45,
             "sampleRate": 48000,
-            "peakLinear": 0.44434949797051915,
-            "peakDbfs": -7.045506123293611,
-            "rmsDbfs": -26.00127019279595,
+            "peakLinear": 0.47999511703848385,
+            "peakDbfs": -6.37526361307277,
+            "rmsDbfs": -25.346154833860215,
             "clippedSamples": 0,
-            "dcLeft": 0.00015389333799273273,
-            "dcRight": 0.00015047297462065704,
-            "stereoCorrelation": 0.9509523474768014,
+            "dcLeft": -1.6685633095225062e-05,
+            "dcRight": -1.7589958111749288e-05,
+            "stereoCorrelation": 0.9416702670044806,
             "notes": 291,
             "reverb": "room",
             "pass": true,
@@ -2197,13 +2197,13 @@
             "file": "cue_tension.wav",
             "durationSeconds": 74.29614583333333,
             "sampleRate": 48000,
-            "peakLinear": 0.6812341685232093,
-            "peakDbfs": -3.334071546868269,
-            "rmsDbfs": -26.00219859455583,
+            "peakLinear": 0.6113162633136997,
+            "peakDbfs": -4.274681003771079,
+            "rmsDbfs": -25.904022094557874,
             "clippedSamples": 0,
-            "dcLeft": 0.000815416159506443,
-            "dcRight": 0.0007237274479801316,
-            "stereoCorrelation": 0.9608984041998414,
+            "dcLeft": 0.0008244979152376082,
+            "dcRight": 0.0007112040605925879,
+            "stereoCorrelation": 0.9548789889684111,
             "notes": 895,
             "reverb": "room",
             "pass": true,
@@ -2214,13 +2214,13 @@
             "file": "cue_action.wav",
             "durationSeconds": 72.45,
             "sampleRate": 48000,
-            "peakLinear": 0.4925382244331187,
-            "peakDbfs": -6.151201190994532,
-            "rmsDbfs": -25.999291452912374,
+            "peakLinear": 0.44392223883785514,
+            "peakDbfs": -7.05386195812567,
+            "rmsDbfs": -26.19531085783236,
             "clippedSamples": 0,
-            "dcLeft": 0.0010390590831112247,
-            "dcRight": 0.0009412778436905972,
-            "stereoCorrelation": 0.9405862071851664,
+            "dcLeft": 0.001043794454251157,
+            "dcRight": 0.0009101458749649997,
+            "stereoCorrelation": 0.92591986675739,
             "notes": 1591,
             "reverb": "plate",
             "pass": true,
@@ -2235,7 +2235,7 @@
           "minDurationSeconds": 60.0,
           "maxDurationSeconds": 90.0,
           "maxRmsSpreadDb": 1.0,
-          "rmsSpreadDb": 0.002907141643454736,
+          "rmsSpreadDb": 0.8491560239721458,
           "issues": []
         }
       },
@@ -2246,128 +2246,128 @@
     "pianoTuning": {
       "pass": true,
       "withinCents": 0.5,
-      "worstAbsCents": 0.0045810142583970455,
-      "a4MeasuredHz": 439.99999932803587,
+      "worstAbsCents": 0.0033934159609518852,
+      "a4MeasuredHz": 439.99997775105027,
       "notes": [
         {
           "name": "C1",
           "midi": 24,
           "expectedHz": 32.7032,
-          "measuredHz": 32.70319450426353,
-          "errorCents": -0.00029093198553467755
+          "measuredHz": 32.703189180619674,
+          "errorCents": -0.0005727538196452799
         },
         {
           "name": "C2",
           "midi": 36,
           "expectedHz": 65.4064,
-          "measuredHz": 65.40638539956485,
-          "errorCents": -0.00038645718598077835
+          "measuredHz": 65.40639483137495,
+          "errorCents": -0.00013680771350876365
         },
         {
           "name": "C3",
           "midi": 48,
           "expectedHz": 130.813,
-          "measuredHz": 130.8127835190056,
-          "errorCents": -0.002865002550152274
+          "measuredHz": 130.81279137775832,
+          "errorCents": -0.0027609963549180983
         },
         {
           "name": "C4",
           "midi": 60,
           "expectedHz": 261.626,
-          "measuredHz": 261.6255634761726,
-          "errorCents": -0.002888572021240231
+          "measuredHz": 261.6255571311284,
+          "errorCents": -0.0029305585786198
         },
         {
           "name": "A4",
           "midi": 69,
           "expectedHz": 440,
-          "measuredHz": 439.99999932803587,
-          "errorCents": -2.6439253226143546e-06
+          "measuredHz": 439.99997775105027,
+          "errorCents": -8.754122803564968e-05
         },
         {
           "name": "C5",
           "midi": 72,
           "expectedHz": 523.251,
-          "measuredHz": 523.2511627505997,
-          "errorCents": 0.0005384783515169943
+          "measuredHz": 523.2511784927656,
+          "errorCents": 0.000590563038776885
         },
         {
           "name": "C6",
           "midi": 84,
           "expectedHz": 1046.5,
-          "measuredHz": 1046.5020828875386,
-          "errorCents": 0.0034457355362618905
+          "measuredHz": 1046.5019387639982,
+          "errorCents": 0.0032073111683348808
         },
         {
           "name": "C7",
           "midi": 96,
           "expectedHz": 2093,
-          "measuredHz": 2093.0055382895994,
-          "errorCents": 0.0045810142583970455
+          "measuredHz": 2093.004102522458,
+          "errorCents": 0.0033934159609518852
         }
       ]
     },
     "pluckTuning": {
       "pass": true,
       "withinCents": 0.5,
-      "worstAbsCents": 0.0036281933611351487,
+      "worstAbsCents": 0.003645217018852118,
       "notes": [
         {
           "name": "C1",
           "midi": 24,
           "expectedHz": 32.7032,
-          "measuredHz": 32.703191907582585,
-          "errorCents": -0.00042839447841927015
+          "measuredHz": 32.70319573124714,
+          "errorCents": -0.0002259782156865383
         },
         {
           "name": "C2",
           "midi": 36,
           "expectedHz": 65.4064,
-          "measuredHz": 65.40641043905283,
-          "errorCents": 0.00027630999813296357
+          "measuredHz": 65.40638406709898,
+          "errorCents": -0.00042172607124009106
         },
         {
           "name": "C3",
           "midi": 48,
           "expectedHz": 130.813,
-          "measuredHz": 130.81280492089385,
-          "errorCents": -0.0025817605484494727
+          "measuredHz": 130.81277321817876,
+          "errorCents": -0.0030013282390582187
         },
         {
           "name": "C4",
           "midi": 60,
           "expectedHz": 261.626,
-          "measuredHz": 261.62556902530355,
-          "errorCents": -0.0028518521984871367
+          "measuredHz": 261.6255573252743,
+          "errorCents": -0.0029292738721662308
         },
         {
           "name": "C5",
           "midi": 72,
           "expectedHz": 523.251,
-          "measuredHz": 523.2499034100755,
-          "errorCents": -0.0036281933611351487
+          "measuredHz": 523.2510644050903,
+          "errorCents": 0.00021309138153770754
         },
         {
           "name": "C6",
           "midi": 84,
           "expectedHz": 1046.5,
-          "measuredHz": 1046.5018714046957,
-          "errorCents": 0.003095878291643764
+          "measuredHz": 1046.5022034707717,
+          "errorCents": 0.003645217018852118
         },
         {
           "name": "C7",
           "midi": 96,
           "expectedHz": 2093,
-          "measuredHz": 2093.004176755452,
-          "errorCents": 0.003454817983054288
+          "measuredHz": 2093.0042067890786,
+          "errorCents": 0.0034796603778291476
         }
       ]
     },
     "microtuning": {
       "pass": true,
       "available": true,
-      "worstAbsCents": 0.00015447898567400075,
-      "a4WorstCents": 7.546441436383192e-05,
+      "worstAbsCents": 0.00013045810905848806,
+      "a4WorstCents": 0.00013045810905848806,
       "withinCents": 0.5,
       "intervalLimitCents": 1.0,
       "tablesExact": true,
@@ -2376,7 +2376,7 @@
           "table": "QuarterCommaMeantone",
           "name": "Quarter-comma meantone",
           "pass": true,
-          "worstAbsCents": 0.00015447898567400075,
+          "worstAbsCents": 0.00013045810905848806,
           "notes": [
             {
               "name": "C4",
@@ -2384,8 +2384,8 @@
               "expectedHz": 263.1814288811032,
               "metaExpectedHz": 263.181,
               "metaExpectedErrorCents": -0.0028212255592753115,
-              "measuredHz": 263.1814053972777,
-              "errorCents": -0.00015447898567400075,
+              "measuredHz": 263.18144443023425,
+              "errorCents": 0.0001022837529178853,
               "offsetCents": 10.264999999999986,
               "pass": true
             },
@@ -2395,8 +2395,8 @@
               "expectedHz": 328.976840474059,
               "metaExpectedHz": 328.977,
               "metaExpectedErrorCents": 0.0008395018733218382,
-              "measuredHz": 328.9768322176926,
-              "errorCents": -4.3448963551729326e-05,
+              "measuredHz": 328.9768298956943,
+              "errorCents": -5.5668433531506284e-05,
               "offsetCents": -3.4209999999999354,
               "pass": true
             },
@@ -2406,8 +2406,8 @@
               "expectedHz": 393.5479315175241,
               "metaExpectedHz": 393.548,
               "metaExpectedErrorCents": 0.0003012572908777103,
-              "measuredHz": 393.5479265981418,
-              "errorCents": -2.164057150111286e-05,
+              "measuredHz": 393.5479278487898,
+              "errorCents": -1.6138917836312036e-05,
               "offsetCents": 6.842999999999961,
               "pass": true
             },
@@ -2417,8 +2417,8 @@
               "expectedHz": 440.0,
               "metaExpectedHz": 440.0,
               "metaExpectedErrorCents": 0.0,
-              "measuredHz": 439.9999808204202,
-              "errorCents": -7.546441436383192e-05,
+              "measuredHz": 440.00003315644705,
+              "errorCents": 0.00013045810905848806,
               "offsetCents": 0.0,
               "pass": true
             },
@@ -2428,8 +2428,8 @@
               "expectedHz": 526.3628577622064,
               "metaExpectedHz": 526.363,
               "metaExpectedErrorCents": 0.00046782723092125253,
-              "measuredHz": 526.3628195384415,
-              "errorCents": -0.00012571989977211534,
+              "measuredHz": 526.3628525976674,
+              "errorCents": -1.6986430135003407e-05,
               "offsetCents": 10.264999999999986,
               "pass": true
             }
@@ -2437,16 +2437,16 @@
           "intervals": [
             {
               "name": "C4-E4",
-              "measuredCents": 386.3141110300223,
+              "measuredCents": 386.31384204781364,
               "expectedCents": 386.3140000000002,
-              "errorCents": 0.00011103002208301405,
+              "errorCents": -0.00015795218655512144,
               "pass": true
             },
             {
               "name": "C4-G4",
-              "measuredCents": 696.5781328384143,
+              "measuredCents": 696.577881577329,
               "expectedCents": 696.578,
-              "errorCents": 0.0001328384142880168,
+              "errorCents": -0.00011842267099382298,
               "pass": true
             }
           ]
@@ -2455,7 +2455,7 @@
           "table": "FiveLimitJust",
           "name": "Five-limit just",
           "pass": true,
-          "worstAbsCents": 0.00012312624322322288,
+          "worstAbsCents": 0.00013045810905848806,
           "notes": [
             {
               "name": "C4",
@@ -2463,8 +2463,8 @@
               "expectedHz": 263.9999562346064,
               "metaExpectedHz": 264.0,
               "metaExpectedErrorCents": 0.0002870005528174135,
-              "measuredHz": 263.99996197061915,
-              "errorCents": 3.7615084129060684e-05,
+              "measuredHz": 263.99996663444233,
+              "errorCents": 6.81990635142226e-05,
               "offsetCents": 15.640999999999963,
               "pass": true
             },
@@ -2474,8 +2474,8 @@
               "expectedHz": 329.99999983504375,
               "metaExpectedHz": 330.0,
               "metaExpectedErrorCents": 8.65387602463829e-07,
-              "measuredHz": 330.00002330481186,
-              "errorCents": 0.00012312624322322288,
+              "measuredHz": 330.00000488199674,
+              "errorCents": 2.64771417226661e-05,
               "offsetCents": 1.955000000000041,
               "pass": true
             },
@@ -2485,8 +2485,8 @@
               "expectedHz": 395.99993415396204,
               "metaExpectedHz": 396.0,
               "metaExpectedErrorCents": 0.00028786594027641516,
-              "measuredHz": 395.9999312542069,
-              "errorCents": -1.2677160775771906e-05,
+              "measuredHz": 395.99994805222883,
+              "errorCents": 6.076049563885325e-05,
               "offsetCents": 17.59599999999989,
               "pass": true
             },
@@ -2496,8 +2496,8 @@
               "expectedHz": 440.0,
               "metaExpectedHz": 440.0,
               "metaExpectedErrorCents": 0.0,
-              "measuredHz": 439.9999808204202,
-              "errorCents": -7.546441436383192e-05,
+              "measuredHz": 440.00003315644705,
+              "errorCents": 0.00013045810905848806,
               "offsetCents": 0.0,
               "pass": true
             },
@@ -2507,8 +2507,8 @@
               "expectedHz": 527.9999124692127,
               "metaExpectedHz": 528.0,
               "metaExpectedErrorCents": 0.0002870005528174135,
-              "measuredHz": 527.9999302770666,
-              "errorCents": 5.838933223603151e-05,
+              "measuredHz": 527.9999260622901,
+              "errorCents": 4.456970073605741e-05,
               "offsetCents": 15.640999999999963,
               "pass": true
             }
@@ -2516,16 +2516,16 @@
           "intervals": [
             {
               "name": "C4-E4",
-              "measuredCents": 386.31408551115925,
+              "measuredCents": 386.3139582780784,
               "expectedCents": 386.31399999999985,
-              "errorCents": 8.551115939781084e-05,
+              "errorCents": -4.172192143414577e-05,
               "pass": true
             },
             {
               "name": "C4-G4",
-              "measuredCents": 701.9549497077547,
+              "measuredCents": 701.9549925614319,
               "expectedCents": 701.9549999999997,
-              "errorCents": -5.029224496411189e-05,
+              "errorCents": -7.438567763529136e-06,
               "pass": true
             }
           ]
@@ -3027,13 +3027,13 @@
           "file": "felt_piano_demo.wav",
           "durationSeconds": 18.333333333333332,
           "sampleRate": 48000,
-          "peakLinear": 0.35383159886471144,
-          "peakDbfs": -9.024067702138922,
-          "rmsDbfs": -29.314337792326164,
+          "peakLinear": 0.3395184179204688,
+          "peakDbfs": -9.382733229774594,
+          "rmsDbfs": -28.69804602056117,
           "clippedSamples": 0,
-          "dcLeft": 9.016110998593378e-05,
-          "dcRight": 8.552007701762029e-05,
-          "stereoCorrelation": 0.8476219088272988,
+          "dcLeft": -5.126173228608576e-06,
+          "dcRight": -7.294478646753798e-06,
+          "stereoCorrelation": 0.8567518815753998,
           "notes": 33,
           "reverb": "hall",
           "pass": true
@@ -3042,13 +3042,13 @@
           "file": "modal_pluck_demo.wav",
           "durationSeconds": 13.8,
           "sampleRate": 48000,
-          "peakLinear": 0.34388256477553636,
-          "peakDbfs": -9.271796856559265,
-          "rmsDbfs": -29.98256196006654,
+          "peakLinear": 0.3499862666707358,
+          "peakDbfs": -9.118979937345042,
+          "rmsDbfs": -30.803342427499807,
           "clippedSamples": 0,
-          "dcLeft": 0.0004771720074795412,
-          "dcRight": 0.000447617752056719,
-          "stereoCorrelation": 0.9330091457409333,
+          "dcLeft": 0.0005795083928849708,
+          "dcRight": 0.0005393607039396447,
+          "stereoCorrelation": 0.9233140448046651,
           "notes": 72,
           "reverb": "plate",
           "pass": true
@@ -3057,13 +3057,13 @@
           "file": "cue_intimate.wav",
           "durationSeconds": 80.45,
           "sampleRate": 48000,
-          "peakLinear": 0.44434949797051915,
-          "peakDbfs": -7.045506123293611,
-          "rmsDbfs": -26.00127019279595,
+          "peakLinear": 0.47999511703848385,
+          "peakDbfs": -6.37526361307277,
+          "rmsDbfs": -25.346154833860215,
           "clippedSamples": 0,
-          "dcLeft": 0.00015389333799273273,
-          "dcRight": 0.00015047297462065704,
-          "stereoCorrelation": 0.9509523474768014,
+          "dcLeft": -1.6685633095225062e-05,
+          "dcRight": -1.7589958111749288e-05,
+          "stereoCorrelation": 0.9416702670044806,
           "notes": 291,
           "reverb": "room",
           "pass": true,
@@ -3074,13 +3074,13 @@
           "file": "cue_tension.wav",
           "durationSeconds": 74.29614583333333,
           "sampleRate": 48000,
-          "peakLinear": 0.6812341685232093,
-          "peakDbfs": -3.334071546868269,
-          "rmsDbfs": -26.00219859455583,
+          "peakLinear": 0.6113162633136997,
+          "peakDbfs": -4.274681003771079,
+          "rmsDbfs": -25.904022094557874,
           "clippedSamples": 0,
-          "dcLeft": 0.000815416159506443,
-          "dcRight": 0.0007237274479801316,
-          "stereoCorrelation": 0.9608984041998414,
+          "dcLeft": 0.0008244979152376082,
+          "dcRight": 0.0007112040605925879,
+          "stereoCorrelation": 0.9548789889684111,
           "notes": 895,
           "reverb": "room",
           "pass": true,
@@ -3091,13 +3091,13 @@
           "file": "cue_action.wav",
           "durationSeconds": 72.45,
           "sampleRate": 48000,
-          "peakLinear": 0.4925382244331187,
-          "peakDbfs": -6.151201190994532,
-          "rmsDbfs": -25.999291452912374,
+          "peakLinear": 0.44392223883785514,
+          "peakDbfs": -7.05386195812567,
+          "rmsDbfs": -26.19531085783236,
           "clippedSamples": 0,
-          "dcLeft": 0.0010390590831112247,
-          "dcRight": 0.0009412778436905972,
-          "stereoCorrelation": 0.9405862071851664,
+          "dcLeft": 0.001043794454251157,
+          "dcRight": 0.0009101458749649997,
+          "stereoCorrelation": 0.92591986675739,
           "notes": 1591,
           "reverb": "plate",
           "pass": true,
@@ -3112,7 +3112,7 @@
         "minDurationSeconds": 60.0,
         "maxDurationSeconds": 90.0,
         "maxRmsSpreadDb": 1.0,
-        "rmsSpreadDb": 0.002907141643454736,
+        "rmsSpreadDb": 0.8491560239721458,
         "issues": []
       }
     },
@@ -3127,15 +3127,15 @@
         {
           "run": 1,
           "twenty_instances_b256": {
-            "cpuPercent": 73.25,
-            "realtimeFactor": 0.73252,
-            "medianCallbackUs": 3537,
-            "p999CallbackUs": 6813,
-            "maxCallbackUs": 7854,
+            "cpuPercent": 79.06,
+            "realtimeFactor": 0.79055,
+            "medianCallbackUs": 4114,
+            "p999CallbackUs": 6147,
+            "maxCallbackUs": 8478,
             "callbacks": 150,
             "engineCallbacks": 3000,
-            "deadlineMisses": 23,
-            "cpuTimeDeadlineMisses": 23,
+            "deadlineMisses": 5,
+            "cpuTimeDeadlineMisses": 5,
             "callbackBudgetUs": 5333,
             "activeVoicesAtEnd": 840,
             "voices": 42,
@@ -3143,15 +3143,15 @@
             "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices"
           },
           "twenty_instances_56v_stress_b256": {
-            "cpuPercent": 82.47,
-            "realtimeFactor": 0.82469,
-            "medianCallbackUs": 4256,
-            "p999CallbackUs": 7449,
-            "maxCallbackUs": 8689,
+            "cpuPercent": 103.2,
+            "realtimeFactor": 1.0321,
+            "medianCallbackUs": 5292,
+            "p999CallbackUs": 9674,
+            "maxCallbackUs": 10470.0,
             "callbacks": 150,
             "engineCallbacks": 3000,
-            "deadlineMisses": 6,
-            "cpuTimeDeadlineMisses": 6,
+            "deadlineMisses": 72,
+            "cpuTimeDeadlineMisses": 72,
             "callbackBudgetUs": 5333,
             "activeVoicesAtEnd": 1120,
             "voices": 56,
@@ -3159,11 +3159,11 @@
             "detail": "Stress comparison: 20 x (32 piano @ 32 modes + 8 mallet + 8 membrane + 8 pluck + Hall); 56 voices/instance, 1120 active voices"
           },
           "whole_subset_64p16p_b128": {
-            "cpuPercent": 7.056,
-            "realtimeFactor": 0.070556,
-            "medianCallbackUs": 175.3,
-            "p999CallbackUs": 632.3,
-            "maxCallbackUs": 2292,
+            "cpuPercent": 8.235,
+            "realtimeFactor": 0.082352,
+            "medianCallbackUs": 211.9,
+            "p999CallbackUs": 670.8,
+            "maxCallbackUs": 2275,
             "callbacks": 563,
             "engineCallbacks": 563,
             "deadlineMisses": 0,
@@ -3175,15 +3175,15 @@
             "detail": ""
           },
           "whole_subset_96p16p_b128": {
-            "cpuPercent": 10.22,
-            "realtimeFactor": 0.10221,
-            "medianCallbackUs": 241.3,
-            "p999CallbackUs": 2318,
-            "maxCallbackUs": 2325,
+            "cpuPercent": 11.72,
+            "realtimeFactor": 0.11718,
+            "medianCallbackUs": 277.3,
+            "p999CallbackUs": 3460,
+            "maxCallbackUs": 4435,
             "callbacks": 563,
             "engineCallbacks": 563,
-            "deadlineMisses": 0,
-            "cpuTimeDeadlineMisses": 0,
+            "deadlineMisses": 4,
+            "cpuTimeDeadlineMisses": 4,
             "callbackBudgetUs": 2667,
             "activeVoicesAtEnd": 144,
             "voices": 144,
@@ -3191,15 +3191,15 @@
             "detail": ""
           },
           "piano64_32m_48k_b128": {
-            "cpuPercent": 4.998,
-            "realtimeFactor": 0.04998,
-            "medianCallbackUs": 124.4,
-            "p999CallbackUs": 1207,
-            "maxCallbackUs": 1582,
+            "cpuPercent": 6.147,
+            "realtimeFactor": 0.061472,
+            "medianCallbackUs": 123,
+            "p999CallbackUs": 3219,
+            "maxCallbackUs": 3481,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "deadlineMisses": 0,
-            "cpuTimeDeadlineMisses": 0,
+            "deadlineMisses": 2,
+            "cpuTimeDeadlineMisses": 2,
             "callbackBudgetUs": 2667,
             "activeVoicesAtEnd": 64,
             "voices": 64,
@@ -3207,11 +3207,11 @@
             "detail": ""
           },
           "piano64_32m_96k_b128": {
-            "cpuPercent": 9.484,
-            "realtimeFactor": 0.094841,
-            "medianCallbackUs": 124.2,
-            "p999CallbackUs": 147.7,
-            "maxCallbackUs": 153.8,
+            "cpuPercent": 9.649,
+            "realtimeFactor": 0.096488,
+            "medianCallbackUs": 122.4,
+            "p999CallbackUs": 318.3,
+            "maxCallbackUs": 343.8,
             "callbacks": 1125,
             "engineCallbacks": 1125,
             "deadlineMisses": 0,
@@ -3223,15 +3223,15 @@
             "detail": ""
           },
           "piano64_32m_192k_b128": {
-            "cpuPercent": 20.1,
-            "realtimeFactor": 0.20095,
-            "medianCallbackUs": 124,
-            "p999CallbackUs": 2155,
-            "maxCallbackUs": 2169,
+            "cpuPercent": 19.19,
+            "realtimeFactor": 0.19186,
+            "medianCallbackUs": 122.6,
+            "p999CallbackUs": 249.1,
+            "maxCallbackUs": 3198,
             "callbacks": 2250,
             "engineCallbacks": 2250,
-            "deadlineMisses": 12,
-            "cpuTimeDeadlineMisses": 12,
+            "deadlineMisses": 2,
+            "cpuTimeDeadlineMisses": 2,
             "callbackBudgetUs": 666.7,
             "activeVoicesAtEnd": 64,
             "voices": 64,
@@ -3239,15 +3239,15 @@
             "detail": ""
           },
           "piano96_32m_48k_b128": {
-            "cpuPercent": 7.094,
-            "realtimeFactor": 0.07094,
-            "medianCallbackUs": 186.6,
-            "p999CallbackUs": 227.3,
-            "maxCallbackUs": 231.3,
+            "cpuPercent": 8.51,
+            "realtimeFactor": 0.085098,
+            "medianCallbackUs": 186.5,
+            "p999CallbackUs": 3281,
+            "maxCallbackUs": 4513,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "deadlineMisses": 0,
-            "cpuTimeDeadlineMisses": 0,
+            "deadlineMisses": 2,
+            "cpuTimeDeadlineMisses": 2,
             "callbackBudgetUs": 2667,
             "activeVoicesAtEnd": 96,
             "voices": 96,
@@ -3255,15 +3255,15 @@
             "detail": ""
           },
           "piano64_48m_48k_b128": {
-            "cpuPercent": 7.714,
-            "realtimeFactor": 0.077138,
-            "medianCallbackUs": 203.6,
-            "p999CallbackUs": 232,
-            "maxCallbackUs": 244.1,
+            "cpuPercent": 6.879,
+            "realtimeFactor": 0.068793,
+            "medianCallbackUs": 144.4,
+            "p999CallbackUs": 3219,
+            "maxCallbackUs": 3233,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "deadlineMisses": 0,
-            "cpuTimeDeadlineMisses": 0,
+            "deadlineMisses": 2,
+            "cpuTimeDeadlineMisses": 2,
             "callbackBudgetUs": 2667,
             "activeVoicesAtEnd": 64,
             "voices": 64,
@@ -3271,11 +3271,11 @@
             "detail": ""
           },
           "reverb_hall_48k_b128": {
-            "cpuPercent": 0.5311,
-            "realtimeFactor": 0.0053114,
-            "medianCallbackUs": 13.38,
-            "p999CallbackUs": 102.4,
-            "maxCallbackUs": 164.3,
+            "cpuPercent": 0.5254,
+            "realtimeFactor": 0.0052543,
+            "medianCallbackUs": 13.67,
+            "p999CallbackUs": 28.78,
+            "maxCallbackUs": 136.6,
             "callbacks": 2250,
             "engineCallbacks": 2250,
             "deadlineMisses": 0,
@@ -3287,11 +3287,11 @@
             "detail": ""
           },
           "pluck24_48k_b128": {
-            "cpuPercent": 0.4434,
-            "realtimeFactor": 0.0044343,
-            "medianCallbackUs": 10.96,
-            "p999CallbackUs": 106,
-            "maxCallbackUs": 125.1,
+            "cpuPercent": 0.7354,
+            "realtimeFactor": 0.0073541,
+            "medianCallbackUs": 19.22,
+            "p999CallbackUs": 34.13,
+            "maxCallbackUs": 37.77,
             "callbacks": 750,
             "engineCallbacks": 750,
             "deadlineMisses": 0,
@@ -3306,15 +3306,15 @@
         {
           "run": 2,
           "twenty_instances_b256": {
-            "cpuPercent": 55.47,
-            "realtimeFactor": 0.55471,
-            "medianCallbackUs": 2682,
-            "p999CallbackUs": 5693,
-            "maxCallbackUs": 6863,
+            "cpuPercent": 79.87,
+            "realtimeFactor": 0.79869,
+            "medianCallbackUs": 4090,
+            "p999CallbackUs": 7291,
+            "maxCallbackUs": 7963,
             "callbacks": 150,
             "engineCallbacks": 3000,
-            "deadlineMisses": 2,
-            "cpuTimeDeadlineMisses": 2,
+            "deadlineMisses": 11,
+            "cpuTimeDeadlineMisses": 11,
             "callbackBudgetUs": 5333,
             "activeVoicesAtEnd": 840,
             "voices": 42,
@@ -3322,15 +3322,15 @@
             "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices"
           },
           "twenty_instances_56v_stress_b256": {
-            "cpuPercent": 97.39,
-            "realtimeFactor": 0.97386,
-            "medianCallbackUs": 4995,
-            "p999CallbackUs": 9500,
-            "maxCallbackUs": 10350.0,
+            "cpuPercent": 108.6,
+            "realtimeFactor": 1.0861,
+            "medianCallbackUs": 5487,
+            "p999CallbackUs": 10030.0,
+            "maxCallbackUs": 10690.0,
             "callbacks": 150,
             "engineCallbacks": 3000,
-            "deadlineMisses": 48,
-            "cpuTimeDeadlineMisses": 48,
+            "deadlineMisses": 89,
+            "cpuTimeDeadlineMisses": 90,
             "callbackBudgetUs": 5333,
             "activeVoicesAtEnd": 1120,
             "voices": 56,
@@ -3338,15 +3338,15 @@
             "detail": "Stress comparison: 20 x (32 piano @ 32 modes + 8 mallet + 8 membrane + 8 pluck + Hall); 56 voices/instance, 1120 active voices"
           },
           "whole_subset_64p16p_b128": {
-            "cpuPercent": 7.033,
-            "realtimeFactor": 0.070329,
-            "medianCallbackUs": 186.4,
-            "p999CallbackUs": 265.7,
-            "maxCallbackUs": 265.8,
+            "cpuPercent": 11.96,
+            "realtimeFactor": 0.1196,
+            "medianCallbackUs": 213.1,
+            "p999CallbackUs": 4289,
+            "maxCallbackUs": 4341,
             "callbacks": 563,
             "engineCallbacks": 563,
-            "deadlineMisses": 0,
-            "cpuTimeDeadlineMisses": 0,
+            "deadlineMisses": 8,
+            "cpuTimeDeadlineMisses": 8,
             "callbackBudgetUs": 2667,
             "activeVoicesAtEnd": 112,
             "voices": 112,
@@ -3354,15 +3354,15 @@
             "detail": ""
           },
           "whole_subset_96p16p_b128": {
-            "cpuPercent": 10,
-            "realtimeFactor": 0.10001,
-            "medianCallbackUs": 253,
-            "p999CallbackUs": 1230,
-            "maxCallbackUs": 2268,
+            "cpuPercent": 17.8,
+            "realtimeFactor": 0.17803,
+            "medianCallbackUs": 280.5,
+            "p999CallbackUs": 4048,
+            "maxCallbackUs": 4282,
             "callbacks": 563,
             "engineCallbacks": 563,
-            "deadlineMisses": 0,
-            "cpuTimeDeadlineMisses": 0,
+            "deadlineMisses": 20,
+            "cpuTimeDeadlineMisses": 20,
             "callbackBudgetUs": 2667,
             "activeVoicesAtEnd": 144,
             "voices": 144,
@@ -3370,15 +3370,15 @@
             "detail": ""
           },
           "piano64_32m_48k_b128": {
-            "cpuPercent": 6.073,
-            "realtimeFactor": 0.060726,
-            "medianCallbackUs": 144.5,
-            "p999CallbackUs": 2257,
-            "maxCallbackUs": 3237,
+            "cpuPercent": 5.062,
+            "realtimeFactor": 0.050617,
+            "medianCallbackUs": 125.2,
+            "p999CallbackUs": 789.6,
+            "maxCallbackUs": 2233,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "deadlineMisses": 1,
-            "cpuTimeDeadlineMisses": 1,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "activeVoicesAtEnd": 64,
             "voices": 64,
@@ -3386,15 +3386,15 @@
             "detail": ""
           },
           "piano64_32m_96k_b128": {
-            "cpuPercent": 10.18,
-            "realtimeFactor": 0.10179,
-            "medianCallbackUs": 124.3,
-            "p999CallbackUs": 715.4,
-            "maxCallbackUs": 3650,
+            "cpuPercent": 9.49,
+            "realtimeFactor": 0.094902,
+            "medianCallbackUs": 123.8,
+            "p999CallbackUs": 189.3,
+            "maxCallbackUs": 228.1,
             "callbacks": 1125,
             "engineCallbacks": 1125,
-            "deadlineMisses": 2,
-            "cpuTimeDeadlineMisses": 2,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
             "callbackBudgetUs": 1333,
             "activeVoicesAtEnd": 64,
             "voices": 64,
@@ -3402,15 +3402,15 @@
             "detail": ""
           },
           "piano64_32m_192k_b128": {
-            "cpuPercent": 20.75,
-            "realtimeFactor": 0.20752,
-            "medianCallbackUs": 124.3,
-            "p999CallbackUs": 1836,
-            "maxCallbackUs": 2299,
+            "cpuPercent": 22.54,
+            "realtimeFactor": 0.22538,
+            "medianCallbackUs": 123.7,
+            "p999CallbackUs": 3224,
+            "maxCallbackUs": 9217,
             "callbacks": 2250,
             "engineCallbacks": 2250,
-            "deadlineMisses": 9,
-            "cpuTimeDeadlineMisses": 9,
+            "deadlineMisses": 21,
+            "cpuTimeDeadlineMisses": 21,
             "callbackBudgetUs": 666.7,
             "activeVoicesAtEnd": 64,
             "voices": 64,
@@ -3418,15 +3418,15 @@
             "detail": ""
           },
           "piano96_32m_48k_b128": {
-            "cpuPercent": 8.191,
-            "realtimeFactor": 0.081907,
-            "medianCallbackUs": 215.2,
-            "p999CallbackUs": 2612,
-            "maxCallbackUs": 2730,
+            "cpuPercent": 7.862,
+            "realtimeFactor": 0.078617,
+            "medianCallbackUs": 191.5,
+            "p999CallbackUs": 1204,
+            "maxCallbackUs": 1877,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "deadlineMisses": 1,
-            "cpuTimeDeadlineMisses": 1,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "activeVoicesAtEnd": 96,
             "voices": 96,
@@ -3434,11 +3434,11 @@
             "detail": ""
           },
           "piano64_48m_48k_b128": {
-            "cpuPercent": 7.366,
-            "realtimeFactor": 0.073659,
-            "medianCallbackUs": 189.3,
-            "p999CallbackUs": 835,
-            "maxCallbackUs": 937.6,
+            "cpuPercent": 5.681,
+            "realtimeFactor": 0.056809,
+            "medianCallbackUs": 147.2,
+            "p999CallbackUs": 340.9,
+            "maxCallbackUs": 410.6,
             "callbacks": 750,
             "engineCallbacks": 750,
             "deadlineMisses": 0,
@@ -3450,11 +3450,11 @@
             "detail": ""
           },
           "reverb_hall_48k_b128": {
-            "cpuPercent": 0.7959,
-            "realtimeFactor": 0.0079585,
-            "medianCallbackUs": 14.47,
-            "p999CallbackUs": 2045,
-            "maxCallbackUs": 2069,
+            "cpuPercent": 0.5233,
+            "realtimeFactor": 0.0052334,
+            "medianCallbackUs": 13.66,
+            "p999CallbackUs": 27.73,
+            "maxCallbackUs": 33.46,
             "callbacks": 2250,
             "engineCallbacks": 2250,
             "deadlineMisses": 0,
@@ -3466,11 +3466,11 @@
             "detail": ""
           },
           "pluck24_48k_b128": {
-            "cpuPercent": 0.6847,
-            "realtimeFactor": 0.0068469,
-            "medianCallbackUs": 11.72,
-            "p999CallbackUs": 1498,
-            "maxCallbackUs": 1691,
+            "cpuPercent": 0.7243,
+            "realtimeFactor": 0.007243,
+            "medianCallbackUs": 19,
+            "p999CallbackUs": 31.8,
+            "maxCallbackUs": 34.67,
             "callbacks": 750,
             "engineCallbacks": 750,
             "deadlineMisses": 0,
@@ -3485,15 +3485,15 @@
         {
           "run": 3,
           "twenty_instances_b256": {
-            "cpuPercent": 54.61,
-            "realtimeFactor": 0.5461,
-            "medianCallbackUs": 2702,
-            "p999CallbackUs": 5228,
-            "maxCallbackUs": 6191,
+            "cpuPercent": 88.31,
+            "realtimeFactor": 0.88312,
+            "medianCallbackUs": 4312,
+            "p999CallbackUs": 9351,
+            "maxCallbackUs": 11810.0,
             "callbacks": 150,
             "engineCallbacks": 3000,
-            "deadlineMisses": 1,
-            "cpuTimeDeadlineMisses": 1,
+            "deadlineMisses": 20,
+            "cpuTimeDeadlineMisses": 20,
             "callbackBudgetUs": 5333,
             "activeVoicesAtEnd": 840,
             "voices": 42,
@@ -3501,15 +3501,15 @@
             "detail": "20 x (24 piano @ 24 modes + 6 mallet + 6 membrane + 6 pluck + Hall); 42 voices/instance, 840 active voices"
           },
           "twenty_instances_56v_stress_b256": {
-            "cpuPercent": 80.58,
-            "realtimeFactor": 0.80578,
-            "medianCallbackUs": 4041,
-            "p999CallbackUs": 8379,
-            "maxCallbackUs": 9875,
+            "cpuPercent": 105.2,
+            "realtimeFactor": 1.0519,
+            "medianCallbackUs": 5300,
+            "p999CallbackUs": 8839,
+            "maxCallbackUs": 9975,
             "callbacks": 150,
             "engineCallbacks": 3000,
-            "deadlineMisses": 5,
-            "cpuTimeDeadlineMisses": 5,
+            "deadlineMisses": 68,
+            "cpuTimeDeadlineMisses": 68,
             "callbackBudgetUs": 5333,
             "activeVoicesAtEnd": 1120,
             "voices": 56,
@@ -3517,11 +3517,11 @@
             "detail": "Stress comparison: 20 x (32 piano @ 32 modes + 8 mallet + 8 membrane + 8 pluck + Hall); 56 voices/instance, 1120 active voices"
           },
           "whole_subset_64p16p_b128": {
-            "cpuPercent": 6.641,
-            "realtimeFactor": 0.066405,
-            "medianCallbackUs": 174.5,
-            "p999CallbackUs": 238.7,
-            "maxCallbackUs": 271.3,
+            "cpuPercent": 8.422,
+            "realtimeFactor": 0.084215,
+            "medianCallbackUs": 216.8,
+            "p999CallbackUs": 418.2,
+            "maxCallbackUs": 2044,
             "callbacks": 563,
             "engineCallbacks": 563,
             "deadlineMisses": 0,
@@ -3533,11 +3533,11 @@
             "detail": ""
           },
           "whole_subset_96p16p_b128": {
-            "cpuPercent": 8.861,
-            "realtimeFactor": 0.088613,
-            "medianCallbackUs": 232.9,
-            "p999CallbackUs": 288,
-            "maxCallbackUs": 300.4,
+            "cpuPercent": 10.71,
+            "realtimeFactor": 0.1071,
+            "medianCallbackUs": 278.5,
+            "p999CallbackUs": 511.1,
+            "maxCallbackUs": 684.5,
             "callbacks": 563,
             "engineCallbacks": 563,
             "deadlineMisses": 0,
@@ -3549,15 +3549,15 @@
             "detail": ""
           },
           "piano64_32m_48k_b128": {
-            "cpuPercent": 5.97,
-            "realtimeFactor": 0.0597,
-            "medianCallbackUs": 144,
-            "p999CallbackUs": 1042,
-            "maxCallbackUs": 2210,
+            "cpuPercent": 5.552,
+            "realtimeFactor": 0.055517,
+            "medianCallbackUs": 123.9,
+            "p999CallbackUs": 3206,
+            "maxCallbackUs": 3235,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "deadlineMisses": 0,
-            "cpuTimeDeadlineMisses": 0,
+            "deadlineMisses": 2,
+            "cpuTimeDeadlineMisses": 2,
             "callbackBudgetUs": 2667,
             "activeVoicesAtEnd": 64,
             "voices": 64,
@@ -3565,15 +3565,15 @@
             "detail": ""
           },
           "piano64_32m_96k_b128": {
-            "cpuPercent": 8.973,
-            "realtimeFactor": 0.089734,
-            "medianCallbackUs": 116.2,
-            "p999CallbackUs": 193.3,
-            "maxCallbackUs": 222,
+            "cpuPercent": 11.11,
+            "realtimeFactor": 0.11109,
+            "medianCallbackUs": 121.8,
+            "p999CallbackUs": 2164,
+            "maxCallbackUs": 2194,
             "callbacks": 1125,
             "engineCallbacks": 1125,
-            "deadlineMisses": 0,
-            "cpuTimeDeadlineMisses": 0,
+            "deadlineMisses": 12,
+            "cpuTimeDeadlineMisses": 12,
             "callbackBudgetUs": 1333,
             "activeVoicesAtEnd": 64,
             "voices": 64,
@@ -3581,11 +3581,11 @@
             "detail": ""
           },
           "piano64_32m_192k_b128": {
-            "cpuPercent": 17.83,
-            "realtimeFactor": 0.1783,
-            "medianCallbackUs": 116.2,
-            "p999CallbackUs": 189,
-            "maxCallbackUs": 295.8,
+            "cpuPercent": 18.76,
+            "realtimeFactor": 0.18758,
+            "medianCallbackUs": 121.9,
+            "p999CallbackUs": 191.4,
+            "maxCallbackUs": 192.8,
             "callbacks": 2250,
             "engineCallbacks": 2250,
             "deadlineMisses": 0,
@@ -3597,15 +3597,15 @@
             "detail": ""
           },
           "piano96_32m_48k_b128": {
-            "cpuPercent": 8.648,
-            "realtimeFactor": 0.086481,
-            "medianCallbackUs": 222.1,
-            "p999CallbackUs": 634,
-            "maxCallbackUs": 805.7,
+            "cpuPercent": 7.404,
+            "realtimeFactor": 0.074039,
+            "medianCallbackUs": 183.7,
+            "p999CallbackUs": 2339,
+            "maxCallbackUs": 3575,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "deadlineMisses": 0,
-            "cpuTimeDeadlineMisses": 0,
+            "deadlineMisses": 1,
+            "cpuTimeDeadlineMisses": 1,
             "callbackBudgetUs": 2667,
             "activeVoicesAtEnd": 96,
             "voices": 96,
@@ -3613,15 +3613,15 @@
             "detail": ""
           },
           "piano64_48m_48k_b128": {
-            "cpuPercent": 9.399,
-            "realtimeFactor": 0.093987,
-            "medianCallbackUs": 210.5,
-            "p999CallbackUs": 2591,
-            "maxCallbackUs": 3566,
+            "cpuPercent": 5.507,
+            "realtimeFactor": 0.055067,
+            "medianCallbackUs": 144,
+            "p999CallbackUs": 220.9,
+            "maxCallbackUs": 231.6,
             "callbacks": 750,
             "engineCallbacks": 750,
-            "deadlineMisses": 1,
-            "cpuTimeDeadlineMisses": 1,
+            "deadlineMisses": 0,
+            "cpuTimeDeadlineMisses": 0,
             "callbackBudgetUs": 2667,
             "activeVoicesAtEnd": 64,
             "voices": 64,
@@ -3629,11 +3629,11 @@
             "detail": ""
           },
           "reverb_hall_48k_b128": {
-            "cpuPercent": 0.5179,
-            "realtimeFactor": 0.0051787,
-            "medianCallbackUs": 13.42,
-            "p999CallbackUs": 27.27,
-            "maxCallbackUs": 44.82,
+            "cpuPercent": 0.5293,
+            "realtimeFactor": 0.0052931,
+            "medianCallbackUs": 13.78,
+            "p999CallbackUs": 28.83,
+            "maxCallbackUs": 38.19,
             "callbacks": 2250,
             "engineCallbacks": 2250,
             "deadlineMisses": 0,
@@ -3645,11 +3645,11 @@
             "detail": ""
           },
           "pluck24_48k_b128": {
-            "cpuPercent": 0.4254,
-            "realtimeFactor": 0.0042543,
-            "medianCallbackUs": 10.98,
-            "p999CallbackUs": 27.22,
-            "maxCallbackUs": 33.85,
+            "cpuPercent": 0.7833,
+            "realtimeFactor": 0.0078325,
+            "medianCallbackUs": 19.02,
+            "p999CallbackUs": 207,
+            "maxCallbackUs": 299.9,
             "callbacks": 750,
             "engineCallbacks": 750,
             "deadlineMisses": 0,
@@ -3696,18 +3696,18 @@
       },
       "footprintBytes": {
         "target42v24m": {
-          "engineTotal": 1573388,
-          "piano": 117880,
-          "mallet": 51176,
-          "membrane": 52080,
-          "pluck": 627760,
+          "engineTotal": 1699212,
+          "piano": 235640,
+          "mallet": 53416,
+          "membrane": 54768,
+          "pluck": 630896,
           "reverb": 441868,
           "noteStacksAndScratch": 282624
         },
         "stress56v32m": {
-          "engineTotal": 1707212
+          "engineTotal": 1863628
         },
-        "fleet20TargetMiB": 30.01
+        "fleet20TargetMiB": 32.41
       },
       "scenarios": [
         {
@@ -3724,23 +3724,23 @@
           "audioSeconds": 0.8,
           "sampleRate": 48000,
           "bufferSize": 256,
-          "cpuPercent": 56.93,
+          "cpuPercent": 82.58,
           "cpuPercentRuns": [
-            53.4,
-            56.93,
-            65.14
+            80.78,
+            82.58,
+            93.04
           ],
-          "realtimeFactor": 0.56927,
-          "medianCallbackUs": 2847,
-          "p999CallbackUs": 5441,
-          "maxCallbackUs": 7177,
+          "realtimeFactor": 0.82576,
+          "medianCallbackUs": 4148,
+          "p999CallbackUs": 8021,
+          "maxCallbackUs": 8023,
           "callbackBudgetUs": 5333,
-          "cpuTimeDeadlineMisses": 2,
+          "cpuTimeDeadlineMisses": 12,
           "callbacks": 150,
           "engineCallbacks": 3000,
           "activeVoicesAtEnd": 840,
           "steals": 0,
-          "peak": 0.3194,
+          "peak": 0.31006,
           "finite": true
         },
         {
@@ -3757,23 +3757,23 @@
           "audioSeconds": 0.8,
           "sampleRate": 48000,
           "bufferSize": 256,
-          "cpuPercent": 51.68,
+          "cpuPercent": 76.71,
           "cpuPercentRuns": [
-            50.82,
-            51.68,
-            54.07
+            73.6,
+            76.71,
+            80.73
           ],
-          "realtimeFactor": 0.51677,
-          "medianCallbackUs": 126.8,
-          "p999CallbackUs": 2200,
-          "maxCallbackUs": 3187,
+          "realtimeFactor": 0.76705,
+          "medianCallbackUs": 173.7,
+          "p999CallbackUs": 2507,
+          "maxCallbackUs": 4257,
           "callbackBudgetUs": 5333,
           "cpuTimeDeadlineMisses": 0,
           "callbacks": 3000,
           "engineCallbacks": 3000,
           "activeVoicesAtEnd": 840,
           "steals": 0,
-          "peak": 1.5842,
+          "peak": 1.8398,
           "finite": true
         },
         {
@@ -3790,23 +3790,23 @@
           "audioSeconds": 0.8,
           "sampleRate": 48000,
           "bufferSize": 256,
-          "cpuPercent": 76.36,
+          "cpuPercent": 120.4,
           "cpuPercentRuns": [
-            74.45,
-            76.36,
-            77.52
+            112.8,
+            120.4,
+            123.6
           ],
-          "realtimeFactor": 0.76361,
-          "medianCallbackUs": 3973,
-          "p999CallbackUs": 5589,
-          "maxCallbackUs": 5826,
+          "realtimeFactor": 1.2041,
+          "medianCallbackUs": 6091,
+          "p999CallbackUs": 11350.0,
+          "maxCallbackUs": 11520.0,
           "callbackBudgetUs": 5333,
-          "cpuTimeDeadlineMisses": 2,
+          "cpuTimeDeadlineMisses": 125,
           "callbacks": 150,
           "engineCallbacks": 3000,
           "activeVoicesAtEnd": 1120,
           "steals": 0,
-          "peak": 0.40973,
+          "peak": 0.49804,
           "finite": true
         },
         {
@@ -3823,23 +3823,23 @@
           "audioSeconds": 0.8,
           "sampleRate": 48000,
           "bufferSize": 256,
-          "cpuPercent": 94.36,
+          "cpuPercent": 102.5,
           "cpuPercentRuns": [
-            92.82,
-            94.36,
+            97.72,
+            102.5,
             115.4
           ],
-          "realtimeFactor": 0.94365,
-          "medianCallbackUs": 211.7,
-          "p999CallbackUs": 1996,
-          "maxCallbackUs": 14320.0,
+          "realtimeFactor": 1.0252,
+          "medianCallbackUs": 228.9,
+          "p999CallbackUs": 3260,
+          "maxCallbackUs": 9219,
           "callbackBudgetUs": 5333,
-          "cpuTimeDeadlineMisses": 3,
+          "cpuTimeDeadlineMisses": 1,
           "callbacks": 3000,
           "engineCallbacks": 3000,
           "activeVoicesAtEnd": 1120,
           "steals": 0,
-          "peak": 1.9771,
+          "peak": 2.1333,
           "finite": true
         },
         {
@@ -3856,23 +3856,23 @@
           "audioSeconds": 0.8,
           "sampleRate": 48000,
           "bufferSize": 256,
-          "cpuPercent": 63.82,
+          "cpuPercent": 62.63,
           "cpuPercentRuns": [
-            56.93,
-            63.82,
-            71.16
+            57.9,
+            62.63,
+            65.85
           ],
-          "realtimeFactor": 0.63816,
-          "medianCallbackUs": 3077,
-          "p999CallbackUs": 7655,
-          "maxCallbackUs": 7866,
+          "realtimeFactor": 0.62629,
+          "medianCallbackUs": 2773,
+          "p999CallbackUs": 6588,
+          "maxCallbackUs": 9191,
           "callbackBudgetUs": 5333,
-          "cpuTimeDeadlineMisses": 10,
+          "cpuTimeDeadlineMisses": 13,
           "callbacks": 150,
           "engineCallbacks": 3000,
           "activeVoicesAtEnd": 640,
           "steals": 0,
-          "peak": 0.25034,
+          "peak": 0.26967,
           "finite": true
         },
         {
@@ -3889,23 +3889,23 @@
           "audioSeconds": 0.8,
           "sampleRate": 48000,
           "bufferSize": 256,
-          "cpuPercent": 8.93,
+          "cpuPercent": 9.134,
           "cpuPercentRuns": [
-            6.45,
-            8.93,
-            10.81
+            8.535,
+            9.134,
+            10.43
           ],
-          "realtimeFactor": 0.089302,
-          "medianCallbackUs": 374.7,
-          "p999CallbackUs": 2360,
-          "maxCallbackUs": 2409,
+          "realtimeFactor": 0.091345,
+          "medianCallbackUs": 445,
+          "p999CallbackUs": 2564,
+          "maxCallbackUs": 2567,
           "callbackBudgetUs": 5333,
           "cpuTimeDeadlineMisses": 0,
           "callbacks": 150,
           "engineCallbacks": 3000,
           "activeVoicesAtEnd": 160,
           "steals": 0,
-          "peak": 0.00022245,
+          "peak": 0.00060725,
           "finite": true
         },
         {
@@ -3922,23 +3922,23 @@
           "audioSeconds": 0.8,
           "sampleRate": 48000,
           "bufferSize": 256,
-          "cpuPercent": 10.4,
+          "cpuPercent": 15.15,
           "cpuPercentRuns": [
-            9.976,
-            10.4,
-            11.34
+            14.41,
+            15.15,
+            16.75
           ],
-          "realtimeFactor": 0.10402,
-          "medianCallbackUs": 488.9,
-          "p999CallbackUs": 1499,
-          "maxCallbackUs": 1691,
+          "realtimeFactor": 0.15153,
+          "medianCallbackUs": 779.7,
+          "p999CallbackUs": 1111,
+          "maxCallbackUs": 1457,
           "callbackBudgetUs": 5333,
           "cpuTimeDeadlineMisses": 0,
           "callbacks": 150,
           "engineCallbacks": 3000,
           "activeVoicesAtEnd": 160,
           "steals": 0,
-          "peak": 0.00015147,
+          "peak": 0.00012538,
           "finite": true
         },
         {
@@ -3955,23 +3955,23 @@
           "audioSeconds": 0.8,
           "sampleRate": 48000,
           "bufferSize": 256,
-          "cpuPercent": 3.347,
+          "cpuPercent": 7.151,
           "cpuPercentRuns": [
-            3.294,
-            3.347,
-            3.348
+            5.098,
+            7.151,
+            7.69
           ],
-          "realtimeFactor": 0.033466,
-          "medianCallbackUs": 158.1,
-          "p999CallbackUs": 329.3,
-          "maxCallbackUs": 331.4,
+          "realtimeFactor": 0.071506,
+          "medianCallbackUs": 269.2,
+          "p999CallbackUs": 3982,
+          "maxCallbackUs": 4485,
           "callbackBudgetUs": 5333,
           "cpuTimeDeadlineMisses": 0,
           "callbacks": 150,
           "engineCallbacks": 3000,
           "activeVoicesAtEnd": 160,
           "steals": 0,
-          "peak": 0.043697,
+          "peak": 0.057706,
           "finite": true
         },
         {
@@ -3988,16 +3988,16 @@
           "audioSeconds": 0.8,
           "sampleRate": 48000,
           "bufferSize": 256,
-          "cpuPercent": 12.43,
+          "cpuPercent": 17.98,
           "cpuPercentRuns": [
-            12.36,
-            12.43,
-            13
+            15.85,
+            17.98,
+            20.15
           ],
-          "realtimeFactor": 0.12426,
-          "medianCallbackUs": 660.2,
-          "p999CallbackUs": 875.1,
-          "maxCallbackUs": 1079,
+          "realtimeFactor": 0.17984,
+          "medianCallbackUs": 818.2,
+          "p999CallbackUs": 2832,
+          "maxCallbackUs": 2882,
           "callbackBudgetUs": 5333,
           "cpuTimeDeadlineMisses": 0,
           "callbacks": 150,
@@ -4010,12 +4010,12 @@
       ]
     },
     "memoryAndConfig": {
-      "rssBeforeEngineMb": 3.91016,
-      "rssAfterIdleEngineMb": 7.89453,
-      "idleEngineDeltaMb": 3.98438,
-      "configSwitchMeanMs": 0.00679246,
-      "presetLoadMeanMs": 0.0258767,
-      "presetLoadMaxMs": 0.17391,
+      "rssBeforeEngineMb": 3.85938,
+      "rssAfterIdleEngineMb": 8.375,
+      "idleEngineDeltaMb": 4.51562,
+      "configSwitchMeanMs": 0.00478599,
+      "presetLoadMeanMs": 0.0254626,
+      "presetLoadMaxMs": 1.79236,
       "presetLoadCount": 300,
       "presetLoadLimitMs": 100.0
     }

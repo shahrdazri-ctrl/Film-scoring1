@@ -276,6 +276,185 @@ void testPercussionAndPluckBasics() {
     }
 }
 
+void testRealismFeatures() {
+    std::cout << "Realism features\n";
+    {
+        BodyResonator body;
+        body.prepare(48000.0);
+        const BodyResonanceSpec specs[5] = {
+            {200.0, 2.0, 0.5f},
+            {30000.0, 1.0, 0.5f},
+            {400.0, 0.0, 0.5f},
+            {800.0, 1.5, 0.3f},
+            {900.0, 1.0, 0.3f},
+        };
+        body.configure(specs, 5, 0.2f);
+        check(body.bandCount() == 2, "body resonator skips invalid bands and clamps to four");
+        const BodyResonanceSpec extra[6] = {
+            {-10.0, 1.0, 0.5f}, {30000.0, 1.0, 0.5f}, {400.0, 0.0, 0.5f},
+            {500.0, 1.0, std::numeric_limits<float>::quiet_NaN()}, {200.0, 2.0, 0.5f}, {800.0, 1.5, 0.3f},
+        };
+        body.configure(extra, 4, 0.2f);
+        const int badAccepted = body.bandCount();
+        body.configure(extra + 4, 2, 0.2f);
+        check(badAccepted == 0 && body.bandCount() == 2,
+              "body resonator rejects negative, out-of-band, zero-Q and NaN bands");
+        bool finite = true;
+        float prev = 0.0f;
+        for (int i = 0; i < 2000; ++i) {
+            const float x = (i == 0) ? 1.0f : 0.0f;
+            prev = body.process(x);
+            finite = finite && std::isfinite(prev);
+        }
+        check(finite, "body resonator impulse response finite");
+        body.reset();
+        const float afterReset = body.process(0.0f);
+        const float afterReset2 = body.process(0.0f);
+        check(std::fabs(afterReset) < 1.0e-9f && std::fabs(afterReset2) < 1.0e-9f,
+              "body resonator reset clears filter state");
+        const BodyResonanceSpec drySpec{200.0, 2.0, 0.5f};
+        body.configure(&drySpec, 1, 0.0f);
+        check(body.process(0.37f) == 0.37f, "body resonator with zero mix is transparent");
+        body.configure(nullptr, 0, 0.5f);
+        check(body.bandCount() == 0 && body.process(0.25f) == 0.25f,
+              "body resonator empty config passes input through");
+    }
+    {
+        FeltPianoVoice voice;
+        voice.prepare(48000.0);
+        FeltPianoParams params{};
+        voice.start(1, 60, 0.8f, params);
+        check(voice.mainModeCount() == 32 && voice.twinModeCount() == 8,
+              "full piano builds 32 main partials plus 8 unison twins");
+        std::vector<float> l(static_cast<size_t>(framesAt(48000.0, 0.25)), 0.0f);
+        std::vector<float> r(l.size(), 0.0f);
+        for (size_t pos = 0; pos < l.size(); pos += 256) {
+            voice.addSamples(l.data() + pos, r.data() + pos,
+                             static_cast<int>(std::min<size_t>(256, l.size() - pos)));
+        }
+        double sideEnergy = 0.0;
+        for (size_t i = 0; i < l.size(); ++i) {
+            const double side = 0.5 * (static_cast<double>(l[i]) - static_cast<double>(r[i]));
+            sideEnergy += side * side;
+        }
+        check(sideEnergy > 1.0e-8, "piano unison twins and pan produce stereo width");
+        FeltPianoParams probe{};
+        probe.modes = 1;
+        probe.hammerNoise = false;
+        voice.start(2, 60, 0.8f, probe);
+        check(voice.mainModeCount() == 1 && voice.twinModeCount() == 0,
+              "single-mode piano probes stay single-mode with no twins");
+    }
+    {
+        MalletVoice soft;
+        MalletVoice hard;
+        soft.prepare(48000.0);
+        hard.prepare(48000.0);
+        MalletParams p{};
+        p.hardness = 0.15f;
+        soft.start(1, 60, 0.9f, p);
+        p.hardness = 0.95f;
+        hard.start(2, 60, 0.9f, p);
+        check(soft.modalModeCount() == 18 && hard.modalModeCount() == 18,
+              "mallet uses all 18 partial/doublet modes at C4");
+        std::vector<float> ls(2048, 0.0f), rs(2048, 0.0f), lh(2048, 0.0f), rh(2048, 0.0f);
+        soft.addSamples(ls.data(), rs.data(), 2048);
+        hard.addSamples(lh.data(), rh.data(), 2048);
+        check(countNonFinite(ls, rs) == 0 && countNonFinite(lh, rh) == 0 &&
+                  peakBoth(ls, rs) > 0.0 && peakBoth(lh, rh) > 0.0,
+              "soft and hard mallet voices are finite and audible");
+        double softDelta = 0.0;
+        double hardDelta = 0.0;
+        double softEnergy = 0.0;
+        double hardEnergy = 0.0;
+        for (int i = 1; i < 2048; ++i) {
+            softDelta += std::fabs(ls[i] - ls[i - 1]) + std::fabs(rs[i] - rs[i - 1]);
+            hardDelta += std::fabs(lh[i] - lh[i - 1]) + std::fabs(rh[i] - rh[i - 1]);
+            softEnergy += ls[i] * ls[i] + rs[i] * rs[i];
+            hardEnergy += lh[i] * lh[i] + rh[i] * rh[i];
+        }
+        const double softBrightness = softDelta / std::sqrt(std::max(softEnergy, 1.0e-18));
+        const double hardBrightness = hardDelta / std::sqrt(std::max(hardEnergy, 1.0e-18));
+        check(hardBrightness > softBrightness * 1.15,
+              "hard mallet produces a brighter strike than a soft mallet");
+    }
+    {
+        MembraneVoice voice;
+        voice.prepare(48000.0);
+        MembraneParams params{};
+        voice.start(1, 48, 0.8f, params);
+        check(voice.modalModeCount() == 24, "membrane builds 16 modes plus 8 split doublets");
+        check(voice.pitchGlideActive(), "membrane tension glide active at note start");
+        const double target = voice.targetPitchRatio();
+        check(voice.modalPitchRatio() > target, "membrane modal bank starts sharp of target");
+        const int total = static_cast<int>(framesAt(48000.0, 0.090));
+        std::vector<float> l(static_cast<size_t>(total), 0.0f), r(static_cast<size_t>(total), 0.0f);
+        for (int pos = 0; pos < total; pos += 128) {
+            voice.addSamples(l.data() + pos, r.data() + pos, std::min(128, total - pos));
+        }
+        check(!voice.pitchGlideActive(), "membrane tension glide ends after 50 ms");
+        check(std::fabs(voice.modalPitchRatio() - target) < 1.0e-12,
+              "membrane modal bank settles at exact tuned pitch");
+        check(countNonFinite(l, r) == 0 && peakBoth(l, r) > 0.0, "gliding membrane output finite");
+        voice.setPitchRatio(1.01);
+        check(std::fabs(voice.modalPitchRatio() - 1.01) < 1.0e-12 &&
+                  std::fabs(voice.targetPitchRatio() - 1.01) < 1.0e-12,
+              "membrane live retune updates modal bank and target");
+    }
+    {
+        PluckedStringVoice voice;
+        voice.prepare(48000.0);
+        PluckedStringParams params{};
+        voice.start(1, 60, 0.7f, params);
+        check(voice.tensionGlideActive(), "pluck tension glide active at note start");
+        float earlyL[64] = {};
+        float earlyR[64] = {};
+        voice.addSamples(earlyL, earlyR, 64);
+        double earlyPeak = 0.0;
+        for (int i = 0; i < 64; ++i) {
+            earlyPeak = std::max(earlyPeak, static_cast<double>(std::fabs(earlyL[i])));
+        }
+        check(earlyPeak > 1.0e-5, "pluck direct pick/finger transient sounds before first loop period");
+        std::vector<float> l(static_cast<size_t>(framesAt(48000.0, 0.070)), 0.0f);
+        std::vector<float> r(l.size(), 0.0f);
+        for (size_t pos = 0; pos < l.size(); pos += 256) {
+            voice.addSamples(l.data() + pos, r.data() + pos,
+                             static_cast<int>(std::min<size_t>(256, l.size() - pos)));
+        }
+        check(!voice.tensionGlideActive(), "pluck tension glide ends after 50 ms");
+        voice.start(2, 60, 0.7f, params);
+        voice.setPitchRatio(1.012);
+        check(!voice.tensionGlideActive() && std::fabs(voice.targetPitchRatio() - 1.012) < 1.0e-9,
+              "pluck live retune cancels the attack glide");
+
+        voice.startCleanPathProbe(440.0, 0.25, 2.0, params);
+        check(voice.isCleanPathProbe() && !voice.tensionGlideActive(),
+              "plucked-string clean-path probe bypasses tension glide");
+        std::vector<float> cl(4800, 0.0f), cr(4800, 0.0f);
+        voice.addSamples(cl.data(), cr.data(), 4800);
+        bool identical = true;
+        for (int i = 0; i < 4800; ++i) {
+            identical = identical && (cl[i] == cr[i]);
+        }
+        check(countNonFinite(cl, cr) == 0 && peakBoth(cl, cr) > 0.05 && identical,
+              "clean-path probe stays dual-mono and finite");
+    }
+    {
+        FeltPianoVoice silent;
+        silent.prepare(48000.0);
+        FeltPianoParams params;
+        params.outputLevel = 0.0f;
+        params.hammerNoise = false;
+        silent.start(1, 60, 0.9f, params);
+        std::vector<float> l(2400, 0.0f), r(2400, 0.0f);
+        silent.addSamples(l.data(), r.data(), 1200);
+        silent.release();
+        silent.addSamples(l.data() + 1200, r.data() + 1200, 1200);
+        check(peakBoth(l, r) == 0.0,
+              "piano with outputLevel 0 and hammerNoise off emits no hammer or release noise");
+    }
+}
+
 void testPluckLoopStability() {
     std::cout << "Pluck waveguide stability\n";
     const double rates[4] = {44100.0, 48000.0, 96000.0, 192000.0};
@@ -2148,6 +2327,7 @@ int main(int argc, char** argv) {
     std::cout << "film_core_tests\n";
     testModalBank();
     testFeltPiano();
+    testRealismFeatures();
     testPercussionAndPluckBasics();
     testPluckLoopStability();
     testPluckHighRegister();
