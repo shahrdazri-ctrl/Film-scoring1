@@ -754,6 +754,565 @@ StressResult runStress200Nps() {
     return result;
 }
 
+// --- Tuning, pitch-bend, preset, and macro checks ---------------------------
+
+std::vector<double> monoWindow(const std::vector<float>& left, const std::vector<float>& right,
+                               double sampleRate, double startSeconds, double endSeconds) {
+    const size_t n = std::min(left.size(), right.size());
+    const size_t a = std::min(n, static_cast<size_t>(std::llround(std::max(0.0, startSeconds) * sampleRate)));
+    const size_t b = std::min(n, static_cast<size_t>(std::llround(std::max(0.0, endSeconds) * sampleRate)));
+    std::vector<double> seg;
+    if (b <= a) {
+        return seg;
+    }
+    seg.resize(b - a);
+    for (size_t i = a; i < b; ++i) {
+        seg[i - a] = 0.5 * (static_cast<double>(left[i]) + static_cast<double>(right[i]));
+    }
+    return seg;
+}
+
+double measureZeroCrossHz(const std::vector<float>& left, const std::vector<float>& right,
+                          double sampleRate, double startSeconds, double endSeconds) {
+    const std::vector<double> seg = monoWindow(left, right, sampleRate, startSeconds, endSeconds);
+    if (seg.size() < 4) {
+        return 0.0;
+    }
+    double first = 0.0;
+    double last = 0.0;
+    int count = 0;
+    for (size_t i = 0; i + 1 < seg.size(); ++i) {
+        const double a = seg[i];
+        const double b = seg[i + 1];
+        if (a < 0.0 && b >= 0.0) {
+            const double frac = -a / (b - a);
+            const double t = (static_cast<double>(i) + frac) / sampleRate;
+            if (count == 0) {
+                first = t;
+            }
+            last = t;
+            ++count;
+        }
+    }
+    if (count < 2 || last <= first) {
+        return 0.0;
+    }
+    return static_cast<double>(count - 1) / (last - first);
+}
+
+double windowedToneMagnitude(const std::vector<double>& seg, double sampleRate, double frequencyHz) {
+    const size_t n = seg.size();
+    if (n < 8 || !(frequencyHz > 0.0)) {
+        return 0.0;
+    }
+    const double phaseStep = kTwoPi * frequencyHz / sampleRate;
+    const double hannStep = kTwoPi / static_cast<double>(n - 1);
+    double re = 0.0;
+    double im = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        const double w = 0.5 - 0.5 * std::cos(hannStep * static_cast<double>(i));
+        const double phase = phaseStep * static_cast<double>(i);
+        re += seg[i] * w * std::cos(phase);
+        im -= seg[i] * w * std::sin(phase);
+    }
+    return std::sqrt(re * re + im * im);
+}
+
+// Golden-section search for the Hann-windowed DTFT peak within +/- centsRange
+// of expectedHz. Used for chords and harmonic (pluck) tones where zero
+// crossings alone are not reliable.
+double measureTonePeakHz(const std::vector<float>& left, const std::vector<float>& right,
+                         double sampleRate, double startSeconds, double endSeconds,
+                         double expectedHz, double centsRange = 25.0) {
+    const std::vector<double> seg = monoWindow(left, right, sampleRate, startSeconds, endSeconds);
+    if (seg.size() < 8 || !(expectedHz > 0.0)) {
+        return 0.0;
+    }
+    double a = std::log(expectedHz) - centsRange * std::log(2.0) / 1200.0;
+    double b = std::log(expectedHz) + centsRange * std::log(2.0) / 1200.0;
+    const double ratio = 0.6180339887498949;
+    double c = b - ratio * (b - a);
+    double d = a + ratio * (b - a);
+    double fc = windowedToneMagnitude(seg, sampleRate, std::exp(c));
+    double fd = windowedToneMagnitude(seg, sampleRate, std::exp(d));
+    for (int iter = 0; iter < 46; ++iter) {
+        if (fc > fd) {
+            b = d;
+            d = c;
+            fd = fc;
+            c = b - ratio * (b - a);
+            fc = windowedToneMagnitude(seg, sampleRate, std::exp(c));
+        } else {
+            a = c;
+            c = d;
+            fc = fd;
+            d = a + ratio * (b - a);
+            fd = windowedToneMagnitude(seg, sampleRate, std::exp(d));
+        }
+    }
+    return std::exp(0.5 * (a + b));
+}
+
+EngineConfig singleModePianoConfig() {
+    EngineConfig cfg;
+    cfg.sampleRate = kSr;
+    cfg.pianoVoices = 8;
+    cfg.malletVoices = 2;
+    cfg.membraneVoices = 2;
+    cfg.pluckVoices = 4;
+    cfg.reverbEnabled = false;
+    cfg.piano.modes = 1;
+    cfg.piano.hammerNoise = false;
+    cfg.piano.outputLevel = 0.8f;
+    cfg.mallet.outputLevel = 0.8f;
+    cfg.membrane.outputLevel = 0.8f;
+    cfg.pluck.outputLevel = 0.8f;
+    return cfg;
+}
+
+struct RetuneNoteResult {
+    int midi = 0;
+    double beforeHz = 0.0;
+    double afterHz = 0.0;
+    double expectedShiftCents = 0.0;
+    double measuredShiftCents = 0.0;
+    double errorCents = 0.0;
+    bool pass = false;
+};
+
+struct TunedNoteResult {
+    std::string lane;
+    int midi = 0;
+    double expectedHz = 0.0;
+    double measuredHz = 0.0;
+    double errorCents = 0.0;
+    bool pass = false;
+};
+
+struct PolyphonicRetuneResult {
+    bool pass = false;
+    bool livePass = false;
+    double liveWorstErrorCents = 0.0;
+    int liveActiveVoices = 0;
+    double livePeak = 0.0;
+    size_t liveNonFinite = 0;
+    std::vector<RetuneNoteResult> notes;
+    bool tunedPass = false;
+    double worstTunedErrorCents = 0.0;
+    std::vector<TunedNoteResult> tunedNotes;
+    bool allLanesFinite = false;
+    double allLanesPeak = 0.0;
+};
+
+PolyphonicRetuneResult runPolyphonicRetuneCheck() {
+    PolyphonicRetuneResult result;
+    const TuningTable table = TuningTable::QuarterCommaMeantone;
+
+    // (a) Live polyphonic retuning: a held four-note single-mode piano chord
+    // is retuned mid-render from 12-TET to quarter-comma meantone.
+    {
+        EngineConfig cfg = singleModePianoConfig();
+        PrototypeEngine engine(cfg);
+        const int chord[4] = {60, 64, 67, 72};
+        for (int midi : chord) {
+            engine.scheduleNoteOn(0, kLanePiano, midi, 1.0f);
+        }
+        std::vector<float> l1;
+        std::vector<float> r1;
+        std::vector<float> l2;
+        std::vector<float> r2;
+        renderToVectors(engine, framesAt(kSr, 0.75), 128, l1, r1);
+        engine.setTuningTable(table);
+        renderToVectors(engine, framesAt(kSr, 0.75), 128, l2, r2);
+        std::vector<float> left = l1;
+        std::vector<float> right = r1;
+        left.insert(left.end(), l2.begin(), l2.end());
+        right.insert(right.end(), r2.begin(), r2.end());
+        result.liveActiveVoices = engine.activeVoiceCount(kLanePiano);
+        result.livePeak = peakBoth(left, right);
+        result.liveNonFinite = countNonFinite(left, right) + (engine.reverb().isStateFinite() ? 0 : 1);
+        bool ok = result.liveNonFinite == 0 && result.liveActiveVoices == 4 &&
+                  std::isfinite(result.livePeak);
+        for (int midi : chord) {
+            RetuneNoteResult note;
+            note.midi = midi;
+            note.expectedShiftCents = tuningCentsOffset(table, midi);
+            const double f12 = midiToHz(static_cast<double>(midi));
+            const double expectedAfter = f12 * tuningRatio(table, midi);
+            note.beforeHz = measureTonePeakHz(left, right, kSr, 0.15, 0.65, f12);
+            note.afterHz = measureTonePeakHz(left, right, kSr, 0.95, 1.45, expectedAfter);
+            note.measuredShiftCents = (note.beforeHz > 0.0 && note.afterHz > 0.0)
+                ? 1200.0 * std::log2(note.afterHz / note.beforeHz) : 0.0;
+            note.errorCents = std::fabs(note.measuredShiftCents - note.expectedShiftCents);
+            note.pass = note.beforeHz > 0.0 && note.afterHz > 0.0 && std::isfinite(note.errorCents) &&
+                        note.errorCents <= 1.0;
+            result.liveWorstErrorCents = std::max(result.liveWorstErrorCents, note.errorCents);
+            ok = ok && note.pass;
+            result.notes.push_back(note);
+        }
+        result.livePass = ok;
+    }
+
+    // (b) Tuned notes through the built 12-TET-validated voices.
+    {
+        auto addTuned = [&](const std::string& laneName, int midi, PrototypeEngine& engine) {
+            engine.setTuningTable(table);
+            engine.scheduleNoteOn(0, laneName == "piano" ? kLanePiano : kLanePluck, midi, 1.0f);
+            std::vector<float> left;
+            std::vector<float> right;
+            renderToVectors(engine, framesAt(kSr, 1.0), 128, left, right);
+            TunedNoteResult note;
+            note.lane = laneName;
+            note.midi = midi;
+            note.expectedHz = tuningFrequencyHz(table, midi);
+            const double start = laneName == "pluck" ? 0.15 : 0.10;
+            const double end = 0.95;
+            note.measuredHz = measureTonePeakHz(left, right, kSr, start, end, note.expectedHz);
+            note.errorCents = (note.measuredHz > 0.0)
+                ? centsBetween(note.measuredHz, note.expectedHz) : 3600.0;
+            const double limit = laneName == "piano" ? 0.5 : 1.0;
+            note.pass = countNonFinite(left, right) == 0 && note.measuredHz > 0.0 &&
+                        std::isfinite(note.errorCents) && std::fabs(note.errorCents) <= limit;
+            result.worstTunedErrorCents = std::max(result.worstTunedErrorCents, std::fabs(note.errorCents));
+            result.tunedNotes.push_back(note);
+        };
+        {
+            EngineConfig cfg = singleModePianoConfig();
+            PrototypeEngine engine(cfg);
+            addTuned("piano", 60, engine);
+        }
+        {
+            EngineConfig cfg = singleModePianoConfig();
+            PrototypeEngine engine(cfg);
+            addTuned("pluck", 60, engine);
+        }
+        result.tunedPass = result.tunedNotes.size() == 2;
+        for (const auto& n : result.tunedNotes) {
+            result.tunedPass = result.tunedPass && n.pass;
+        }
+    }
+
+    // (c) Every lane accepts a tuned note and stays finite.
+    {
+        EngineConfig cfg = singleModePianoConfig();
+        PrototypeEngine engine(cfg);
+        engine.setTuningTable(TuningTable::FiveLimitJust);
+        engine.scheduleNoteOn(0, kLanePiano, 60, 0.9f);
+        engine.scheduleNoteOn(0, kLaneMallet, 60, 0.9f);
+        engine.scheduleNoteOn(0, kLaneMembrane, 48, 0.9f);
+        engine.scheduleNoteOn(0, kLanePluck, 60, 0.9f);
+        std::vector<float> left;
+        std::vector<float> right;
+        renderToVectors(engine, framesAt(kSr, 0.5), 128, left, right);
+        result.allLanesPeak = peakBoth(left, right);
+        const size_t nonFinite = countNonFinite(left, right) + (engine.reverb().isStateFinite() ? 0 : 1);
+        bool active = true;
+        for (int lane = 0; lane < kLaneCount; ++lane) {
+            active = active && engine.activeVoiceCount(lane) > 0;
+        }
+        result.allLanesFinite = nonFinite == 0 && std::isfinite(result.allLanesPeak) &&
+                                result.allLanesPeak > 0.0 && result.allLanesPeak < 50.0 && active;
+    }
+
+    result.pass = result.livePass && result.tunedPass && result.allLanesFinite;
+    return result;
+}
+
+struct BendTrackResult {
+    int midi = 60;
+    double bendSemitones = 0.0;
+    double expectedHz = 0.0;
+    double measuredHz = 0.0;
+    double errorCents = 0.0;
+    double preBendErrorCents = 0.0;
+    bool pass = false;
+};
+
+struct MpeBendResult {
+    bool pass = false;
+    int rangeSemitones = 48;
+    std::vector<BendTrackResult> tracking;
+    double worstAbsCents = 0.0;
+    bool pluckBendFinite = false;
+};
+
+MpeBendResult runMpePitchBendCheck() {
+    MpeBendResult result;
+    auto runTracked = [&](float bend, double renderSeconds, double preStart, double preEnd,
+                          double postStart, double postEnd) {
+        EngineConfig cfg = singleModePianoConfig();
+        PrototypeEngine engine(cfg);
+        engine.scheduleNoteOn(0, kLanePiano, 60, 1.0f);
+        engine.schedulePitchBend(framesAt(kSr, 0.10), kLanePiano, 60, bend);
+        std::vector<float> left;
+        std::vector<float> right;
+        renderToVectors(engine, framesAt(kSr, renderSeconds), 128, left, right);
+        BendTrackResult t;
+        t.midi = 60;
+        t.bendSemitones = static_cast<double>(bend);
+        const double baseHz = midiToHz(60.0);
+        t.expectedHz = baseHz * std::exp2(static_cast<double>(bend) / 12.0);
+        const double measuredPre = measureZeroCrossHz(left, right, kSr, preStart, preEnd);
+        t.preBendErrorCents = (measuredPre > 0.0) ? std::fabs(centsBetween(measuredPre, baseHz)) : 3600.0;
+        t.measuredHz = measureZeroCrossHz(left, right, kSr, postStart, postEnd);
+        t.errorCents = (t.measuredHz > 0.0) ? std::fabs(centsBetween(t.measuredHz, t.expectedHz)) : 3600.0;
+        const size_t nonFinite = countNonFinite(left, right);
+        t.pass = nonFinite == 0 && std::isfinite(t.errorCents) && t.errorCents <= 1.0 &&
+                 std::isfinite(t.preBendErrorCents) && t.preBendErrorCents <= 1.0 &&
+                 engine.pendingEventCount() == 0;
+        result.worstAbsCents = std::max(result.worstAbsCents, t.errorCents);
+        result.tracking.push_back(t);
+    };
+    runTracked(48.0f, 1.2, 0.02, 0.09, 0.5, 1.1);
+    runTracked(-48.0f, 1.8, 0.02, 0.09, 0.8, 1.7);
+
+    bool pluckOk = true;
+    for (float bend : {48.0f, -48.0f}) {
+        EngineConfig cfg = singleModePianoConfig();
+        PrototypeEngine engine(cfg);
+        engine.scheduleNoteOn(0, kLanePluck, 60, 0.9f);
+        engine.schedulePitchBend(framesAt(kSr, 0.05), kLanePluck, 60, bend);
+        std::vector<float> left;
+        std::vector<float> right;
+        renderToVectors(engine, framesAt(kSr, 0.5), 128, left, right);
+        const double peak = peakBoth(left, right);
+        pluckOk = pluckOk && countNonFinite(left, right) == 0 && std::isfinite(peak) && peak > 0.0 &&
+                  peak < 50.0 && engine.pendingEventCount() == 0;
+    }
+    result.pluckBendFinite = pluckOk;
+    bool trackingOk = result.tracking.size() == 2;
+    for (const auto& t : result.tracking) {
+        trackingOk = trackingOk && t.pass;
+    }
+    result.pass = trackingOk && result.pluckBendFinite;
+    return result;
+}
+
+struct RapidStressResult {
+    bool pass = false;
+    int notes = 1600;
+    int bendEvents = 0;
+    int presetSwitches = 0;
+    int macroChanges = 0;
+    double durationSeconds = 10.0;
+    double peak = 0.0;
+    size_t nonFinite = 0;
+    bool allEventsApplied = false;
+    uint64_t allocations = 0;
+    int activeVoices = 0;
+    uint64_t steals = 0;
+};
+
+RapidStressResult runStressMpeBendsAndMacros() {
+    EngineConfig cfg;
+    cfg.sampleRate = kSr;
+    cfg.pianoVoices = 24;
+    cfg.malletVoices = 12;
+    cfg.membraneVoices = 12;
+    cfg.pluckVoices = 12;
+    cfg.piano.modes = 24;
+    cfg.reverbEnabled = true;
+    cfg.reverbWet = 0.24f;
+    cfg.reverb = makeHallConfig();
+    PrototypeEngine engine(cfg);
+
+    SplitMix64 rng(0x57E5500DULL);
+    const int kNotes = 1600;
+    const double stepSeconds = 0.005;
+    const int scalePiano[8] = {48, 53, 55, 57, 60, 62, 64, 67};
+    for (int k = 0; k < kNotes; ++k) {
+        const double t = static_cast<double>(k) * stepSeconds + 0.0004 * static_cast<double>(rng.unipolar());
+        const uint64_t start = framesAt(kSr, t);
+        const int lane = k % 4;
+        int midi = 60;
+        if (lane == 0) {
+            midi = ((k / 4) % 5 == 0) ? 60 : scalePiano[rng.next() % 8];
+        } else if (lane == 1) {
+            midi = 60 + static_cast<int>(rng.next() % 25);
+        } else if (lane == 2) {
+            midi = 34 + static_cast<int>(rng.next() % 24);
+        } else {
+            midi = 40 + static_cast<int>(rng.next() % 30);
+        }
+        const float velocity = 0.25f + 0.65f * rng.unipolar();
+        const double duration = 0.04 + 0.8 * static_cast<double>(rng.unipolar());
+        engine.scheduleNote(start, lane, midi, velocity, framesAt(kSr, duration));
+    }
+    SplitMix64 bendRng(0xB3D5EED5ULL);
+    const uint64_t bendSpan = framesAt(kSr, 8.0);
+    int scheduledBends = 0;
+    for (int k = 0; k < 1600; ++k) {
+        const uint64_t frame = bendRng.next() % bendSpan;
+        const int lane = static_cast<int>(bendRng.next() % 4);
+        const int midi = 24 + static_cast<int>(bendRng.next() % 73);
+        const float semitones = -48.0f + 96.0f * bendRng.unipolar();
+        engine.schedulePitchBend(frame, lane, midi, semitones);
+        ++scheduledBends;
+    }
+
+    const uint64_t totalFrames = framesAt(kSr, 10.0);
+    std::vector<float> blockL(128, 0.0f);
+    std::vector<float> blockR(128, 0.0f);
+    RapidStressResult result;
+    result.bendEvents = scheduledBends;
+    SplitMix64 controlRng(0xC0A7A01ULL);
+    const uint64_t controlInterval = framesAt(kSr, 0.020);
+    uint64_t nextControl = controlInterval;
+    int controlIndex = 0;
+    resetTrackedAllocations();
+    setAllocationTracking(true);
+    uint64_t pos = 0;
+    while (pos < totalFrames) {
+        if (pos >= nextControl) {
+            if ((controlIndex % 2) == 0) {
+                engine.applyPreset(makePreset(controlIndex % kPresetCount), 0.010);
+                ++result.presetSwitches;
+            } else {
+                const int macro = controlIndex % kMacroCount;
+                engine.setMacro(static_cast<MacroId>(macro), 0.2f + 0.6f * controlRng.unipolar());
+                ++result.macroChanges;
+            }
+            ++controlIndex;
+            nextControl += controlInterval;
+        }
+        const int n = static_cast<int>(std::min<uint64_t>(128, totalFrames - pos));
+        std::fill(blockL.begin(), blockL.begin() + n, 0.0f);
+        std::fill(blockR.begin(), blockR.begin() + n, 0.0f);
+        engine.renderAdd(blockL.data(), blockR.data(), n);
+        for (int i = 0; i < n; ++i) {
+            const float l = blockL[static_cast<size_t>(i)];
+            const float r = blockR[static_cast<size_t>(i)];
+            if (!std::isfinite(l) || !std::isfinite(r)) {
+                ++result.nonFinite;
+            } else {
+                result.peak = std::max(result.peak, static_cast<double>(std::fabs(l)));
+                result.peak = std::max(result.peak, static_cast<double>(std::fabs(r)));
+            }
+        }
+        pos += static_cast<uint64_t>(n);
+    }
+    setAllocationTracking(false);
+    result.allocations = trackedAllocations();
+    result.nonFinite += engine.reverb().isStateFinite() ? 0 : 1;
+    result.allEventsApplied = engine.pendingEventCount() == 0;
+    result.activeVoices = engine.activeVoiceCount(kLanePiano) + engine.activeVoiceCount(kLaneMallet) +
+                          engine.activeVoiceCount(kLaneMembrane) + engine.activeVoiceCount(kLanePluck);
+    result.steals = engine.stealCount(kLanePiano) + engine.stealCount(kLaneMallet) +
+                    engine.stealCount(kLaneMembrane) + engine.stealCount(kLanePluck);
+    result.pass = result.nonFinite == 0 && std::isfinite(result.peak) && result.peak < 50.0 &&
+                  result.allEventsApplied && result.allocations == 0 &&
+                  result.presetSwitches > 0 && result.macroChanges > 0 && result.bendEvents > 0;
+    return result;
+}
+
+struct PresetRecallResult {
+    bool pass = false;
+    int preset = 2;
+    std::string presetName;
+    std::string hashA;
+    std::string hashB;
+    double maxAbsDiff = 0.0;
+    bool macroRecallPass = false;
+    std::string macroHashA;
+    std::string macroHashB;
+    double macroMaxAbsDiff = 0.0;
+    bool presetDiffersFromDefault = false;
+    bool finite = true;
+};
+
+EngineConfig presetRecallConfig() {
+    EngineConfig cfg;
+    cfg.sampleRate = kSr;
+    cfg.pianoVoices = 16;
+    cfg.malletVoices = 8;
+    cfg.membraneVoices = 8;
+    cfg.pluckVoices = 8;
+    cfg.piano.modes = 24;
+    cfg.reverbEnabled = true;
+    cfg.reverbWet = 0.24f;
+    cfg.reverb = makeHallConfig();
+    return cfg;
+}
+
+void renderPresetScore(PrototypeEngine& engine, std::vector<float>& left, std::vector<float>& right) {
+    scheduleSmallScore(engine, kSr);
+    renderToVectors(engine, framesAt(kSr, 2.0), 128, left, right);
+}
+
+PresetRecallResult runPresetRecallCheck() {
+    PresetRecallResult result;
+    const EngineConfig cfg = presetRecallConfig();
+    const EnginePreset bright = makePreset(2);
+    result.preset = bright.id;
+    result.presetName = presetName(2);
+
+    std::vector<float> aL;
+    std::vector<float> aR;
+    std::vector<float> bL;
+    std::vector<float> bR;
+    std::vector<float> eL;
+    std::vector<float> eR;
+    std::vector<float> cL;
+    std::vector<float> cR;
+    std::vector<float> dL;
+    std::vector<float> dR;
+    {
+        PrototypeEngine engine(cfg);
+        engine.applyPreset(bright);
+        engine.reset();
+        renderPresetScore(engine, aL, aR);
+    }
+    {
+        PrototypeEngine engine(cfg);
+        engine.applyPreset(makePreset(0));
+        engine.applyPreset(makePreset(1));
+        engine.applyPreset(bright);
+        engine.reset();
+        renderPresetScore(engine, bL, bR);
+    }
+    {
+        PrototypeEngine engine(cfg);
+        engine.applyPreset(makePreset(0));
+        engine.reset();
+        renderPresetScore(engine, eL, eR);
+    }
+    {
+        PrototypeEngine engine(cfg);
+        engine.applyPreset(makePreset(0));
+        engine.setMacro(MacroId::Timbre, 0.8f);
+        engine.setMacro(MacroId::Space, 0.9f);
+        engine.setMacro(MacroId::Air, 0.25f);
+        engine.reset();
+        renderPresetScore(engine, cL, cR);
+    }
+    {
+        PrototypeEngine engine(cfg);
+        engine.applyPreset(makePreset(2));
+        engine.setMacro(MacroId::Width, 0.3f);
+        engine.applyPreset(makePreset(0));
+        engine.setMacro(MacroId::Air, 0.25f);
+        engine.setMacro(MacroId::Space, 0.9f);
+        engine.setMacro(MacroId::Timbre, 0.8f);
+        engine.reset();
+        renderPresetScore(engine, dL, dR);
+    }
+    result.hashA = hex64(hashBuffers(aL, aR));
+    result.hashB = hex64(hashBuffers(bL, bR));
+    result.maxAbsDiff = maxAbsDiff(aL, aR, bL, bR);
+    result.macroHashA = hex64(hashBuffers(cL, cR));
+    result.macroHashB = hex64(hashBuffers(dL, dR));
+    result.macroMaxAbsDiff = maxAbsDiff(cL, cR, dL, dR);
+    const std::string defaultHash = hex64(hashBuffers(eL, eR));
+    result.presetDiffersFromDefault = (result.hashA != defaultHash);
+    result.finite = countNonFinite(aL, aR) == 0 && countNonFinite(bL, bR) == 0 &&
+                    countNonFinite(cL, cR) == 0 && countNonFinite(dL, dR) == 0 &&
+                    countNonFinite(eL, eR) == 0;
+    const bool abSame = result.hashA == result.hashB && result.maxAbsDiff == 0.0;
+    result.macroRecallPass = (result.macroHashA == result.macroHashB) && result.macroMaxAbsDiff == 0.0;
+    result.pass = abSame && result.macroRecallPass && result.presetDiffersFromDefault && result.finite;
+    return result;
+}
+
 struct SoakResult {
     bool pass = false;
     int notes = 10000;
@@ -908,8 +1467,25 @@ int runVerify(const std::string& outFile) {
               << jsonNumber(soak.wallSeconds, 2) << " s wall, RSS growth "
               << jsonNumber(soak.rssGrowthMb, 3) << " MB\n";
 
+    const PolyphonicRetuneResult retune = runPolyphonicRetuneCheck();
+    std::cout << "  polyphonic retune:     " << (retune.pass ? "PASS" : "FAIL")
+              << "  live worst " << jsonNumber(retune.liveWorstErrorCents, 4) << " cents, tuned worst "
+              << jsonNumber(retune.worstTunedErrorCents, 4) << " cents\n";
+    const MpeBendResult bend = runMpePitchBendCheck();
+    std::cout << "  MPE pitch bend:        " << (bend.pass ? "PASS" : "FAIL")
+              << "  worst " << jsonNumber(bend.worstAbsCents, 4) << " cents (+/-48 st)\n";
+    const RapidStressResult rapid = runStressMpeBendsAndMacros();
+    std::cout << "  bends+presets stress:  " << (rapid.pass ? "PASS" : "FAIL")
+              << "  peak " << jsonNumber(rapid.peak, 4) << "  non-finite " << rapid.nonFinite
+              << "  allocations " << rapid.allocations << "\n";
+    const PresetRecallResult preset = runPresetRecallCheck();
+    std::cout << "  preset recall:         " << (preset.pass ? "PASS" : "FAIL")
+              << "  hash " << preset.hashA << "  macros "
+              << (preset.macroRecallPass ? "PASS" : "FAIL") << "\n";
+
     const bool allPass = sweep.pass && extremes.pass && instances.pass && stealSweep.pass && ratesPass &&
-                         allocs.pass && steals.pass && tailsPass && dcPass && stress.pass && soak.pass;
+                         allocs.pass && steals.pass && tailsPass && dcPass && stress.pass && soak.pass &&
+                         retune.pass && bend.pass && rapid.pass && preset.pass;
 
     std::error_code ec;
     const std::filesystem::path path(outFile);
@@ -1033,7 +1609,79 @@ int runVerify(const std::string& outFile) {
         << ", \"rssGrowthMb\": " << jsonNumber(soak.rssGrowthMb, 6)
         << ", \"nonFinite\": " << soak.nonFinite << ", \"peak\": " << jsonNumber(soak.peak)
         << ", \"steals\": " << soak.steals << ", \"allEventsApplied\": " << jsonBool(soak.allEventsApplied)
-        << "}\n";
+        << "},\n";
+
+    out << "  \"polyphonicRetune\": {\"pass\": " << jsonBool(retune.pass)
+        << ", \"table\": \"QuarterCommaMeantone\""
+        << ", \"liveRetune\": {\"pass\": " << jsonBool(retune.livePass)
+        << ", \"worstErrorCents\": " << jsonNumber(retune.liveWorstErrorCents)
+        << ", \"activeVoicesAtEnd\": " << retune.liveActiveVoices
+        << ", \"peak\": " << jsonNumber(retune.livePeak)
+        << ", \"nonFinite\": " << retune.liveNonFinite
+        << ", \"notes\": [";
+    for (size_t i = 0; i < retune.notes.size(); ++i) {
+        const auto& n = retune.notes[i];
+        out << (i ? ", " : "") << "{\"midi\": " << n.midi
+            << ", \"beforeHz\": " << jsonNumber(n.beforeHz)
+            << ", \"afterHz\": " << jsonNumber(n.afterHz)
+            << ", \"expectedShiftCents\": " << jsonNumber(n.expectedShiftCents)
+            << ", \"measuredShiftCents\": " << jsonNumber(n.measuredShiftCents)
+            << ", \"errorCents\": " << jsonNumber(n.errorCents)
+            << ", \"pass\": " << jsonBool(n.pass) << "}";
+    }
+    out << "]}"
+        << ", \"tunedNotes\": [";
+    for (size_t i = 0; i < retune.tunedNotes.size(); ++i) {
+        const auto& n = retune.tunedNotes[i];
+        out << (i ? ", " : "") << "{\"lane\": " << jsonString(n.lane)
+            << ", \"midi\": " << n.midi
+            << ", \"expectedHz\": " << jsonNumber(n.expectedHz)
+            << ", \"measuredHz\": " << jsonNumber(n.measuredHz)
+            << ", \"errorCents\": " << jsonNumber(n.errorCents)
+            << ", \"pass\": " << jsonBool(n.pass) << "}";
+    }
+    out << "], \"worstTunedErrorCents\": " << jsonNumber(retune.worstTunedErrorCents)
+        << ", \"tunedNotesPass\": " << jsonBool(retune.tunedPass)
+        << ", \"allLanesFinite\": " << jsonBool(retune.allLanesFinite)
+        << ", \"allLanesPeak\": " << jsonNumber(retune.allLanesPeak) << "},\n";
+
+    out << "  \"mpePitchBend\": {\"pass\": " << jsonBool(bend.pass)
+        << ", \"rangeSemitones\": " << bend.rangeSemitones
+        << ", \"worstAbsCents\": " << jsonNumber(bend.worstAbsCents)
+        << ", \"pluckBendFinite\": " << jsonBool(bend.pluckBendFinite)
+        << ", \"tracking\": [";
+    for (size_t i = 0; i < bend.tracking.size(); ++i) {
+        const auto& t = bend.tracking[i];
+        out << (i ? ", " : "") << "{\"midi\": " << t.midi
+            << ", \"bendSemitones\": " << jsonNumber(t.bendSemitones)
+            << ", \"expectedHz\": " << jsonNumber(t.expectedHz)
+            << ", \"measuredHz\": " << jsonNumber(t.measuredHz)
+            << ", \"errorCents\": " << jsonNumber(t.errorCents)
+            << ", \"preBendErrorCents\": " << jsonNumber(t.preBendErrorCents)
+            << ", \"pass\": " << jsonBool(t.pass) << "}";
+    }
+    out << "]},\n";
+
+    out << "  \"stressMpeBendsAndMacros\": {\"pass\": " << jsonBool(rapid.pass)
+        << ", \"notes\": " << rapid.notes << ", \"bendEvents\": " << rapid.bendEvents
+        << ", \"presetSwitches\": " << rapid.presetSwitches << ", \"macroChanges\": " << rapid.macroChanges
+        << ", \"controlChanges\": " << (rapid.presetSwitches + rapid.macroChanges)
+        << ", \"durationSeconds\": " << jsonNumber(rapid.durationSeconds)
+        << ", \"peak\": " << jsonNumber(rapid.peak) << ", \"nonFinite\": " << rapid.nonFinite
+        << ", \"allEventsApplied\": " << jsonBool(rapid.allEventsApplied)
+        << ", \"allocations\": " << rapid.allocations
+        << ", \"activeVoices\": " << rapid.activeVoices << ", \"steals\": " << rapid.steals << "},\n";
+
+    out << "  \"presetRecall\": {\"pass\": " << jsonBool(preset.pass)
+        << ", \"preset\": " << preset.preset << ", \"presetName\": " << jsonString(preset.presetName)
+        << ", \"hashA\": " << jsonString(preset.hashA) << ", \"hashB\": " << jsonString(preset.hashB)
+        << ", \"maxAbsDiff\": " << jsonNumber(preset.maxAbsDiff)
+        << ", \"macroRecallPass\": " << jsonBool(preset.macroRecallPass)
+        << ", \"macroHashA\": " << jsonString(preset.macroHashA)
+        << ", \"macroHashB\": " << jsonString(preset.macroHashB)
+        << ", \"macroMaxAbsDiff\": " << jsonNumber(preset.macroMaxAbsDiff)
+        << ", \"presetDiffersFromDefault\": " << jsonBool(preset.presetDiffersFromDefault)
+        << ", \"finite\": " << jsonBool(preset.finite) << "}\n";
     out << "}\n";
     out.close();
 

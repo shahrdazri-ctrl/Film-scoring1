@@ -52,5 +52,21 @@
     {"frequencyHz": 5000, "amplitudeDbfs": -12.0412, "expectedT60": 1, "start": 8.75, "length": 2.8, "analysisStart": 10.55, "analysisLength": 0.4},
     {"frequencyHz": 12000, "amplitudeDbfs": -12.0412, "expectedT60": 1, "start": 11.65, "length": 2.8, "analysisStart": 13.45, "analysisLength": 0.4}
   ]},
-  "transitions": {"file": "probe_transitions_1khz.wav", "frequencyHz": 1000, "amplitudeDbfs": -12.0412, "steals": 1000, "ghostOverwrites": 0, "fadeMs": 5, "start": 0, "length": 13.671396}
+  "microtuning": {"file": "probe_microtuning.wav", "tables": [
+    {"table": "QuarterCommaMeantone", "name": "Quarter-comma meantone", "notes": [
+      {"name": "C4", "midi": 60, "expectedHz": 263.181, "start": 0.05, "length": 1.2},
+      {"name": "E4", "midi": 64, "expectedHz": 328.977, "start": 1.4, "length": 1.2},
+      {"name": "G4", "midi": 67, "expectedHz": 393.548, "start": 2.75, "length": 1.2},
+      {"name": "A4", "midi": 69, "expectedHz": 440, "start": 4.1, "length": 1.2},
+      {"name": "C5", "midi": 72, "expectedHz": 526.363, "start": 5.45, "length": 1.2}
+    ]},
+    {"table": "FiveLimitJust", "name": "Five-limit just", "notes": [
+      {"name": "C4", "midi": 60, "expectedHz": 264, "start": 6.8, "length": 1.2},
+      {"name": "E4", "midi": 64, "expectedHz": 330, "start": 8.15, "length": 1.2},
+      {"name": "G4", "midi": 67, "expectedHz": 396, "start": 9.5, "length": 1.2},
+      {"name": "A4", "midi": 69, "expectedHz": 440, "start": 10.85, "length": 1.2},
+      {"name": "C5", "midi": 72, "expectedHz": 528, "start": 12.2, "length": 1.2}
+    ]}
+  ]},
+  "transitions": {"file": "probe_transitions_1khz.wav", "method": "dry diagnostic 1 kHz tone; steals use the 5 ms complementary ghost fade, mutes fade to zero with an 8 ms raised-cosine fade (2 ms hold) and back, articulation switches ramp between levels 1.0 and 0.6 over 8 ms, and preset loads ramp the real EnginePreset master gain (1.0, 0.85, 1.10 cycled) over 10 ms on the dry tone; the engine reverb/config/timbre swap path is not part of this splatter probe, and its recall and rapid-change robustness are exercised by engine checks", "frequencyHz": 1000, "amplitudeDbfs": -12.0412, "steals": 250, "ghostOverwrites": 0, "mutes": 250, "articulationSwitches": 250, "presetLoads": 250, "presetGainChanges": 250, "totalEvents": 1000, "fadeMs": 5, "fadeMsByType": {"steal": 5, "mute": 8, "articulation": 8, "presetLoad": 10}, "start": 0, "length": 27.3175}
 }

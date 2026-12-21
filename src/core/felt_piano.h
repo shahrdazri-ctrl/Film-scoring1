@@ -15,6 +15,7 @@ struct FeltPianoParams {
     bool hammerNoise = true;        // short procedural hammer thump
     float hammerNoiseLevel = 0.35f; // relative level of the thump
     float outputLevel = 0.55f;      // amplitude calibration
+    float decayScale = 1.0f;        // multiplier on the pitch-dependent T60 design
 };
 
 // One felt-piano voice: stiff-string modal bank + felt-shaped hammer spectrum +
@@ -24,9 +25,14 @@ public:
     FeltPianoVoice() = default;
 
     void prepare(double sampleRate);
-    void start(uint64_t noteId, int midi, float velocity, const FeltPianoParams& params);
+    // pitchRatio is an absolute frequency multiplier on top of midiToHz(midi).
+    void start(uint64_t noteId, int midi, float velocity, const FeltPianoParams& params,
+               double pitchRatio = 1.0);
     void release();
     void beginFadeOut(int fadeSamples);
+    // Live pitch change on an active voice (table retune or per-note bend).
+    void setPitchRatio(double pitchRatio);
+    double pitchRatio() const { return pitchRatio_; }
 
     bool isActive() const { return active_; }
     bool isReleasing() const { return releasing_ || ghostFadeRemaining_ > 0; }
@@ -49,6 +55,7 @@ public:
 private:
     ModalBank bank_{};
     double sampleRate_ = 48000.0;
+    double pitchRatio_ = 1.0;
 
     uint64_t noteId_ = 0;
     uint64_t ageSamples_ = 0;

@@ -36,6 +36,7 @@ void FeltPianoVoice::prepare(double sampleRate) {
     levelDecay_ = 1.0f;
     levelVelocityScale_ = 1.0f;
     t60Fund_ = 4.0f;
+    pitchRatio_ = 1.0;
     rng_ = SplitMix64{};
     noiseGain_ = 0.0f;
     noiseEnv_ = 0.0f;
@@ -46,7 +47,8 @@ void FeltPianoVoice::prepare(double sampleRate) {
     noiseAttackTotal_ = 1;
 }
 
-void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const FeltPianoParams& params) {
+void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const FeltPianoParams& params,
+                           double pitchRatio) {
     active_ = true;
     releasing_ = false;
     hammerActive_ = false;
@@ -60,6 +62,7 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
 
     const double sr = sampleRate_;
     const double f0 = midiToHz(static_cast<double>(midi_));
+    const double appliedPitchRatio = (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0;
     const double vel = static_cast<double>(velocity_);
     const double velGain = std::pow(vel, 1.3);
     const double felt = clampd(static_cast<double>(params.felt), 0.0, 1.0);
@@ -110,7 +113,8 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
         sumAbs = 1.0;
     }
 
-    t60Fund_ = fundamentalT60Design(midi_);
+    t60Fund_ = clampd(fundamentalT60Design(midi_) * clampd(static_cast<double>(params.decayScale), 0.25, 4.0),
+                      0.25, 40.0);
     const double outputLevel = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0);
     for (int i = 0; i < n; ++i) {
         const double fn = specs[i].frequencyHz;
@@ -122,6 +126,11 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     }
 
     bank_.configure(specs, n, sr, 1.0f);
+    if (appliedPitchRatio != 1.0) {
+        pitchRatio_ = bank_.retune(appliedPitchRatio);
+    } else {
+        pitchRatio_ = 1.0;
+    }
     bank_.trigger(1.0);
 
     // Slight constant-power pan based on register: low notes left, high notes right.
@@ -161,6 +170,13 @@ void FeltPianoVoice::beginFadeOut(int fadeSamples) {
     ghostFadeRemaining_ = fade;
     ghostFadeTotal_ = fade;
     active_ = true;
+}
+
+void FeltPianoVoice::setPitchRatio(double pitchRatio) {
+    if (!active_ || !std::isfinite(pitchRatio) || pitchRatio <= 0.0) {
+        return;
+    }
+    pitchRatio_ = bank_.retune(pitchRatio);
 }
 
 float FeltPianoVoice::stealScore() const {

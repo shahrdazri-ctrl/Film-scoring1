@@ -1,5 +1,6 @@
 build/
 build-sanitize/
+build-tsan/
 build-profile/
 .venv/
 __pycache__/

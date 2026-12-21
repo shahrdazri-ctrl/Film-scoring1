@@ -8,7 +8,17 @@ namespace proto {
 
 namespace {
 constexpr int kMaxChunk = 256;
+constexpr float kMotionRateHz = 4.5f;
+
+float sanitizeUnit(float value, float fallback) {
+    return std::isfinite(value) ? clampf(value, 0.0f, 1.0f) : fallback;
 }
+
+TuningTable sanitizeTuning(TuningTable table) {
+    const int value = static_cast<int>(table);
+    return (value >= 0 && value < kTuningTableCount) ? table : TuningTable::TwelveTet;
+}
+} // namespace
 
 PrototypeEngine::PrototypeEngine(const EngineConfig& config) {
     prepare(config);
@@ -24,7 +34,13 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     config_.malletVoices = std::clamp(config_.malletVoices, 1, 128);
     config_.membraneVoices = std::clamp(config_.membraneVoices, 1, 128);
     config_.pluckVoices = std::clamp(config_.pluckVoices, 1, 128);
-    config_.reverbWet = static_cast<float>(clampd(config_.reverbWet, 0.0, 2.0));
+    config_.reverbWet = static_cast<float>(
+        clampd(std::isfinite(config_.reverbWet) ? static_cast<double>(config_.reverbWet) : 0.0, 0.0, 2.0));
+    config_.outputGain = std::isfinite(config_.outputGain) ? clampf(config_.outputGain, 0.0f, 4.0f) : 1.0f;
+    config_.width = std::isfinite(config_.width) ? clampf(config_.width, 0.0f, 2.0f) : 1.0f;
+    config_.velocityScale = std::isfinite(config_.velocityScale) ? clampf(config_.velocityScale, 0.25f, 2.0f) : 1.0f;
+    config_.motionDepth = std::isfinite(config_.motionDepth) ? clampf(config_.motionDepth, 0.0f, 1.0f) : 0.0f;
+    config_.tuning = sanitizeTuning(config_.tuning);
 
     const double sr = config_.sampleRate;
     piano_ = std::make_unique<FeltPianoInstrument>(sr, config_.pianoVoices, config_.piano);
@@ -34,6 +50,34 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
 
     reverb_.prepare(sr);
     reverb_.setConfig(config_.reverb);
+
+    EnginePreset initial;
+    initial.id = 0;
+    initial.tuning = config_.tuning;
+    initial.reverbEnabled = config_.reverbEnabled;
+    initial.reverb = config_.reverb;
+    initial.reverbWet = config_.reverbWet;
+    initial.outputGain = config_.outputGain;
+    initial.width = config_.width;
+    initial.velocityScale = config_.velocityScale;
+    initial.motionDepth = config_.motionDepth;
+    initial.piano = config_.piano;
+    initial.mallet = config_.mallet;
+    initial.membrane = config_.membrane;
+    initial.pluck = config_.pluck;
+    initial.macros.fill(0.5f);
+    basePreset_ = initial;
+    activePreset_ = initial;
+
+    gainRamp_.snap(config_.outputGain);
+    wetRamp_.snap(config_.reverbEnabled ? config_.reverbWet : 0.0f);
+    widthRamp_.snap(config_.width);
+    motionRamp_.snap(config_.motionDepth);
+    swapPending_ = false;
+    swapConfig_ = config_.reverb;
+    postSwapWetTarget_ = 0.0f;
+    swapInSamples_ = 1;
+    motionPhase_ = 0.0;
 
     dryL_.fill(0.0f);
     dryR_.fill(0.0f);
@@ -46,6 +90,23 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
 }
 
 void PrototypeEngine::reset() {
+    // A preset load may still be waiting to swap the reverb configuration
+    // behind a wet fade. snap to the final targets so a recalled preset starts
+    // from the same state regardless of the previous history.
+    const float finalWet = swapPending_ ? postSwapWetTarget_ : wetRamp_.target;
+    if (swapPending_) {
+        reverb_.setConfig(swapConfig_);
+        swapPending_ = false;
+    }
+    gainRamp_.snap(gainRamp_.target);
+    wetRamp_.snap(finalWet);
+    widthRamp_.snap(widthRamp_.target);
+    motionRamp_.snap(motionRamp_.target);
+    motionPhase_ = 0.0;
+    for (auto& laneBends : bendSemitones_) {
+        laneBends.fill(0.0f);
+    }
+
     piano_->reset();
     mallet_->reset();
     membrane_->reset();
@@ -72,6 +133,9 @@ void PrototypeEngine::clearEvents() {
     eventIndex_ = 0;
     frame_ = 0;
     nextNoteId_ = 0;
+    for (auto& laneBends : bendSemitones_) {
+        laneBends.fill(0.0f);
+    }
     for (auto& laneStacks : noteStacks_) {
         for (auto& stack : laneStacks) {
             stack.clear();
@@ -89,18 +153,197 @@ void PrototypeEngine::setTimbres(const FeltPianoParams& piano, const MalletParam
     mallet_->setParams(mallet);
     membrane_->setParams(membrane);
     pluck_->setParams(pluck);
+    basePreset_.piano = piano;
+    basePreset_.mallet = mallet;
+    basePreset_.membrane = membrane;
+    basePreset_.pluck = pluck;
+    activePreset_.piano = piano;
+    activePreset_.mallet = mallet;
+    activePreset_.membrane = membrane;
+    activePreset_.pluck = pluck;
 }
 
 void PrototypeEngine::setReverb(const ReverbConfig& reverb, bool enabled, float wet) {
     config_.reverb = reverb;
     config_.reverbEnabled = enabled;
-    config_.reverbWet = static_cast<float>(clampd(wet, 0.0, 2.0));
+    config_.reverbWet = static_cast<float>(
+        clampd(std::isfinite(wet) ? static_cast<double>(wet) : 0.0, 0.0, 2.0));
     reverb_.setConfig(reverb);
+    swapPending_ = false;
+    wetRamp_.snap(enabled ? config_.reverbWet : 0.0f);
+    basePreset_.reverb = reverb;
+    basePreset_.reverbEnabled = enabled;
+    basePreset_.reverbWet = config_.reverbWet;
+    activePreset_.reverb = reverb;
+    activePreset_.reverbEnabled = enabled;
+    activePreset_.reverbWet = config_.reverbWet;
 }
 
 void PrototypeEngine::setReverbWet(float wet, bool enabled) {
-    config_.reverbWet = static_cast<float>(clampd(wet, 0.0, 2.0));
+    if (swapPending_) {
+        // An explicit wet change supersedes a pending preset reverb swap:
+        // load the pending config now so the old config cannot be stranded.
+        reverb_.setConfig(swapConfig_);
+        swapPending_ = false;
+    }
+    config_.reverbWet = static_cast<float>(
+        clampd(std::isfinite(wet) ? static_cast<double>(wet) : 0.0, 0.0, 2.0));
     config_.reverbEnabled = enabled;
+    const float snappedWet = enabled ? config_.reverbWet : 0.0f;
+    wetRamp_.snap(snappedWet);
+    postSwapWetTarget_ = snappedWet;
+    basePreset_.reverbEnabled = enabled;
+    basePreset_.reverbWet = config_.reverbWet;
+    activePreset_.reverbEnabled = enabled;
+    activePreset_.reverbWet = config_.reverbWet;
+}
+
+void PrototypeEngine::applyPreset(const EnginePreset& preset, double fadeSeconds) {
+    EnginePreset base = preset;
+    for (int i = 0; i < kMacroCount; ++i) {
+        const auto index = static_cast<size_t>(i);
+        base.macros[index] = sanitizeUnit(base.macros[index], 0.5f);
+    }
+    basePreset_ = base;
+    const EnginePreset derived = presetWithMacros(basePreset_, basePreset_.macros);
+    activePreset_ = derived;
+    applyResolvedPreset(derived, fadeSeconds);
+}
+
+void PrototypeEngine::setMacro(MacroId id, float value) {
+    const int index = static_cast<int>(id);
+    if (index < 0 || index >= kMacroCount) {
+        return;
+    }
+    basePreset_.macros[static_cast<size_t>(index)] = sanitizeUnit(value, 0.5f);
+    const EnginePreset derived = presetWithMacros(basePreset_, basePreset_.macros);
+    activePreset_ = derived;
+    applyResolvedPreset(derived, 0.010);
+}
+
+void PrototypeEngine::retuneActiveVoices() {
+    for (int lane = 0; lane < kLaneCount; ++lane) {
+        for (int midi = 0; midi < 128; ++midi) {
+            const double bend = static_cast<double>(
+                bendSemitones_[static_cast<size_t>(lane)][static_cast<size_t>(midi)]);
+            const double ratio = tuningRatio(config_.tuning, midi) * std::exp2(bend / 12.0);
+            switch (lane) {
+            case kLanePiano:
+                piano_->setPitchRatioForMidi(midi, ratio);
+                break;
+            case kLaneMallet:
+                mallet_->setPitchRatioForMidi(midi, ratio);
+                break;
+            case kLaneMembrane:
+                membrane_->setPitchRatioForMidi(midi, ratio);
+                break;
+            default:
+                pluck_->setPitchRatioForMidi(midi, ratio);
+                break;
+            }
+        }
+    }
+}
+
+void PrototypeEngine::setTuningTable(TuningTable table) {
+    config_.tuning = sanitizeTuning(table);
+    basePreset_.tuning = config_.tuning;
+    activePreset_.tuning = config_.tuning;
+    retuneActiveVoices();
+}
+
+void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fadeSeconds) {
+    const TuningTable newTuning = sanitizeTuning(preset.tuning);
+    const float wetTarget = preset.reverbEnabled
+        ? (std::isfinite(preset.reverbWet) ? clampf(preset.reverbWet, 0.0f, 2.0f) : 0.0f)
+        : 0.0f;
+    const float gainTarget = std::isfinite(preset.outputGain) ? clampf(preset.outputGain, 0.0f, 4.0f) : 1.0f;
+    const float widthTarget = std::isfinite(preset.width) ? clampf(preset.width, 0.0f, 2.0f) : 1.0f;
+    const float motionTarget = std::isfinite(preset.motionDepth) ? clampf(preset.motionDepth, 0.0f, 1.0f) : 0.0f;
+    const float velocityScale = std::isfinite(preset.velocityScale)
+        ? clampf(preset.velocityScale, 0.25f, 2.0f) : 1.0f;
+
+    const TuningTable oldTuning = config_.tuning;
+    config_.tuning = newTuning;
+    if (newTuning != oldTuning) {
+        retuneActiveVoices();
+    }
+
+    // Push the derived timbres to the instruments without touching basePreset_;
+    // basePreset_ holds the un-macroed preset that setMacro() re-anchors from.
+    config_.piano = preset.piano;
+    config_.mallet = preset.mallet;
+    config_.membrane = preset.membrane;
+    config_.pluck = preset.pluck;
+    piano_->setParams(preset.piano);
+    mallet_->setParams(preset.mallet);
+    membrane_->setParams(preset.membrane);
+    pluck_->setParams(preset.pluck);
+    activePreset_.piano = preset.piano;
+    activePreset_.mallet = preset.mallet;
+    activePreset_.membrane = preset.membrane;
+    activePreset_.pluck = preset.pluck;
+    config_.reverbEnabled = preset.reverbEnabled;
+    config_.reverbWet = wetTarget;
+    config_.reverb = preset.reverb;
+    config_.outputGain = gainTarget;
+    config_.width = widthTarget;
+    config_.velocityScale = velocityScale;
+    config_.motionDepth = motionTarget;
+    activePreset_.tuning = newTuning;
+    activePreset_.reverbEnabled = preset.reverbEnabled;
+    activePreset_.reverb = preset.reverb;
+    activePreset_.reverbWet = wetTarget;
+    activePreset_.outputGain = gainTarget;
+    activePreset_.width = widthTarget;
+    activePreset_.velocityScale = velocityScale;
+    activePreset_.motionDepth = motionTarget;
+
+    const double sr = config_.sampleRate;
+    int fadeSamples = 0;
+    if (fadeSeconds > 0.0 && sr > 0.0) {
+        const double samples = fadeSeconds * sr;
+        fadeSamples = samples >= 1.0e9 ? 1000000000 : static_cast<int>(std::lround(samples));
+    }
+
+    if (fadeSamples <= 1) {
+        swapPending_ = false;
+        if (!reverbConfigsEqual(preset.reverb, reverb_.config())) {
+            reverb_.setConfig(preset.reverb);
+        }
+        gainRamp_.snap(gainTarget);
+        wetRamp_.snap(wetTarget);
+        widthRamp_.snap(widthTarget);
+        motionRamp_.snap(motionTarget);
+        return;
+    }
+
+    gainRamp_.begin(gainTarget, fadeSamples);
+    widthRamp_.begin(widthTarget, fadeSamples);
+    motionRamp_.begin(motionTarget, fadeSamples);
+
+    const bool configDiffers = !reverbConfigsEqual(preset.reverb, reverb_.config());
+    if (configDiffers) {
+        if (wetRamp_.value == 0.0f && wetRamp_.remaining == 0 && wetTarget == 0.0f) {
+            // Nothing audible depends on the reverb config, so swap now.
+            reverb_.setConfig(preset.reverb);
+            swapPending_ = false;
+            wetRamp_.snap(0.0f);
+        } else {
+            // Fade wet to zero, swap config at the zero point, fade back in.
+            swapPending_ = true;
+            swapConfig_ = preset.reverb;
+            postSwapWetTarget_ = wetTarget;
+            const int half = std::max(1, fadeSamples / 2);
+            swapInSamples_ = std::max(1, fadeSamples - half);
+            wetRamp_.begin(0.0f, half);
+        }
+    } else {
+        // The loaded reverb already matches (cancel any pending swap and move
+        // the wet mix directly to the new target).
+        swapPending_ = false;
+        wetRamp_.begin(wetTarget, fadeSamples);
+    }
 }
 
 void PrototypeEngine::scheduleNoteOn(uint64_t frame, int lane, int midi, float velocity) {
@@ -132,6 +375,18 @@ void PrototypeEngine::scheduleNote(uint64_t startFrame, int lane, int midi, floa
     scheduleNoteOff(startFrame + durationFrames, lane, midi);
 }
 
+void PrototypeEngine::schedulePitchBend(uint64_t frame, int lane, int midi, float semitones) {
+    Event event;
+    event.frame = frame;
+    event.order = nextOrder_++;
+    event.type = 2;
+    event.lane = static_cast<uint8_t>(std::clamp(lane, 0, kLaneCount - 1));
+    event.midi = static_cast<uint8_t>(std::clamp(midi, 0, 127));
+    event.velocity = std::isfinite(semitones) ? clampf(semitones, -48.0f, 48.0f) : 0.0f;
+    events_.push_back(event);
+    eventsSorted_ = false;
+}
+
 void PrototypeEngine::ensureEventsSorted() {
     if (eventsSorted_) {
         return;
@@ -150,21 +405,49 @@ void PrototypeEngine::applyEvent(const Event& event) {
     const int midi = std::clamp(static_cast<int>(event.midi), 0, 127);
     NoteStack& stack = noteStacks_[static_cast<size_t>(lane)][static_cast<size_t>(midi)];
 
+    if (event.type == 2) {
+        const float semitones = std::isfinite(event.velocity) ? clampf(event.velocity, -48.0f, 48.0f) : 0.0f;
+        bendSemitones_[static_cast<size_t>(lane)][static_cast<size_t>(midi)] = semitones;
+        const double ratio = tuningRatio(config_.tuning, midi) *
+                             std::exp2(static_cast<double>(semitones) / 12.0);
+        switch (lane) {
+        case kLanePiano:
+            piano_->setPitchRatioForMidi(midi, ratio);
+            break;
+        case kLaneMallet:
+            mallet_->setPitchRatioForMidi(midi, ratio);
+            break;
+        case kLaneMembrane:
+            membrane_->setPitchRatioForMidi(midi, ratio);
+            break;
+        default:
+            pluck_->setPitchRatioForMidi(midi, ratio);
+            break;
+        }
+        return;
+    }
+
     if (event.type == 0) {
         const uint64_t noteId = ++nextNoteId_;
         stack.push(noteId);
+        const float velocityScale = std::isfinite(config_.velocityScale) ? config_.velocityScale : 1.0f;
+        const float velocity = std::isfinite(event.velocity)
+            ? clampf(event.velocity * velocityScale, 0.001f, 1.0f) : 0.001f;
+        const double bend = static_cast<double>(
+            bendSemitones_[static_cast<size_t>(lane)][static_cast<size_t>(midi)]);
+        const double ratio = tuningRatio(config_.tuning, midi) * std::exp2(bend / 12.0);
         switch (lane) {
         case kLanePiano:
-            piano_->noteOn(noteId, midi, event.velocity);
+            piano_->noteOn(noteId, midi, velocity, ratio);
             break;
         case kLaneMallet:
-            mallet_->noteOn(noteId, midi, event.velocity);
+            mallet_->noteOn(noteId, midi, velocity, ratio);
             break;
         case kLaneMembrane:
-            membrane_->noteOn(noteId, midi, event.velocity);
+            membrane_->noteOn(noteId, midi, velocity, ratio);
             break;
         default:
-            pluck_->noteOn(noteId, midi, event.velocity);
+            pluck_->noteOn(noteId, midi, velocity, ratio);
             break;
         }
     } else {
@@ -186,10 +469,16 @@ void PrototypeEngine::applyEvent(const Event& event) {
             pluck_->noteOff(noteId);
             break;
         }
+        if (stack.count == 0) {
+            bendSemitones_[static_cast<size_t>(lane)][static_cast<size_t>(midi)] = 0.0f;
+        }
     }
 }
 
 void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
+    if (frames <= 0) {
+        return;
+    }
     // Render the dry lane sum into internal scratch so audio already present
     // in the caller's destination buffers is never fed through the reverb.
     for (int i = 0; i < frames; ++i) {
@@ -201,22 +490,131 @@ void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
     membrane_->addSamples(dryL_.data(), dryR_.data(), frames);
     pluck_->addSamples(dryL_.data(), dryR_.data(), frames);
 
-    if (config_.reverbEnabled && config_.reverbWet > 0.0f) {
-        for (int i = 0; i < frames; ++i) {
-            wetL_[static_cast<size_t>(i)] = 0.0f;
-            wetR_[static_cast<size_t>(i)] = 0.0f;
+    const bool steady = !gainRamp_.active() && !wetRamp_.active() && !widthRamp_.active() &&
+                        !motionRamp_.active() && !swapPending_;
+    if (steady) {
+        // Steady state: no ramps or pending swaps. When all master controls are
+        // at their neutral values (and wet is unchanged) this path is exactly
+        // the original dry+wet sum, so default renders stay bit-identical.
+        const float wet = wetRamp_.value;
+        const float gain = gainRamp_.value;
+        const float width = widthRamp_.value;
+        const float depth = motionRamp_.value;
+        const bool runReverb = config_.reverbEnabled || wet != 0.0f;
+        if (runReverb) {
+            for (int i = 0; i < frames; ++i) {
+                wetL_[static_cast<size_t>(i)] = 0.0f;
+                wetR_[static_cast<size_t>(i)] = 0.0f;
+            }
+            reverb_.addSamples(dryL_.data(), dryR_.data(), wetL_.data(), wetR_.data(), frames);
         }
-        reverb_.addSamples(dryL_.data(), dryR_.data(), wetL_.data(), wetR_.data(), frames);
-        const float wet = config_.reverbWet;
-        for (int i = 0; i < frames; ++i) {
-            outL[i] += dryL_[static_cast<size_t>(i)] + wetL_[static_cast<size_t>(i)] * wet;
-            outR[i] += dryR_[static_cast<size_t>(i)] + wetR_[static_cast<size_t>(i)] * wet;
+        if (gain == 1.0f && width == 1.0f && depth == 0.0f) {
+            if (runReverb && wet != 0.0f) {
+                for (int i = 0; i < frames; ++i) {
+                    outL[i] += dryL_[static_cast<size_t>(i)] + wetL_[static_cast<size_t>(i)] * wet;
+                    outR[i] += dryR_[static_cast<size_t>(i)] + wetR_[static_cast<size_t>(i)] * wet;
+                }
+            } else {
+                for (int i = 0; i < frames; ++i) {
+                    outL[i] += dryL_[static_cast<size_t>(i)];
+                    outR[i] += dryR_[static_cast<size_t>(i)];
+                }
+            }
+            return;
         }
-    } else {
+        const double motionInc = kTwoPi * static_cast<double>(kMotionRateHz) / config_.sampleRate;
         for (int i = 0; i < frames; ++i) {
-            outL[i] += dryL_[static_cast<size_t>(i)];
-            outR[i] += dryR_[static_cast<size_t>(i)];
+            const auto ui = static_cast<size_t>(i);
+            float cL = dryL_[ui];
+            float cR = dryR_[ui];
+            if (runReverb && wet != 0.0f) {
+                cL += wetL_[ui] * wet;
+                cR += wetR_[ui] * wet;
+            }
+            if (width != 1.0f) {
+                const float mid = 0.5f * (cL + cR);
+                const float side = 0.5f * (cL - cR);
+                cL = mid + width * side;
+                cR = mid - width * side;
+            }
+            if (gain != 1.0f) {
+                cL *= gain;
+                cR *= gain;
+            }
+            if (depth != 0.0f) {
+                const float mod = 1.0f - depth * (0.5f - 0.5f * static_cast<float>(std::cos(motionPhase_)));
+                motionPhase_ += motionInc;
+                if (motionPhase_ >= kTwoPi) {
+                    motionPhase_ -= kTwoPi;
+                }
+                cL *= mod;
+                cR *= mod;
+            }
+            outL[i] += cL;
+            outR[i] += cR;
         }
+        return;
+    }
+
+    // Transition path: per-sample ramps. Segments end at wet-ramp ends and at
+    // reverb config swaps so FDN processing and output are independent of the
+    // caller's buffer size.
+    const double motionInc = kTwoPi * static_cast<double>(kMotionRateHz) / config_.sampleRate;
+    int offset = 0;
+    while (offset < frames) {
+        if (swapPending_ && wetRamp_.remaining == 0 && wetRamp_.value == 0.0f) {
+            reverb_.setConfig(swapConfig_);
+            swapPending_ = false;
+            wetRamp_.begin(postSwapWetTarget_, swapInSamples_);
+        }
+        int seg = frames - offset;
+        if (wetRamp_.active()) {
+            seg = std::min(seg, wetRamp_.remaining);
+        }
+        const bool runReverb = wetRamp_.active() || wetRamp_.value != 0.0f ||
+                               wetRamp_.target != 0.0f || swapPending_ || config_.reverbEnabled;
+        if (runReverb) {
+            for (int i = 0; i < seg; ++i) {
+                wetL_[static_cast<size_t>(i)] = 0.0f;
+                wetR_[static_cast<size_t>(i)] = 0.0f;
+            }
+            reverb_.addSamples(dryL_.data() + offset, dryR_.data() + offset, wetL_.data(), wetR_.data(), seg);
+        }
+        for (int i = 0; i < seg; ++i) {
+            const int idx = offset + i;
+            const float wet = wetRamp_.next();
+            const float gain = gainRamp_.next();
+            const float width = widthRamp_.next();
+            const float depth = motionRamp_.next();
+            float cL = dryL_[static_cast<size_t>(idx)];
+            float cR = dryR_[static_cast<size_t>(idx)];
+            if (runReverb && wet != 0.0f) {
+                cL += wetL_[static_cast<size_t>(i)] * wet;
+                cR += wetR_[static_cast<size_t>(i)] * wet;
+            }
+            if (width != 1.0f) {
+                const float mid = 0.5f * (cL + cR);
+                const float side = 0.5f * (cL - cR);
+                cL = mid + width * side;
+                cR = mid - width * side;
+            }
+            if (gain != 1.0f) {
+                cL *= gain;
+                cR *= gain;
+            }
+            if (depth != 0.0f) {
+                const float mod = 1.0f - depth * (0.5f - 0.5f * static_cast<float>(std::cos(motionPhase_)));
+                motionPhase_ += motionInc;
+                if (motionPhase_ >= kTwoPi) {
+                    motionPhase_ -= kTwoPi;
+                }
+                cL *= mod;
+                cR *= mod;
+            }
+            outL[idx] += cL;
+            outR[idx] += cR;
+        }
+        offset += seg;
     }
 }
 

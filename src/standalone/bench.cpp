@@ -2,6 +2,7 @@
 #include "sysinfo.h"
 
 #include "core/engine.h"
+#include "core/preset.h"
 
 #include <algorithm>
 #include <chrono>
@@ -701,13 +702,17 @@ int runBench(const std::string& outFile) {
     const double rssBefore = currentRssMb();
     double rssAfterIdle = 0.0;
     double configSwitchMs = 0.0;
+    double presetLoadMeanMs = 0.0;
+    double presetLoadMaxMs = 0.0;
+    int presetLoadCount = 0;
+    const double presetLoadLimitMs = 100.0;
     {
         EngineConfig idleCfg; // default full prototype configuration
         PrototypeEngine idle(idleCfg);
         rssAfterIdle = currentRssMb();
 
-        // Informational: time to swap reverb configuration and timbre params.
-        // This is not a preset system.
+        // Informational: time a direct reverb config + timbre swap (no preset
+        // ramps). Real preset loads are timed separately below.
         const ReverbConfig configs[3] = {makeRoomConfig(), makePlateConfig(), makeHallConfig()};
         const Clock::time_point t0 = Clock::now();
         const int kSwitches = 90;
@@ -716,6 +721,23 @@ int runBench(const std::string& outFile) {
         }
         const Clock::time_point t1 = Clock::now();
         configSwitchMs = std::chrono::duration<double, std::milli>(t1 - t0).count() / kSwitches;
+
+        // Real preset loads: time the control-thread applyPreset call across
+        // all three prototype presets. The audible gain/wet/reverb crossfade
+        // completes over about 10 ms of rendering after the call returns.
+        constexpr int kPresetLoads = 300;
+        double totalMs = 0.0;
+        for (int i = 0; i < kPresetLoads; ++i) {
+            const EnginePreset preset = makePreset(i % kPresetCount);
+            const Clock::time_point p0 = Clock::now();
+            idle.applyPreset(preset);
+            const Clock::time_point p1 = Clock::now();
+            const double ms = std::chrono::duration<double, std::milli>(p1 - p0).count();
+            totalMs += ms;
+            presetLoadMaxMs = std::max(presetLoadMaxMs, ms);
+        }
+        presetLoadCount = kPresetLoads;
+        presetLoadMeanMs = totalMs / static_cast<double>(kPresetLoads);
     }
 
     std::vector<BenchResult> results;
@@ -788,7 +810,11 @@ int runBench(const std::string& outFile) {
     out << "  \"memoryAndConfig\": {\"rssBeforeEngineMb\": " << jsonNumber(rssBefore, 6)
         << ", \"rssAfterIdleEngineMb\": " << jsonNumber(rssAfterIdle, 6)
         << ", \"idleEngineDeltaMb\": " << jsonNumber(rssAfterIdle - rssBefore, 6)
-        << ", \"configSwitchMeanMs\": " << jsonNumber(configSwitchMs, 6) << "},\n";
+        << ", \"configSwitchMeanMs\": " << jsonNumber(configSwitchMs, 6)
+        << ", \"presetLoadMeanMs\": " << jsonNumber(presetLoadMeanMs, 6)
+        << ", \"presetLoadMaxMs\": " << jsonNumber(presetLoadMaxMs, 6)
+        << ", \"presetLoadCount\": " << presetLoadCount
+        << ", \"presetLoadLimitMs\": " << jsonNumber(presetLoadLimitMs, 1) << "},\n";
 
     out << "  \"benchmarks\": [\n";
     for (size_t i = 0; i < results.size(); ++i) {
@@ -837,6 +863,9 @@ int runBench(const std::string& outFile) {
     }
     std::cout << "Idle process RSS after engine: " << jsonNumber(rssAfterIdle, 2) << " MB (engine delta "
               << jsonNumber(rssAfterIdle - rssBefore, 2) << " MB)\n";
+    std::cout << "Preset load: mean " << jsonNumber(presetLoadMeanMs, 4) << " ms, max "
+              << jsonNumber(presetLoadMaxMs, 4) << " ms (" << presetLoadCount << " loads, limit "
+              << jsonNumber(presetLoadLimitMs, 1) << " ms)\n";
     std::cout << "Wrote " << outFile << "\n";
     return 0;
 }

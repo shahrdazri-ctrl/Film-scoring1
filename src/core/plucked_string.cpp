@@ -13,6 +13,24 @@ double pluckT60Design(int midi, double decayScale) {
     const double base = 4.5 * std::exp2(-((static_cast<double>(midi) - 45.0) / 24.0));
     return std::clamp(base, 1.0, 6.5) * std::clamp(decayScale, 0.25, 2.0);
 }
+
+// Keeps the plucked-string pitch inside what the prepared ring can hold: the
+// period must stay at or below maxBufferSize - 8 samples so the calibrated
+// loop delay fits, and the fundamental must stay below 0.4 * sampleRate.
+// Normal 12-TET notes (ratio 1.0) always pass through unchanged.
+double clampPluckPitchRatio(double ratio, int midi, int maxBufferSize, double sampleRate) {
+    const double baseHz = midiToHz(static_cast<double>(midi));
+    if (!(baseHz > 0.0) || !(sampleRate > 0.0)) {
+        return 1.0;
+    }
+    const double minRatio = sampleRate /
+                            (static_cast<double>(std::max(16, maxBufferSize - 8)) * baseHz);
+    const double maxRatio = std::max(minRatio, 0.4 * sampleRate / baseHz);
+    double r = (std::isfinite(ratio) && ratio > 0.0) ? ratio : 1.0;
+    r = std::max(r, minRatio);
+    r = std::min(r, maxRatio);
+    return r;
+}
 } // namespace
 
 int PluckedStringVoice::nextPowerOfTwo(int value) {
@@ -68,6 +86,8 @@ void PluckedStringVoice::prepare(double sampleRate) {
     prevRaw_ = 0.0f;
     excGain_ = 0.0f;
     t60_ = 4.0;
+    pitchRatio_ = 1.0;
+    dampingParam_ = 0.55;
     panL_ = panR_ = kSqrtHalf;
     releaseGain_ = 1.0f;
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.035 * sampleRate_)));
@@ -195,7 +215,8 @@ double PluckedStringVoice::dampingForLoop(double f0, double dampingParam, double
     return 1.0 - avgWeight;
 }
 
-void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const PluckedStringParams& params) {
+void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const PluckedStringParams& params,
+                               double pitchRatio) {
     active_ = true;
     releasing_ = false;
     cleanProbe_ = false;
@@ -207,7 +228,10 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     releaseGain_ = 1.0f;
 
     const double sr = sampleRate_;
-    const double f0 = midiToHz(static_cast<double>(midi_));
+    const double baseHz = midiToHz(static_cast<double>(midi_));
+    pitchRatio_ = clampPluckPitchRatio(pitchRatio, midi_, maxBufferSize_, sr);
+    const double f0 = baseHz * pitchRatio_;
+    dampingParam_ = static_cast<double>(params.damping);
     const double vel = std::clamp(static_cast<double>(velocity), 0.001, 1.0);
     const double velGain = std::pow(vel, 1.25);
     const double out = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0) * velGain;
@@ -220,7 +244,7 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
         maxBufferSize_, nextPowerOfTwo(std::max(64, static_cast<int>(std::ceil(period)) + 8)));
     bufferSize_ = activeSize;
     bufferMask_ = activeSize - 1;
-    const double d = dampingForLoop(f0, static_cast<double>(params.damping), t60_);
+    const double d = dampingForLoop(f0, dampingParam_, t60_);
     calibrateLoop(f0, d, t60_);
     dampingCoeff_ = static_cast<float>(d);
 
@@ -266,6 +290,7 @@ void PluckedStringVoice::startCleanPathProbe(double frequencyHz, double targetAm
     noteId_ = 0;
     ageSamples_ = 0;
     midi_ = 69;
+    pitchRatio_ = 1.0;
     releaseGain_ = 1.0f;
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.035 * sampleRate_)));
     levelEstimate_ = 1.0f;
@@ -326,6 +351,38 @@ void PluckedStringVoice::beginFadeOut(int fadeSamples) {
     ghostFadeRemaining_ = fade;
     ghostFadeTotal_ = fade;
     active_ = true;
+}
+
+void PluckedStringVoice::setPitchRatio(double pitchRatio) {
+    if (!active_ || cleanProbe_ || !std::isfinite(pitchRatio) || pitchRatio <= 0.0) {
+        return;
+    }
+    const double sr = sampleRate_;
+    const double baseHz = midiToHz(static_cast<double>(midi_));
+    const double applied = clampPluckPitchRatio(pitchRatio, midi_, maxBufferSize_, sr);
+    const double f0 = baseHz * applied;
+    const double period = sr / f0;
+    const int needed = std::min(
+        maxBufferSize_, nextPowerOfTwo(std::max(64, static_cast<int>(std::ceil(period)) + 8)));
+    if (needed > bufferSize_) {
+        // Grow the logical ring inside the capacity reserved by prepare();
+        // ghost slots keep that capacity through ReusableFloatBuffer. Shift
+        // the old history up so the newest contiguous samples stay directly
+        // behind writePos_ after a downward retune or bend (older wrapped
+        // history is not recovered).
+        const int oldSize = bufferSize_;
+        const int delta = needed - oldSize;
+        buffer_.resize(static_cast<size_t>(needed));
+        std::copy_backward(buffer_.begin(), buffer_.begin() + oldSize, buffer_.begin() + needed);
+        std::fill(buffer_.begin(), buffer_.begin() + delta, 0.0f);
+        writePos_ += delta;
+        bufferSize_ = needed;
+        bufferMask_ = needed - 1;
+    }
+    const double d = dampingForLoop(f0, dampingParam_, t60_);
+    calibrateLoop(f0, d, t60_);
+    dampingCoeff_ = static_cast<float>(d);
+    pitchRatio_ = applied;
 }
 
 float PluckedStringVoice::stealScore() const {

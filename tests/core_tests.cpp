@@ -5,14 +5,19 @@
 #include "core/modal_bank.h"
 #include "core/percussion.h"
 #include "core/plucked_string.h"
+#include "core/preset.h"
+#include "core/test_tone_voice.h"
+#include "core/tuning.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -878,6 +883,915 @@ void testEngineNoAllocations() {
     check(allocations == 0, "render path performs zero global allocations");
 }
 
+// --- Tuning tables, live retune, presets, macros, bends, transitions ---
+
+double measureZeroCrossHz(const std::vector<float>& x, double sampleRate, double startSeconds, double endSeconds) {
+    const size_t a = std::min(x.size(), static_cast<size_t>(framesAt(sampleRate, startSeconds)));
+    const size_t b = std::min(x.size(), static_cast<size_t>(framesAt(sampleRate, endSeconds)));
+    if (b <= a + 2) {
+        return 0.0;
+    }
+    float prev = x[a];
+    size_t prevIndex = a;
+    bool haveFirst = false;
+    double firstTime = 0.0;
+    double lastTime = 0.0;
+    int cycles = 0;
+    for (size_t n = a + 1; n < b; ++n) {
+        const float cur = x[n];
+        if (prev < 0.0f && cur >= 0.0f) {
+            const double frac = static_cast<double>(-prev) / (static_cast<double>(cur) - prev);
+            const double time = (static_cast<double>(prevIndex) + frac) / sampleRate;
+            if (!haveFirst) {
+                haveFirst = true;
+                firstTime = time;
+            } else {
+                ++cycles;
+                lastTime = time;
+            }
+        }
+        prev = cur;
+        prevIndex = n;
+    }
+    if (!haveFirst || cycles <= 0 || lastTime <= firstTime) {
+        return 0.0;
+    }
+    return static_cast<double>(cycles) / (lastTime - firstTime);
+}
+
+double measureToneHz(const std::vector<float>& x, double sampleRate, double expectedHz,
+                     double startSeconds, double endSeconds) {
+    const size_t a = std::min(x.size(), static_cast<size_t>(framesAt(sampleRate, startSeconds)));
+    const size_t b = std::min(x.size(), static_cast<size_t>(framesAt(sampleRate, endSeconds)));
+    if (b <= a + 16) {
+        return 0.0;
+    }
+    double best = expectedHz;
+    double bestMag = -1.0;
+    for (int pass = 0; pass < 2; ++pass) {
+        const double lo = pass == 0 ? expectedHz * 0.97 : best * 0.9985;
+        const double hi = pass == 0 ? expectedHz * 1.03 : best * 1.0015;
+        const int steps = 120;
+        for (int s = 0; s <= steps; ++s) {
+            const double f = lo + (hi - lo) * static_cast<double>(s) / steps;
+            const double mag = bandMagnitude(x, sampleRate, f, a, b);
+            if (mag > bestMag) {
+                bestMag = mag;
+                best = f;
+            }
+        }
+    }
+    return best;
+}
+
+void testTuningTables() {
+    std::cout << "Tuning tables\n";
+    bool a4Ok = true;
+    for (int t = 0; t < kTuningTableCount; ++t) {
+        const auto table = static_cast<TuningTable>(t);
+        a4Ok = a4Ok && std::fabs(tuningCentsOffset(table, 69)) < 1.0e-12 &&
+               std::fabs(tuningFrequencyHz(table, 69) - 440.0) < 1.0e-9 &&
+               std::fabs(tuningRatio(table, 69) - 1.0) < 1.0e-12;
+    }
+    check(a4Ok, "A4 = 440 Hz and zero offset in all three tuning tables");
+
+    bool tetZero = true;
+    bool finiteAll = true;
+    for (int midi = 0; midi <= 127; ++midi) {
+        tetZero = tetZero && tuningCentsOffset(TuningTable::TwelveTet, midi) == 0.0;
+        for (int t = 0; t < kTuningTableCount; ++t) {
+            const auto table = static_cast<TuningTable>(t);
+            const double cents = tuningCentsOffset(table, midi);
+            const double ratio = tuningRatio(table, midi);
+            finiteAll = finiteAll && std::isfinite(cents) && std::isfinite(ratio) && ratio > 0.0 &&
+                        std::fabs(ratio - std::exp2(cents / 1200.0)) < 1.0e-12;
+        }
+    }
+    check(tetZero, "12-TET offsets are zero for MIDI 0..127");
+    check(finiteAll, "tuning ratios are finite and consistent for MIDI 0..127");
+
+    auto interval = [](TuningTable table, int a, int b) {
+        return 1200.0 * std::log2(tuningFrequencyHz(table, b) / tuningFrequencyHz(table, a));
+    };
+    const double mC4 = tuningCentsOffset(TuningTable::QuarterCommaMeantone, 60);
+    const double mThird = interval(TuningTable::QuarterCommaMeantone, 60, 64);
+    const double mFifth = interval(TuningTable::QuarterCommaMeantone, 60, 67);
+    check(std::fabs(mC4 - 10.265) < 0.01, "meantone C4 offset is about +10.265 cents from 12-TET");
+    check(std::fabs(mThird - 386.314) < 0.02 && std::fabs(mFifth - 696.578) < 0.02,
+          "meantone C4-E4 and C4-G4 intervals match quarter-comma meantone");
+    const double jC4 = tuningCentsOffset(TuningTable::FiveLimitJust, 60);
+    const double jThird = interval(TuningTable::FiveLimitJust, 60, 64);
+    const double jFifth = interval(TuningTable::FiveLimitJust, 60, 67);
+    check(std::fabs(jC4 - 15.641) < 0.01, "just C4 offset is about +15.641 cents from 12-TET");
+    check(std::fabs(jThird - 386.314) < 0.02 && std::fabs(jFifth - 701.955) < 0.02,
+          "five-limit just C4-E4 and C4-G4 intervals are pure third and fifth");
+    check(std::string(tuningTableName(TuningTable::TwelveTet)) == "12-TET" &&
+              std::string(tuningTableName(TuningTable::QuarterCommaMeantone)) == "Quarter-comma meantone" &&
+              std::string(tuningTableName(TuningTable::FiveLimitJust)) == "Five-limit just" &&
+              std::string(tuningTableName(static_cast<TuningTable>(99))) == "12-TET",
+          "tuning table names and out-of-range fallback");
+    check(tuningCentsOffset(static_cast<TuningTable>(-3), 60) == 0.0 &&
+              tuningRatio(static_cast<TuningTable>(7), 60) == 1.0,
+          "out-of-range tuning table falls back to 12-TET");
+    bool periodic = true;
+    for (int midi = 0; midi <= 115; ++midi) {
+        periodic = periodic &&
+                   std::fabs(tuningCentsOffset(TuningTable::QuarterCommaMeantone, midi) -
+                            tuningCentsOffset(TuningTable::QuarterCommaMeantone, midi + 12)) < 1.0e-9 &&
+                   std::fabs(tuningCentsOffset(TuningTable::FiveLimitJust, midi) -
+                            tuningCentsOffset(TuningTable::FiveLimitJust, midi + 12)) < 1.0e-9;
+    }
+    check(periodic, "microtuning offsets are octave-periodic");
+}
+
+void testModalRetune() {
+    std::cout << "ModalBank live retune\n";
+    const double sr = 48000.0;
+    ModalBank bank;
+    ModeSpec spec{440.0, 0.5, 2.0};
+    bank.configure(&spec, 1, sr, 1.0f);
+    bank.trigger(1.0);
+    auto measureBank = [&](double seconds) {
+        const size_t n = static_cast<size_t>(framesAt(sr, seconds));
+        std::vector<float> x(n, 0.0f);
+        for (size_t i = 0; i < n; ++i) {
+            x[i] = bank.processSample();
+        }
+        return measureZeroCrossHz(x, sr, 0.0, seconds);
+    };
+    const double baseHz = measureBank(0.4);
+    check(bank.pitchRatio() == 1.0 && std::fabs(centsBetween(baseHz, 440.0)) < 0.5,
+          "ModalBank base pitch is 440 Hz before retune");
+    const double applied = bank.retune(1.2);
+    check(std::fabs(applied - 1.2) < 1.0e-12 && std::fabs(bank.pitchRatio() - 1.2) < 1.0e-12,
+          "ModalBank retune returns and stores the applied ratio");
+    const double retunedHz = measureBank(0.4);
+    check(std::fabs(centsBetween(retunedHz, 528.0)) < 1.0, "ModalBank live retune moves pitch to 528 Hz within 1 cent");
+
+    const double maxRatio = bank.maxPitchRatio();
+    const double clamped = bank.retune(1.0e6);
+    check(std::fabs(maxRatio - 0.45 * sr / 440.0) < 1.0e-9 && std::fabs(clamped - maxRatio) < 1.0e-9 &&
+              std::fabs(bank.pitchRatio() - maxRatio) < 1.0e-9,
+          "ModalBank retune clamps to maxPitchRatio below 0.45*sr");
+    const size_t tailN = 2048;
+    std::vector<float> tail(tailN, 0.0f);
+    for (size_t i = 0; i < tailN; ++i) {
+        tail[i] = bank.processSample();
+    }
+    check(countNonFinite(tail, tail) == 0, "ModalBank output stays finite at the clamped top pitch");
+    bank.retune(-1.0);
+    bank.retune(0.0);
+    bank.retune(std::numeric_limits<double>::quiet_NaN());
+    const double ratioAfterInvalid = bank.pitchRatio();
+    bank.retune(std::numeric_limits<double>::infinity());
+    check(std::fabs(ratioAfterInvalid - maxRatio) < 1.0e-12 && std::fabs(bank.pitchRatio() - maxRatio) < 1.0e-12,
+          "ModalBank retune keeps the current ratio for invalid input");
+}
+
+void testVoicePitchRatio() {
+    std::cout << "Voice pitch ratios\n";
+    const double sr = 48000.0;
+    {
+        FeltPianoParams params;
+        params.modes = 1;
+        params.hammerNoise = false;
+        params.outputLevel = 0.8f;
+        FeltPianoVoice voice;
+        voice.prepare(sr);
+        const double semitone = std::exp2(1.0 / 12.0);
+        voice.start(1, 60, 1.0f, params, semitone);
+        const size_t n = static_cast<size_t>(framesAt(sr, 1.0));
+        std::vector<float> l(n, 0.0f);
+        std::vector<float> r(n, 0.0f);
+        voice.addSamples(l.data(), r.data(), static_cast<int>(n));
+        const double expectedUp = midiToHz(60.0) * semitone;
+        const double measuredUp = measureZeroCrossHz(l, sr, 0.05, 0.9);
+        check(measuredUp > 0.0 && std::fabs(centsBetween(measuredUp, expectedUp)) < 1.0,
+              "piano pitchRatio raises C4 by one semitone within 1 cent");
+        voice.setPitchRatio(0.5);
+        std::vector<float> l2(n, 0.0f);
+        std::vector<float> r2(n, 0.0f);
+        voice.addSamples(l2.data(), r2.data(), static_cast<int>(n));
+        const double expectedDown = midiToHz(60.0) * 0.5;
+        const double measuredDown = measureZeroCrossHz(l2, sr, 0.1, 0.9);
+        check(measuredDown > 0.0 && std::fabs(centsBetween(measuredDown, expectedDown)) < 1.0 &&
+                  countNonFinite(l2, r2) == 0,
+              "piano live setPitchRatio shifts a held note to the new ratio within 1 cent");
+    }
+    {
+        MalletVoice mallet;
+        mallet.prepare(sr);
+        mallet.start(1, 60, 0.8f, MalletParams{}, 1.5);
+        std::vector<float> l(2048, 0.0f);
+        std::vector<float> r(2048, 0.0f);
+        mallet.addSamples(l.data(), r.data(), 2048);
+        bool ok = countNonFinite(l, r) == 0 && peakBoth(l, r) > 1.0e-5;
+        mallet.setPitchRatio(0.75);
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        mallet.addSamples(l.data(), r.data(), 2048);
+        ok = ok && countNonFinite(l, r) == 0;
+        check(ok, "mallet pitch ratio and live retune stay finite");
+    }
+    {
+        MembraneVoice membrane;
+        membrane.prepare(sr);
+        membrane.start(1, 48, 0.8f, MembraneParams{}, 1.5);
+        std::vector<float> l(2048, 0.0f);
+        std::vector<float> r(2048, 0.0f);
+        membrane.addSamples(l.data(), r.data(), 2048);
+        bool ok = countNonFinite(l, r) == 0 && peakBoth(l, r) > 1.0e-5;
+        membrane.setPitchRatio(0.75);
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        membrane.addSamples(l.data(), r.data(), 2048);
+        ok = ok && countNonFinite(l, r) == 0;
+        check(ok, "membrane pitch ratio and live retune stay finite");
+    }
+    {
+        const PluckedStringParams params{};
+        PluckedStringVoice base;
+        PluckedStringVoice octave;
+        base.prepare(sr);
+        octave.prepare(sr);
+        base.start(1, 60, 0.8f, params);
+        octave.start(2, 60, 0.8f, params, 2.0);
+        check(octave.loopDelaySamples() > 0.0 &&
+                  std::fabs(octave.loopDelaySamples() * 2.0 - base.loopDelaySamples()) < 1.0,
+              "pluck pitchRatio 2.0 halves the loop delay");
+        const size_t n = static_cast<size_t>(framesAt(sr, 1.2));
+        std::vector<float> l(static_cast<size_t>(framesAt(sr, 1.2)), 0.0f);
+        std::vector<float> lBase(static_cast<size_t>(framesAt(sr, 1.2)), 0.0f);
+        std::vector<float> rBase(static_cast<size_t>(framesAt(sr, 1.2)), 0.0f);
+        std::vector<float> r(n, 0.0f);
+        octave.addSamples(l.data(), r.data(), static_cast<int>(n));
+        base.addSamples(lBase.data(), rBase.data(), static_cast<int>(n));
+        const double expectedOct = midiToHz(60.0) * 2.0;
+        const double measuredOct = measureToneHz(l, sr, expectedOct, 0.15, 0.9);
+        const double measuredBase = measureToneHz(lBase, sr, midiToHz(60.0), 0.15, 0.9);
+        check(std::fabs(centsBetween(measuredOct, expectedOct)) < 2.0 &&
+                  std::fabs(centsBetween(measuredBase, midiToHz(60.0))) < 2.0,
+              "pluck pitchRatio 2.0 sounds an octave above the base note");
+
+        PluckedStringVoice live;
+        live.prepare(sr);
+        live.start(3, 60, 0.8f, params);
+        float gl[64] = {};
+        float gr[64] = {};
+        live.addSamples(gl, gr, 64);
+        const int beforeSize = live.bufferSize();
+        resetTrackedAllocations();
+        setAllocationTracking(true);
+        live.setPitchRatio(0.5);
+        live.setPitchRatio(0.25);
+        live.addSamples(gl, gr, 64);
+        setAllocationTracking(false);
+        const uint64_t allocs = trackedAllocations();
+        check(live.bufferSize() > beforeSize && allocs == 0,
+              "pluck live downward retune grows the active ring without allocating");
+        check(countNonFinite(std::vector<float>(gl, gl + 64), std::vector<float>(gr, gr + 64)) == 0,
+              "pluck live retuned output stays finite");
+    }
+    {
+        TestToneVoice tone;
+        tone.prepare(sr);
+        TestToneParams tp;
+        tp.frequencyHz = 1000.0f;
+        tone.start(1, 69, 1.0f, tp, 1.5);
+        std::vector<float> l(9600, 0.0f);
+        std::vector<float> r(9600, 0.0f);
+        tone.addSamples(l.data(), r.data(), 9600);
+        const double measured = measureZeroCrossHz(l, sr, 0.02, 0.18);
+        check(measured > 0.0 && std::fabs(centsBetween(measured, 1500.0)) < 1.0,
+              "test tone pitchRatio 1.5 raises 1 kHz to 1500 Hz within 1 cent");
+    }
+}
+
+void testTestToneTransitions() {
+    std::cout << "Test tone transition fades\n";
+    const double sr = 48000.0;
+    {
+        TestToneVoice tone;
+        tone.prepare(sr);
+        TestToneParams tp;
+        tp.attackSeconds = 0.0f;
+        tone.start(1, 69, 1.0f, tp);
+        std::vector<float> l(400, 0.0f);
+        std::vector<float> r(400, 0.0f);
+        tone.addSamples(l.data(), r.data(), 400);
+        tone.setArticulationLevel(0.6f, 384);
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        tone.addSamples(l.data(), r.data(), 400);
+        check(std::fabs(tone.articulationLevel() - 0.6f) < 1.0e-6f && countNonFinite(l, r) == 0 &&
+                  peakBoth(l, r) > 0.01,
+              "setArticulationLevel ramps to the target over the fade");
+        tone.setArticulationLevel(0.0f, 384);
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        tone.addSamples(l.data(), r.data(), 384);
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        tone.addSamples(l.data(), r.data(), 64);
+        check(tone.articulationLevel() == 0.0f && peakBoth(l, r) == 0.0,
+              "mute articulation ramp reaches exact silence");
+    }
+    {
+        TestToneVoice tone;
+        tone.prepare(sr);
+        TestToneParams tp;
+        tp.attackSeconds = 0.0f;
+        tone.start(1, 69, 1.0f, tp);
+        std::vector<float> l(192, 0.0f);
+        std::vector<float> r(192, 0.0f);
+        tone.addSamples(l.data(), r.data(), 64);
+        tone.setArticulationLevel(0.6f, 384);
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        tone.addSamples(l.data(), r.data(), 192);
+        const float mid = tone.articulationLevel();
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        tone.addSamples(l.data(), r.data(), 192);
+        check(mid > 0.61f && mid < 0.99f && std::fabs(tone.articulationLevel() - 0.6f) < 1.0e-6f,
+              "articulation ramp passes through an intermediate level (no hard step)");
+    }
+    {
+        TestToneInstrument instrument(sr, 2, TestToneParams{});
+        instrument.noteOn(1, 69, 1.0f);
+        instrument.noteOn(2, 69, 1.0f);
+        std::vector<float> l(128, 0.0f);
+        std::vector<float> r(128, 0.0f);
+        instrument.addSamples(l.data(), r.data(), 128);
+        const int faded = instrument.fadeOutAll(384);
+        std::vector<float> fl(512, 0.0f);
+        std::vector<float> fr(512, 0.0f);
+        instrument.addSamples(fl.data(), fr.data(), 512);
+        check(faded == 2 && instrument.activeVoiceCount() == 0 && countNonFinite(fl, fr) == 0,
+              "fadeOutAll fades both active test tones to silence");
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        instrument.noteOn(3, 69, 1.0f);
+        instrument.noteOn(4, 69, 1.0f);
+        check(instrument.stealCount() == 0 && instrument.activeGhostCount() == 0 &&
+                  instrument.activeVoiceCount() == 2,
+              "faded test-tone voices return to the free pool");
+    }
+    {
+        TestToneInstrument instrument(sr, 1, TestToneParams{});
+        instrument.noteOn(1, 69, 1.0f);
+        std::vector<float> l(128, 0.0f);
+        std::vector<float> r(128, 0.0f);
+        instrument.addSamples(l.data(), r.data(), 128);
+        instrument.noteOn(2, 69, 1.0f);
+        const bool ghostStarted = instrument.stealCount() == 1 && instrument.activeGhostCount() == 1;
+        for (int i = 0; i < 4; ++i) {
+            std::fill(l.begin(), l.end(), 0.0f);
+            std::fill(r.begin(), r.end(), 0.0f);
+            instrument.addSamples(l.data(), r.data(), 128);
+        }
+        check(ghostStarted && instrument.activeGhostCount() == 0 && countNonFinite(l, r) == 0,
+              "steal on an active test tone creates a ghost that fades out within 5 ms");
+    }
+}
+
+void testPresetsAndMacros() {
+    std::cout << "Presets and macros\n";
+    check(std::string(presetName(-5)) == "Felt Hall" && std::string(presetName(0)) == "Felt Hall" &&
+              std::string(presetName(1)) == "Intimate Felt" && std::string(presetName(2)) == "Bright Meantone" &&
+              std::string(presetName(99)) == "Bright Meantone",
+          "preset names and index clamping");
+    check(std::string(macroName(MacroId::Dynamics)) == "Dynamics" &&
+              std::string(macroName(MacroId::Timbre)) == "Timbre" &&
+              std::string(macroName(MacroId::Air)) == "Air" &&
+              std::string(macroName(MacroId::Motion)) == "Motion" &&
+              std::string(macroName(MacroId::Space)) == "Space" &&
+              std::string(macroName(MacroId::Width)) == "Width" &&
+              std::string(macroName(MacroId::Weight)) == "Weight" &&
+              std::string(macroName(static_cast<MacroId>(42))) == "Unknown",
+          "seven macro names and unknown fallback");
+    const EnginePreset p0 = makePreset(0);
+    const EnginePreset p1 = makePreset(1);
+    const EnginePreset p2 = makePreset(2);
+    check(p0.id == 0 && p1.id == 1 && p2.id == 2 && p1.tuning == TuningTable::TwelveTet &&
+              p2.tuning == TuningTable::QuarterCommaMeantone && p0.macros[0] == 0.5f &&
+              p2.macros[kMacroCount - 1] == 0.5f,
+          "makePreset returns the three built presets with neutral macros");
+
+    bool neutralOk = true;
+    for (int idx = 0; idx < kPresetCount; ++idx) {
+        const EnginePreset base = makePreset(idx);
+        std::array<float, kMacroCount> neutral{};
+        neutral.fill(0.5f);
+        const EnginePreset same = presetWithMacros(base, neutral);
+        neutralOk = neutralOk && same.piano.modes == base.piano.modes && same.piano.felt == base.piano.felt &&
+                    same.piano.hammerNoise == base.piano.hammerNoise &&
+                    same.piano.hammerNoiseLevel == base.piano.hammerNoiseLevel &&
+                    same.piano.outputLevel == base.piano.outputLevel && same.piano.decayScale == base.piano.decayScale &&
+                    same.mallet.hardness == base.mallet.hardness &&
+                    same.mallet.decaySeconds == base.mallet.decaySeconds &&
+                    same.membrane.noiseLevel == base.membrane.noiseLevel &&
+                    same.membrane.outputLevel == base.membrane.outputLevel &&
+                    same.pluck.damping == base.pluck.damping &&
+                    same.pluck.pluckPosition == base.pluck.pluckPosition &&
+                    same.pluck.decayScale == base.pluck.decayScale && same.reverbWet == base.reverbWet &&
+                    same.outputGain == base.outputGain && same.width == base.width &&
+                    same.velocityScale == base.velocityScale && same.motionDepth == base.motionDepth &&
+                    same.tuning == base.tuning && reverbConfigsEqual(same.reverb, base.reverb);
+    }
+    check(neutralOk, "neutral 0.5 macros leave every anchored preset field unchanged");
+    {
+        const EnginePreset defaults;
+        bool defaultNeutral =
+            defaults.macros[0] == 0.5f && defaults.macros[static_cast<size_t>(MacroId::Weight)] == 0.5f;
+        const EnginePreset same = presetWithMacros(defaults, defaults.macros);
+        defaultNeutral = defaultNeutral && same.outputGain == defaults.outputGain && same.width == defaults.width &&
+                         same.motionDepth == defaults.motionDepth && same.reverbWet == defaults.reverbWet &&
+                         same.velocityScale == defaults.velocityScale && same.piano.felt == defaults.piano.felt &&
+                         same.piano.modes == defaults.piano.modes;
+        check(defaultNeutral, "default-constructed EnginePreset has neutral 0.5 macros");
+    }
+
+    std::array<float, kMacroCount> low{};
+    std::array<float, kMacroCount> high{};
+    low.fill(0.5f);
+    high.fill(0.5f);
+    low[static_cast<size_t>(MacroId::Timbre)] = 0.0f;
+    high[static_cast<size_t>(MacroId::Timbre)] = 1.0f;
+    const EnginePreset lowT = presetWithMacros(p0, low);
+    const EnginePreset highT = presetWithMacros(p0, high);
+    check(lowT.piano.felt > p0.piano.felt && highT.piano.felt < p0.piano.felt &&
+              lowT.mallet.hardness < p0.mallet.hardness && highT.mallet.hardness > p0.mallet.hardness &&
+              lowT.pluck.damping > p0.pluck.damping && highT.pluck.damping < p0.pluck.damping &&
+              lowT.macros[static_cast<size_t>(MacroId::Timbre)] == 0.0f &&
+              highT.macros[static_cast<size_t>(MacroId::Timbre)] == 1.0f,
+          "Timbre macro anchors move felt, mallet hardness and pluck damping");
+
+    std::array<float, kMacroCount> nanMacros{};
+    nanMacros.fill(std::numeric_limits<float>::quiet_NaN());
+    const EnginePreset nanPreset = presetWithMacros(p0, nanMacros);
+    check(nanPreset.piano.felt == p0.piano.felt && nanPreset.outputGain == p0.outputGain &&
+              nanPreset.width == p0.width && nanPreset.macros[0] == 0.5f,
+          "non-finite macros fall back to neutral");
+    std::array<float, kMacroCount> extreme{};
+    extreme.fill(2.5f);
+    const EnginePreset clamped = presetWithMacros(p0, extreme);
+    check(clamped.macros[0] == 1.0f && clamped.macros[static_cast<size_t>(MacroId::Width)] == 1.0f,
+          "macro values clamp to 0..1");
+
+    std::array<float, kMacroCount> first{};
+    std::array<float, kMacroCount> second{};
+    first.fill(0.5f);
+    second.fill(0.5f);
+    first[static_cast<size_t>(MacroId::Dynamics)] = 0.9f;
+    first[static_cast<size_t>(MacroId::Space)] = 0.1f;
+    second[static_cast<size_t>(MacroId::Space)] = 0.1f;
+    second[static_cast<size_t>(MacroId::Dynamics)] = 0.9f;
+    const EnginePreset pa = presetWithMacros(p0, first);
+    const EnginePreset pb = presetWithMacros(p0, second);
+    check(pa.velocityScale == pb.velocityScale && pa.reverbWet == pb.reverbWet && pa.outputGain == pb.outputGain &&
+              pa.velocityScale > p0.velocityScale && pa.reverbWet < p0.reverbWet,
+          "macro mapping is order-independent and moves the anchored targets");
+    check(reverbConfigsEqual(p0.reverb, makeHallConfig()) &&
+              reverbConfigsEqual(makeRoomConfig(), makeRoomConfig()) &&
+              !reverbConfigsEqual(makeHallConfig(), makeRoomConfig()) &&
+              !reverbConfigsEqual(makeHallConfig(), makePlateConfig()),
+          "reverbConfigsEqual distinguishes preset spaces");
+
+    bool rangesOk = true;
+    for (int m = 0; m < kMacroCount; ++m) {
+        for (float v : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {
+            std::array<float, kMacroCount> vals{};
+            vals.fill(0.5f);
+            vals[static_cast<size_t>(m)] = v;
+            const EnginePreset q = presetWithMacros(p1, vals);
+            rangesOk = rangesOk && q.piano.felt >= 0.0f && q.piano.felt <= 1.0f && q.piano.decayScale > 0.0f &&
+                       q.mallet.hardness >= 0.0f && q.mallet.hardness <= 1.0f && q.pluck.damping >= 0.0f &&
+                       q.pluck.damping <= 1.0f && q.pluck.pluckPosition >= 0.05f && q.pluck.pluckPosition <= 0.5f &&
+                       q.reverbWet >= 0.0f && q.reverbWet <= 2.0f && q.width >= 0.0f && q.width <= 2.0f &&
+                       q.outputGain >= 0.0f && q.outputGain <= 2.0f && q.motionDepth >= 0.0f &&
+                       q.motionDepth <= 1.0f && q.velocityScale >= 0.25f && q.velocityScale <= 2.0f;
+        }
+    }
+    check(rangesOk, "macro anchors stay within documented ranges for all seven macros");
+    {
+        bool allMove = true;
+        for (int m = 0; m < kMacroCount; ++m) {
+            std::array<float, kMacroCount> lo{};
+            std::array<float, kMacroCount> hi{};
+            lo.fill(0.5f);
+            hi.fill(0.5f);
+            lo[static_cast<size_t>(m)] = 0.0f;
+            hi[static_cast<size_t>(m)] = 1.0f;
+            const EnginePreset a = presetWithMacros(p0, lo);
+            const EnginePreset b = presetWithMacros(p0, hi);
+            switch (static_cast<MacroId>(m)) {
+            case MacroId::Dynamics:
+                allMove = allMove && a.velocityScale < p0.velocityScale && b.velocityScale > p0.velocityScale;
+                break;
+            case MacroId::Timbre:
+                allMove = allMove && a.piano.felt > p0.piano.felt && b.piano.felt < p0.piano.felt;
+                break;
+            case MacroId::Air:
+                allMove = allMove && a.piano.hammerNoiseLevel < p0.piano.hammerNoiseLevel &&
+                          b.piano.hammerNoiseLevel > p0.piano.hammerNoiseLevel;
+                break;
+            case MacroId::Motion:
+                allMove = allMove && a.motionDepth < 0.01f && b.motionDepth > 0.2f;
+                break;
+            case MacroId::Space:
+                allMove = allMove && a.reverbWet < p0.reverbWet && b.reverbWet > p0.reverbWet;
+                break;
+            case MacroId::Width:
+                allMove = allMove && a.width < p0.width && b.width > p0.width;
+                break;
+            case MacroId::Weight:
+                allMove = allMove && a.outputGain < p0.outputGain && b.outputGain > p0.outputGain &&
+                          a.membrane.outputLevel < p0.membrane.outputLevel &&
+                          b.membrane.outputLevel > p0.membrane.outputLevel;
+                break;
+            }
+        }
+        check(allMove, "all seven macros move their anchored fields at 0 and 1");
+    }
+}
+
+void testEnginePresetRecall() {
+    std::cout << "Engine preset and macro recall\n";
+    const double sr = 48000.0;
+    const uint64_t totalFrames = framesAt(sr, 1.0);
+    auto renderPreset = [&](int presetIndex, bool dirtyHistory, std::vector<float>& outL, std::vector<float>& outR) {
+        PrototypeEngine engine(smallEngineConfig(sr));
+        if (dirtyHistory) {
+            engine.applyPreset(makePreset(0), 0.010);
+            engine.applyPreset(makePreset(1), 0.010);
+        }
+        engine.applyPreset(makePreset(presetIndex), 0.010);
+        engine.reset();
+        scheduleSmallDenseScore(engine, sr);
+        renderEngineToVectors(engine, totalFrames, 128, outL, outR);
+    };
+    std::vector<float> aL;
+    std::vector<float> aR;
+    std::vector<float> bL;
+    std::vector<float> bR;
+    std::vector<float> zeroL;
+    std::vector<float> zeroR;
+    renderPreset(2, false, aL, aR);
+    renderPreset(2, true, bL, bR);
+    renderPreset(0, false, zeroL, zeroR);
+    check(countNonFinite(aL, aR) == 0 && peakBoth(aL, aR) > 1.0e-4 && std::isfinite(peakBoth(aL, aR)),
+          "preset 2 render produces finite sound");
+    check(std::memcmp(aL.data(), bL.data(), aL.size() * sizeof(float)) == 0 &&
+              std::memcmp(aR.data(), bR.data(), aR.size() * sizeof(float)) == 0,
+          "preset 2 recall is bit-identical from a different preset history");
+    check(std::memcmp(aL.data(), zeroL.data(), aL.size() * sizeof(float)) != 0 ||
+              std::memcmp(aR.data(), zeroR.data(), aR.size() * sizeof(float)) != 0,
+          "preset 2 output differs from the default preset");
+
+    auto renderMacro = [&](bool dirtyHistory, std::vector<float>& outL, std::vector<float>& outR) {
+        PrototypeEngine engine(smallEngineConfig(sr));
+        if (dirtyHistory) {
+            engine.applyPreset(makePreset(2), 0.010);
+            engine.setMacro(MacroId::Weight, 0.1f);
+            engine.setMacro(MacroId::Timbre, 0.9f);
+            engine.applyPreset(makePreset(0), 0.010);
+        } else {
+            engine.applyPreset(makePreset(0), 0.010);
+        }
+        if (dirtyHistory) {
+            // Same three macro values, set in a different order after a dirty history.
+            engine.setMacro(MacroId::Space, 0.9f);
+            engine.setMacro(MacroId::Air, 0.25f);
+            engine.setMacro(MacroId::Timbre, 0.8f);
+        } else {
+            engine.setMacro(MacroId::Air, 0.25f);
+            engine.setMacro(MacroId::Timbre, 0.8f);
+            engine.setMacro(MacroId::Space, 0.9f);
+        }
+        engine.reset();
+        scheduleSmallDenseScore(engine, sr);
+        renderEngineToVectors(engine, totalFrames, 128, outL, outR);
+    };
+    std::vector<float> mAL;
+    std::vector<float> mAR;
+    std::vector<float> mBL;
+    std::vector<float> mBR;
+    renderMacro(false, mAL, mAR);
+    renderMacro(true, mBL, mBR);
+    check(std::memcmp(mAL.data(), mBL.data(), mAL.size() * sizeof(float)) == 0 &&
+              std::memcmp(mAR.data(), mBR.data(), mAR.size() * sizeof(float)) == 0,
+          "macro-edited preset recall is bit-identical from different histories");
+    check(std::memcmp(mAL.data(), zeroL.data(), mAL.size() * sizeof(float)) != 0 ||
+              std::memcmp(mAR.data(), zeroR.data(), mAR.size() * sizeof(float)) != 0,
+          "macro-edited preset output differs from the unedited preset");
+    PrototypeEngine engine(smallEngineConfig(sr));
+    engine.applyPreset(makePreset(0), 0.0);
+    engine.setMacro(MacroId::Width, 1.0f);
+    check(std::fabs(engine.currentPreset().width - 1.5f) < 1.0e-6f &&
+              std::isfinite(engine.currentPreset().outputGain),
+          "setMacro updates the derived current preset");
+}
+
+void testEngineLiveRetuneBendPresets() {
+    std::cout << "Engine live retune, pitch bend and macro transitions\n";
+    const double sr = 48000.0;
+    auto pianoOnlyConfig = [&](double sampleRate) {
+        EngineConfig cfg;
+        cfg.sampleRate = sampleRate;
+        cfg.pianoVoices = 4;
+        cfg.malletVoices = 1;
+        cfg.membraneVoices = 1;
+        cfg.pluckVoices = 1;
+        cfg.reverbEnabled = false;
+        cfg.reverbWet = 0.0f;
+        cfg.piano.modes = 1;
+        cfg.piano.hammerNoise = false;
+        cfg.piano.outputLevel = 0.8f;
+        return cfg;
+    };
+    {
+        PrototypeEngine engine(pianoOnlyConfig(sr));
+        engine.scheduleNoteOn(0, kLanePiano, 60, 1.0f);
+        std::vector<float> firstL;
+        std::vector<float> firstR;
+        std::vector<float> secondL;
+        std::vector<float> secondR;
+        renderEngineToVectors(engine, framesAt(sr, 0.4), 128, firstL, firstR);
+        const double before = measureZeroCrossHz(firstL, sr, 0.05, 0.39);
+        engine.setTuningTable(TuningTable::QuarterCommaMeantone);
+        renderEngineToVectors(engine, framesAt(sr, 0.6), 128, secondL, secondR);
+        const double after = measureZeroCrossHz(secondL, sr, 0.05, 0.59);
+        const double shift = 1200.0 * std::log2(after / before);
+        const double expectedShift = tuningCentsOffset(TuningTable::QuarterCommaMeantone, 60);
+        check(before > 0.0 && after > 0.0 && std::fabs(centsBetween(before, midiToHz(60.0))) < 0.5 &&
+                  std::fabs(shift - expectedShift) < 1.0,
+              "live setTuningTable retunes a held piano note by the meantone offset");
+        check(engine.tuningTable() == TuningTable::QuarterCommaMeantone &&
+                  engine.activeVoiceCount(kLanePiano) == 1 && engine.pendingEventCount() == 0,
+              "tuning table state and the active voice survive live retune");
+    }
+    {
+        PrototypeEngine engine(pianoOnlyConfig(sr));
+        engine.scheduleNoteOn(0, kLanePiano, 60, 1.0f);
+        engine.schedulePitchBend(framesAt(sr, 0.1), kLanePiano, 60, 12.0f);
+        std::vector<float> l;
+        std::vector<float> r;
+        renderEngineToVectors(engine, framesAt(sr, 0.8), 128, l, r);
+        const double expected = midiToHz(60.0) * 2.0;
+        const double measured = measureZeroCrossHz(l, sr, 0.25, 0.8);
+        check(measured > 0.0 && std::fabs(centsBetween(measured, expected)) < 1.0 &&
+                  engine.pendingEventCount() == 0,
+              "schedulePitchBend +12 raises a held piano note by one octave within 1 cent");
+    }
+    {
+        const EngineConfig cfg = pianoOnlyConfig(sr);
+        PrototypeEngine up(cfg);
+        up.scheduleNoteOn(0, kLanePiano, 48, 1.0f);
+        up.schedulePitchBend(framesAt(sr, 0.05), kLanePiano, 48, 48.0f);
+        std::vector<float> l;
+        std::vector<float> r;
+        renderEngineToVectors(up, framesAt(sr, 0.8), 128, l, r);
+        const double expectedUp = midiToHz(48.0) * 16.0;
+        const double measuredUp = measureZeroCrossHz(l, sr, 0.2, 0.8);
+        PrototypeEngine upClamp(cfg);
+        upClamp.scheduleNoteOn(0, kLanePiano, 48, 1.0f);
+        upClamp.schedulePitchBend(framesAt(sr, 0.05), kLanePiano, 48, 100.0f);
+        renderEngineToVectors(upClamp, framesAt(sr, 0.8), 128, l, r);
+        const double measuredUpClamp = measureZeroCrossHz(l, sr, 0.2, 0.8);
+        check(measuredUp > 0.0 && std::fabs(centsBetween(measuredUp, expectedUp)) < 1.0 &&
+                  measuredUpClamp > 0.0 && std::fabs(centsBetween(measuredUpClamp, expectedUp)) < 1.0,
+              "schedulePitchBend +48 tracks 16x pitch within 1 cent and +100 clamps to +48");
+        PrototypeEngine down(cfg);
+        down.scheduleNoteOn(0, kLanePiano, 48, 1.0f);
+        down.schedulePitchBend(framesAt(sr, 0.05), kLanePiano, 48, -48.0f);
+        renderEngineToVectors(down, framesAt(sr, 1.8), 128, l, r);
+        const double expectedDown = midiToHz(48.0) / 16.0;
+        const double measuredDown = measureZeroCrossHz(l, sr, 0.3, 1.8);
+        PrototypeEngine downClamp(cfg);
+        downClamp.scheduleNoteOn(0, kLanePiano, 48, 1.0f);
+        downClamp.schedulePitchBend(framesAt(sr, 0.05), kLanePiano, 48, -100.0f);
+        renderEngineToVectors(downClamp, framesAt(sr, 1.8), 128, l, r);
+        const double measuredDownClamp = measureZeroCrossHz(l, sr, 0.3, 1.8);
+        check(measuredDown > 0.0 && std::fabs(centsBetween(measuredDown, expectedDown)) < 1.0 &&
+                  measuredDownClamp > 0.0 && std::fabs(centsBetween(measuredDownClamp, expectedDown)) < 1.0,
+              "schedulePitchBend -48 tracks 1/16 pitch within 1 cent and -100 clamps to -48");
+    }
+    {
+        EngineConfig cfg;
+        cfg.sampleRate = sr;
+        cfg.pianoVoices = 1;
+        cfg.malletVoices = 1;
+        cfg.membraneVoices = 1;
+        cfg.pluckVoices = 2;
+        cfg.reverbEnabled = false;
+        cfg.reverbWet = 0.0f;
+        bool pluckOk = true;
+        for (float bend : {48.0f, -48.0f}) {
+            PrototypeEngine engine(cfg);
+            engine.scheduleNoteOn(0, kLanePluck, 60, 0.9f);
+            engine.schedulePitchBend(framesAt(sr, 0.05), kLanePluck, 60, bend);
+            std::vector<float> l;
+            std::vector<float> r;
+            renderEngineToVectors(engine, framesAt(sr, 1.5), 128, l, r);
+            pluckOk = pluckOk && countNonFinite(l, r) == 0 && peakBoth(l, r) > 1.0e-6 &&
+                      peakBoth(l, r) < 20.0 && engine.reverb().isStateFinite() &&
+                      engine.pendingEventCount() == 0 && engine.activeVoiceCount(kLanePluck) == 1;
+        }
+        check(pluckOk, "pluck lane survives +48 and -48 semitone bends with finite output");
+    }
+    {
+        PrototypeEngine engine(smallEngineConfig(sr));
+        scheduleSmallDenseScore(engine, sr);
+        engine.applyPreset(makePreset(1), 0.010);
+        engine.setMacro(MacroId::Space, 0.9f);
+        engine.setMacro(MacroId::Width, 0.2f);
+        engine.setMacro(MacroId::Motion, 0.9f);
+        std::vector<float> l(128, 0.0f);
+        std::vector<float> r(128, 0.0f);
+        size_t nonFinite = 0;
+        for (int block = 0; block < 60; ++block) {
+            std::fill(l.begin(), l.end(), 0.0f);
+            std::fill(r.begin(), r.end(), 0.0f);
+            engine.renderAdd(l.data(), r.data(), 128);
+            for (int i = 0; i < 128; ++i) {
+                if (!std::isfinite(l[static_cast<size_t>(i)]) || !std::isfinite(r[static_cast<size_t>(i)])) {
+                    ++nonFinite;
+                }
+            }
+        }
+        check(nonFinite == 0 && engine.reverb().isStateFinite(),
+              "preset and macro transitions while notes sound stay finite");
+    }
+    {
+        PrototypeEngine engine(smallEngineConfig(sr));
+        scheduleSmallDenseScore(engine, sr);
+        engine.schedulePitchBend(framesAt(sr, 0.2), kLanePiano, 48, 12.0f);
+        std::vector<float> l(128, 0.0f);
+        std::vector<float> r(128, 0.0f);
+        resetTrackedAllocations();
+        setAllocationTracking(true);
+        size_t nonFinite = 0;
+        for (int block = 0; block < 120; ++block) {
+            if (block % 10 == 0) {
+                engine.applyPreset(makePreset((block / 10) % kPresetCount), 0.010);
+            }
+            if (block % 4 == 1) {
+                engine.setMacro(static_cast<MacroId>(block % kMacroCount),
+                                0.2f + 0.06f * static_cast<float>(block % 10));
+            }
+            std::fill(l.begin(), l.end(), 0.0f);
+            std::fill(r.begin(), r.end(), 0.0f);
+            engine.renderAdd(l.data(), r.data(), 128);
+            for (int i = 0; i < 128; ++i) {
+                if (!std::isfinite(l[static_cast<size_t>(i)]) || !std::isfinite(r[static_cast<size_t>(i)])) {
+                    ++nonFinite;
+                }
+            }
+        }
+        setAllocationTracking(false);
+        const uint64_t allocations = trackedAllocations();
+        check(nonFinite == 0 && engine.reverb().isStateFinite(),
+              "rapid preset, macro and bend changes stay finite");
+        check(allocations == 0, "rapid preset, macro and bend control path and render allocate nothing");
+    }
+}
+
+void testEnginePresetTransitions() {
+    std::cout << "Engine preset transitions\n";
+    const double sr = 48000.0;
+    const uint64_t totalFrames = framesAt(sr, 0.6);
+    {
+        const EngineConfig cfg = smallEngineConfig(sr);
+        auto renderTransition = [&](int blockSize, std::vector<float>& outL, std::vector<float>& outR) {
+            PrototypeEngine engine(cfg);
+            scheduleSmallDenseScore(engine, sr);
+            engine.applyPreset(makePreset(2), 0.010); // Hall -> Plate, gain 1.0 -> 1.10, meantone, wider
+            engine.setMacro(MacroId::Motion, 0.8f);
+            engine.setMacro(MacroId::Space, 0.35f);
+            renderEngineToVectors(engine, totalFrames, blockSize, outL, outR);
+        };
+        std::vector<float> refL;
+        std::vector<float> refR;
+        renderTransition(128, refL, refR);
+        bool same = countNonFinite(refL, refR) == 0 && peakBoth(refL, refR) > 1.0e-4f;
+        for (int blockSize : {37, 64, 256, 512}) {
+            std::vector<float> l;
+            std::vector<float> r;
+            renderTransition(blockSize, l, r);
+            same = same && std::memcmp(refL.data(), l.data(), refL.size() * sizeof(float)) == 0 &&
+                   std::memcmp(refR.data(), r.data(), refR.size() * sizeof(float)) == 0;
+        }
+        check(same, "preset load with reverb swap and macros is buffer-size independent");
+    }
+    {
+        PrototypeEngine engine(smallEngineConfig(sr));
+        engine.scheduleNoteOn(0, kLanePiano, 60, 0.9f);
+        engine.applyPreset(makePreset(2), 0.010);
+        std::vector<float> l;
+        std::vector<float> r;
+        renderEngineToVectors(engine, framesAt(sr, 0.25), 128, l, r);
+        const EnginePreset target = makePreset(2);
+        check(reverbConfigsEqual(engine.reverb().config(), target.reverb) &&
+                  engine.currentPreset().reverbWet == target.reverbWet &&
+                  engine.currentPreset().outputGain == target.outputGain &&
+                  engine.currentPreset().width == target.width && engine.pendingEventCount() == 0 &&
+                  countNonFinite(l, r) == 0,
+              "preset load finishes its reverb swap and reaches gain/wet/width targets");
+    }
+    {
+        PrototypeEngine engine(smallEngineConfig(sr));
+        engine.scheduleNoteOn(0, kLanePiano, 60, 0.9f);
+        engine.applyPreset(makePreset(2), 0.050);
+        std::vector<float> l(128, 0.0f);
+        std::vector<float> r(128, 0.0f);
+        engine.renderAdd(l.data(), r.data(), 128); // mid-fade: the swap is still pending
+        engine.reset();
+        const bool swapApplied = reverbConfigsEqual(engine.reverb().config(), makePreset(2).reverb);
+        renderEngineToVectors(engine, framesAt(sr, 0.2), 128, l, r);
+        check(swapApplied && countNonFinite(l, r) == 0, "reset applies a pending reverb swap");
+    }
+    {
+        const EngineConfig cfg = smallEngineConfig(sr);
+        auto renderWidth = [&](float widthMacro, std::vector<float>& l, std::vector<float>& r) {
+            PrototypeEngine engine(cfg);
+            scheduleSmallDenseScore(engine, sr);
+            engine.applyPreset(makePreset(0), 0.010);
+            engine.setMacro(MacroId::Width, widthMacro);
+            engine.reset();
+            renderEngineToVectors(engine, framesAt(sr, 0.4), 128, l, r);
+        };
+        std::vector<float> monoL;
+        std::vector<float> monoR;
+        std::vector<float> wideL;
+        std::vector<float> wideR;
+        renderWidth(0.0f, monoL, monoR);
+        renderWidth(1.0f, wideL, wideR);
+        const bool mono = std::memcmp(monoL.data(), monoR.data(), monoL.size() * sizeof(float)) == 0;
+        const bool wider = std::memcmp(wideL.data(), wideR.data(), wideL.size() * sizeof(float)) != 0;
+        check(mono && wider && countNonFinite(wideL, wideR) == 0,
+              "Width macro at 0 renders mono; at 1 stereo channels differ");
+    }
+    {
+        EngineConfig cfg;
+        cfg.sampleRate = sr;
+        cfg.pianoVoices = 2;
+        cfg.malletVoices = 1;
+        cfg.membraneVoices = 1;
+        cfg.pluckVoices = 1;
+        cfg.reverbEnabled = false;
+        cfg.reverbWet = 0.0f;
+        cfg.piano.modes = 1;
+        cfg.piano.hammerNoise = false;
+        cfg.piano.outputLevel = 0.5f;
+        auto renderSingle = [&](float dynMacro, float motionMacro, std::vector<float>& l,
+                                std::vector<float>& r) {
+            PrototypeEngine engine(cfg);
+            engine.applyPreset(makePreset(0), 0.010);
+            engine.setMacro(MacroId::Dynamics, dynMacro);
+            engine.setMacro(MacroId::Motion, motionMacro);
+            engine.reset();
+            engine.scheduleNoteOn(0, kLanePiano, 60, 0.5f);
+            renderEngineToVectors(engine, framesAt(sr, 0.8), 128, l, r);
+        };
+        std::vector<float> softL;
+        std::vector<float> softR;
+        std::vector<float> loudL;
+        std::vector<float> loudR;
+        std::vector<float> flatL;
+        std::vector<float> flatR;
+        std::vector<float> modL;
+        std::vector<float> modR;
+        renderSingle(0.0f, 0.5f, softL, softR);
+        renderSingle(1.0f, 0.5f, loudL, loudR);
+        const double softPeak = peakBoth(softL, softR);
+        const double loudPeak = peakBoth(loudL, loudR);
+        check(loudPeak > softPeak * 1.20 && countNonFinite(loudL, loudR) == 0,
+              "Dynamics macro at 1 is clearly louder than at 0");
+        renderSingle(0.5f, 0.5f, flatL, flatR);
+        renderSingle(0.5f, 1.0f, modL, modR);
+        auto windowRms = [&](const std::vector<float>& l, const std::vector<float>& r, double t0,
+                             double t1) {
+            const size_t a = static_cast<size_t>(t0 * sr);
+            const size_t b = std::min(l.size(), static_cast<size_t>(t1 * sr));
+            double sum = 0.0;
+            for (size_t i = a; i < b; ++i) {
+                sum += static_cast<double>(l[i]) * l[i] + static_cast<double>(r[i]) * r[i];
+            }
+            return b > a ? std::sqrt(sum / (2.0 * static_cast<double>(b - a))) : 0.0;
+        };
+        // Motion runs at 4.5 Hz from phase 0: trough near 0.111 s, crest near 0.222 s.
+        const double modTrough = windowRms(modL, modR, 0.085, 0.135);
+        const double modCrest = windowRms(modL, modR, 0.195, 0.245);
+        const double flatTrough = windowRms(flatL, flatR, 0.085, 0.135);
+        const double flatCrest = windowRms(flatL, flatR, 0.195, 0.245);
+        const double modRatio = modCrest > 0.0 ? modTrough / modCrest : 1.0;
+        const double flatRatio = flatCrest > 0.0 ? flatTrough / flatCrest : 1.0;
+        check(modRatio < 0.90 * flatRatio && modRatio < 0.95 && flatRatio > 0.5 && countNonFinite(modL, modR) == 0,
+              "Motion macro at 1 modulates level while motion 0.5 stays flat");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -899,6 +1813,14 @@ int main(int argc, char** argv) {
     testEnginePrefilledBuffer();
     testMemoryAndCleanProbeTools();
     testEngineNoAllocations();
+    testTuningTables();
+    testModalRetune();
+    testVoicePitchRatio();
+    testTestToneTransitions();
+    testPresetsAndMacros();
+    testEnginePresetRecall();
+    testEngineLiveRetuneBendPresets();
+    testEnginePresetTransitions();
 
     std::cout << (gFailed == 0 ? "PASSED" : "FAILED") << ": " << gPassed << " checks passed, " << gFailed
               << " failed\n";

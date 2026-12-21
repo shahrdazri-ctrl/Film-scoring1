@@ -23,6 +23,8 @@ KEPT_ROWS = [
     "whole_subset_64p16p_b128",
     "whole_subset_96p16p_b128",
     "piano64_32m_48k_b128",
+    "piano64_32m_96k_b128",
+    "piano64_32m_192k_b128",
     "piano96_32m_48k_b128",
     "piano64_48m_48k_b128",
     "reverb_hall_48k_b128",

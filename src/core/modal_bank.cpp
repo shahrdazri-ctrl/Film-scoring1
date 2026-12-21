@@ -10,8 +10,12 @@ int ModalBank::configure(const ModeSpec* modes, int count, double sampleRate, fl
     modeCount_ = 0;
     rejectedModes_ = 0;
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
+    maxBaseFrequencyHz_ = 0.0;
+    pitchRatio_ = 1.0;
     gain_ = gain;
     frequencyHz_.fill(0.0);
+    decayR_.fill(0.0);
+    amplitude_.fill(0.0);
 
     if (modes == nullptr || count <= 0 || sampleRate <= 0.0) {
         return 0;
@@ -48,9 +52,50 @@ int ModalBank::configure(const ModeSpec* modes, int count, double sampleRate, fl
         y1Init_[m] = y1Init;
         y2Init_[m] = y2Init;
         frequencyHz_[m] = f;
+        decayR_[m] = r;
+        amplitude_[m] = spec.amplitude;
+        maxBaseFrequencyHz_ = std::max(maxBaseFrequencyHz_, f);
     }
 
     return modeCount_;
+}
+
+double ModalBank::maxPitchRatio() const {
+    if (modeCount_ <= 0 || !(maxBaseFrequencyHz_ > 0.0) || !(sampleRate_ > 0.0)) {
+        return 1.0;
+    }
+    // Configured modes are all below 0.45 * sampleRate, so this is >= 1.0.
+    return 0.45 * sampleRate_ / maxBaseFrequencyHz_;
+}
+
+double ModalBank::retune(double ratio) {
+    if (!std::isfinite(ratio) || ratio <= 0.0) {
+        return pitchRatio_;
+    }
+    const double applied = std::min(ratio, maxPitchRatio());
+    if (applied == pitchRatio_ || modeCount_ <= 0) {
+        if (modeCount_ <= 0 && std::isfinite(ratio) && ratio > 0.0) {
+            pitchRatio_ = applied;
+        }
+        return pitchRatio_;
+    }
+
+    const double sr = sampleRate_;
+    for (int m = 0; m < modeCount_; ++m) {
+        const double w = kTwoPi * (frequencyHz_[m] * applied) / sr;
+        const double sinw = std::sin(w);
+        const double cosw = std::cos(w);
+        const double r = decayR_[m];
+        // Coefficients and phase-zero initial conditions for the retuned
+        // frequency, using the stored radius and amplitude. Resonator state
+        // y1_/y2_ is intentionally left untouched.
+        c1_[m] = 2.0 * r * cosw;
+        c2_[m] = -r * r;
+        y1Init_[m] = -amplitude_[m] * sinw / r;
+        y2Init_[m] = -2.0 * amplitude_[m] * cosw * sinw / (r * r);
+    }
+    pitchRatio_ = applied;
+    return pitchRatio_;
 }
 
 void ModalBank::trigger(double amplitude) {

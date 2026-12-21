@@ -12,9 +12,9 @@ namespace proto {
 // Fixed-capacity polyphonic instrument wrapper.
 //
 // Voices must provide:
-//   prepare(double), start(noteId, midi, velocity, params), release(),
-//   beginFadeOut(int), isActive(), isReleasing(), noteId(), midi(), ageSamples(),
-//   stealScore(), addSamples(float* left, float* right, int frames)
+//   prepare(double), start(noteId, midi, velocity, params, pitchRatio), release(),
+//   setPitchRatio(double), beginFadeOut(int), isActive(), isReleasing(), noteId(),
+//   midi(), ageSamples(), stealScore(), addSamples(float* left, float* right, int frames)
 //
 // Voice stealing is deterministic: released voices go first, then the quietest
 // voice. A stolen voice is copied into a short ghost slot and faded over about
@@ -64,9 +64,11 @@ public:
     double sampleRate() const { return sampleRate_; }
     int maxVoices() const { return maxVoices_; }
 
-    // Returns the voice slot that started the note. Throws no exceptions and
-    // allocates nothing.
-    int noteOn(uint64_t noteId, int midi, float velocity) {
+    // Returns the voice slot that started the note. pitchRatio is an absolute
+    // frequency multiplier on top of midiToHz(midi) (microtuning table ratio
+    // times any per-note bend); 1.0 keeps the plain 12-TET pitch. Throws no
+    // exceptions and allocates nothing.
+    int noteOn(uint64_t noteId, int midi, float velocity, double pitchRatio = 1.0) {
         const int clampedMidi = std::clamp(midi, 0, 127);
         const float clampedVelocity = std::clamp(velocity, 0.001f, 1.0f);
 
@@ -80,7 +82,7 @@ public:
             }
         }
 
-        voices_[static_cast<size_t>(slot)].start(noteId, clampedMidi, clampedVelocity, params_);
+        voices_[static_cast<size_t>(slot)].start(noteId, clampedMidi, clampedVelocity, params_, pitchRatio);
         return slot;
     }
 
@@ -113,6 +115,39 @@ public:
                 ghost.prepare(sampleRate_);
             }
         }
+    }
+
+    // Updates the absolute pitch multiplier of every held (non-releasing)
+    // voice playing `midi` (live microtuning changes and per-note pitch bends).
+    // Release tails keep the pitch they were released at, so a retune after
+    // note-off cannot snap a bent tail back to bend 0. Allocates nothing.
+    void setPitchRatioForMidi(int midi, double pitchRatio) {
+        for (auto& voice : voices_) {
+            if (voice.isActive() && !voice.isReleasing() && voice.midi() == midi) {
+                voice.setPitchRatio(pitchRatio);
+            }
+        }
+    }
+
+    // Fades every active voice and ghost out over fadeSamples through the
+    // voice's raised-cosine fade path. Returns how many were faded. This is the
+    // fade-based mute primitive used by the transitions probe.
+    int fadeOutAll(int fadeSamples) {
+        const int fade = std::max(1, fadeSamples);
+        int count = 0;
+        for (auto& voice : voices_) {
+            if (voice.isActive()) {
+                voice.beginFadeOut(fade);
+                ++count;
+            }
+        }
+        for (auto& ghost : ghosts_) {
+            if (ghost.isActive()) {
+                ghost.beginFadeOut(fade);
+                ++count;
+            }
+        }
+        return count;
     }
 
     void addSamples(float* left, float* right, int frames) {
@@ -230,8 +265,10 @@ private:
     double sampleRate_ = 48000.0;
     int maxVoices_ = 128;
     Params params_{};
+protected:
     std::vector<Voice> voices_;
     std::vector<Voice> ghosts_;
+private:
     int fadeSamples_ = 240;
     uint64_t stealCount_ = 0;
     uint64_t ghostOverwriteCount_ = 0;

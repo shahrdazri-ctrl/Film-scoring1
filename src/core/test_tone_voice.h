@@ -32,14 +32,21 @@ public:
         ageSamples_ = 0;
         phase_ = 0.0;
         phaseInc_ = 0.0;
+        baseFrequencyHz_ = 1000.0;
+        pitchRatio_ = 1.0;
         amplitude_ = 0.0f;
+        articulationGain_ = 1.0f;
+        artStart_ = artTarget_ = 1.0f;
+        artRemaining_ = 0;
+        artTotal_ = 1;
         releaseGain_ = 1.0f;
         releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.035 * sampleRate_)));
         attackRemaining_ = 0;
         attackTotal_ = 1;
     }
 
-    void start(uint64_t noteId, int /*midi*/, float /*velocity*/, const TestToneParams& params) {
+    void start(uint64_t noteId, int /*midi*/, float /*velocity*/, const TestToneParams& params,
+               double pitchRatio = 1.0) {
         active_ = true;
         releasing_ = false;
         ghostFadeRemaining_ = 0;
@@ -50,8 +57,14 @@ public:
         if (phase_ < 0.0) {
             phase_ += kTwoPi;
         }
-        phaseInc_ = 2.0 * kPi * static_cast<double>(params.frequencyHz) / sampleRate_;
+        baseFrequencyHz_ = static_cast<double>(params.frequencyHz);
+        pitchRatio_ = (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0;
+        phaseInc_ = 2.0 * kPi * baseFrequencyHz_ * pitchRatio_ / sampleRate_;
         amplitude_ = params.amplitude;
+        articulationGain_ = 1.0f;
+        artStart_ = artTarget_ = 1.0f;
+        artRemaining_ = 0;
+        artTotal_ = 1;
         releaseGain_ = 1.0f;
         releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (std::max(0.001f, params.releaseSeconds) * sampleRate_)));
         attackTotal_ = std::max(1, static_cast<int>(std::lround(std::max(0.0f, params.attackSeconds) * sampleRate_)));
@@ -70,6 +83,36 @@ public:
         ghostFadeTotal_ = fade;
         active_ = true;
     }
+
+    void setPitchRatio(double pitchRatio) {
+        if (!active_ || !std::isfinite(pitchRatio) || pitchRatio <= 0.0) {
+            return;
+        }
+        pitchRatio_ = pitchRatio;
+        phaseInc_ = 2.0 * kPi * baseFrequencyHz_ * pitchRatio_ / sampleRate_;
+    }
+
+    double pitchRatio() const { return pitchRatio_; }
+
+    // Raised-cosine articulation gain ramp. `level` is a multiplier on the
+    // voice amplitude (clamped to [0, 4]); <= 1 sample snaps to the target.
+    void setArticulationLevel(float level, int fadeSamples) {
+        const float target = std::isfinite(level) ? std::clamp(level, 0.0f, 4.0f) : 1.0f;
+        if (fadeSamples <= 1) {
+            articulationGain_ = target;
+            artStart_ = target;
+            artTarget_ = target;
+            artRemaining_ = 0;
+            artTotal_ = 1;
+            return;
+        }
+        artStart_ = articulationGain_;
+        artTarget_ = target;
+        artRemaining_ = fadeSamples;
+        artTotal_ = fadeSamples;
+    }
+
+    float articulationLevel() const { return articulationGain_; }
 
     bool isActive() const { return active_; }
     bool isReleasing() const { return releasing_ || ghostFadeRemaining_ > 0; }
@@ -108,6 +151,15 @@ public:
                 --ghostFadeRemaining_;
                 ghostDone = (ghostFadeRemaining_ == 0);
             }
+            if (artRemaining_ > 0) {
+                const float weight = ghostFadeGain(artRemaining_, artTotal_);
+                articulationGain_ = artTarget_ + (artStart_ - artTarget_) * weight;
+                --artRemaining_;
+                if (artRemaining_ == 0) {
+                    articulationGain_ = artTarget_;
+                }
+            }
+            sample *= articulationGain_;
             left[i] += sample;
             right[i] += sample;
             if (ghostDone) {
@@ -133,7 +185,14 @@ private:
     bool releasing_ = false;
     double phase_ = 0.0;
     double phaseInc_ = 0.0;
+    double baseFrequencyHz_ = 1000.0;
+    double pitchRatio_ = 1.0;
     float amplitude_ = 0.0f;
+    float articulationGain_ = 1.0f;
+    float artStart_ = 1.0f;
+    float artTarget_ = 1.0f;
+    int artRemaining_ = 0;
+    int artTotal_ = 1;
     float releaseGain_ = 1.0f;
     float releaseCoeff_ = 1.0f;
     int attackRemaining_ = 0;
@@ -142,6 +201,23 @@ private:
     int ghostFadeTotal_ = 1;
 };
 
-using TestToneInstrument = PolyInstrument<TestToneVoice, TestToneParams, 8>;
+class TestToneInstrument : public PolyInstrument<TestToneVoice, TestToneParams, 8> {
+public:
+    using PolyInstrument<TestToneVoice, TestToneParams, 8>::PolyInstrument;
+
+    // Crossfades the articulation gain of every active tone and ghost.
+    void setArticulationLevel(float level, int fadeSamples) {
+        for (auto& voice : voices_) {
+            if (voice.isActive()) {
+                voice.setArticulationLevel(level, fadeSamples);
+            }
+        }
+        for (auto& ghost : ghosts_) {
+            if (ghost.isActive()) {
+                ghost.setArticulationLevel(level, fadeSamples);
+            }
+        }
+    }
+};
 
 } // namespace proto

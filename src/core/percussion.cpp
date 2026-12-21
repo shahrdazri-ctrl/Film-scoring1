@@ -37,6 +37,7 @@ void MalletVoice::prepare(double sampleRate) {
     noteId_ = 0;
     ageSamples_ = 0;
     midi_ = 60;
+    pitchRatio_ = 1.0;
     panL_ = panR_ = kSqrtHalf;
     releaseGain_ = 1.0f;
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.045 * sampleRate_)));
@@ -52,7 +53,8 @@ void MalletVoice::prepare(double sampleRate) {
     clickAttackTotal_ = 1;
 }
 
-void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletParams& params) {
+void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletParams& params,
+                        double pitchRatio) {
     active_ = true;
     releasing_ = false;
     ghostFadeRemaining_ = 0;
@@ -64,6 +66,7 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
 
     const double sr = sampleRate_;
     const double f0 = midiToHz(static_cast<double>(midi_));
+    const double appliedPitchRatio = (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0;
     const double vel = std::clamp(static_cast<double>(velocity), 0.001, 1.0);
     const double velGain = std::pow(vel, 1.15);
     const double hardness = clampd(static_cast<double>(params.hardness) + 0.25 * (vel - 0.6), 0.0, 1.0);
@@ -111,6 +114,11 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     }
 
     bank_.configure(specs, n, sr, 1.0f);
+    if (appliedPitchRatio != 1.0) {
+        pitchRatio_ = bank_.retune(appliedPitchRatio);
+    } else {
+        pitchRatio_ = 1.0;
+    }
     bank_.trigger(1.0);
 
     const double pan = clampd((static_cast<double>(midi_) - 62.0) / 40.0, -1.0, 1.0) * 0.30;
@@ -145,6 +153,13 @@ void MalletVoice::beginFadeOut(int fadeSamples) {
     ghostFadeRemaining_ = fade;
     ghostFadeTotal_ = fade;
     active_ = true;
+}
+
+void MalletVoice::setPitchRatio(double pitchRatio) {
+    if (!active_ || !std::isfinite(pitchRatio) || pitchRatio <= 0.0) {
+        return;
+    }
+    pitchRatio_ = bank_.retune(pitchRatio);
 }
 
 float MalletVoice::stealScore() const {
@@ -236,6 +251,8 @@ void MembraneVoice::prepare(double sampleRate) {
     dropDecay_ = 1.0f;
     thumpPhase_ = 0.0;
     thumpFrequencyHz_ = 0.0;
+    baseThumpFrequencyHz_ = 0.0;
+    pitchRatio_ = 1.0;
     thumpAmp_ = 0.0f;
     thumpEnv_ = 0.0f;
     thumpEnvDecay_ = 1.0f;
@@ -248,7 +265,8 @@ void MembraneVoice::prepare(double sampleRate) {
     clickAttackTotal_ = 1;
 }
 
-void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const MembraneParams& params) {
+void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const MembraneParams& params,
+                          double pitchRatio) {
     active_ = true;
     releasing_ = false;
     ghostFadeRemaining_ = 0;
@@ -260,6 +278,7 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
 
     const double sr = sampleRate_;
     const double f0 = midiToHz(static_cast<double>(midi_));
+    const double appliedPitchRatio = (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0;
     const double vel = std::clamp(static_cast<double>(velocity), 0.001, 1.0);
     const double velGain = std::pow(vel, 1.2);
     const double out = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0) * velGain;
@@ -303,6 +322,11 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
         specs[i].amplitude = weights[i] / sumAbs * out * 0.72;
     }
     bank_.configure(specs, n, sr, 1.0f);
+    if (appliedPitchRatio != 1.0) {
+        pitchRatio_ = bank_.retune(appliedPitchRatio);
+    } else {
+        pitchRatio_ = 1.0;
+    }
     bank_.trigger(1.0);
 
     // Low thump: a sine phase accumulator with a real downward pitch glide
@@ -311,7 +335,8 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     dropEnv_ = 1.0f;
     dropDecay_ = static_cast<float>(std::exp(-1.0 / (0.03 * sr)));
     thumpPhase_ = 0.0;
-    thumpFrequencyHz_ = std::min(f0, 0.44 * sr);
+    baseThumpFrequencyHz_ = std::min(f0, 0.44 * sr);
+    thumpFrequencyHz_ = std::min(baseThumpFrequencyHz_ * pitchRatio_, 0.44 * sr);
     thumpAmp_ = static_cast<float>(out * 0.42);
     thumpEnv_ = 1.0f;
     thumpEnvDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (std::max(0.05, baseT60 * 0.65) * sr)));
@@ -348,6 +373,14 @@ void MembraneVoice::beginFadeOut(int fadeSamples) {
     ghostFadeRemaining_ = fade;
     ghostFadeTotal_ = fade;
     active_ = true;
+}
+
+void MembraneVoice::setPitchRatio(double pitchRatio) {
+    if (!active_ || !std::isfinite(pitchRatio) || pitchRatio <= 0.0) {
+        return;
+    }
+    pitchRatio_ = bank_.retune(pitchRatio);
+    thumpFrequencyHz_ = std::min(baseThumpFrequencyHz_ * pitchRatio_, 0.44 * sampleRate_);
 }
 
 float MembraneVoice::stealScore() const {

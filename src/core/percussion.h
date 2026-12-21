@@ -22,9 +22,14 @@ public:
     MalletVoice() = default;
 
     void prepare(double sampleRate);
-    void start(uint64_t noteId, int midi, float velocity, const MalletParams& params);
+    // pitchRatio is an absolute frequency multiplier on top of midiToHz(midi).
+    void start(uint64_t noteId, int midi, float velocity, const MalletParams& params,
+               double pitchRatio = 1.0);
     void release();
     void beginFadeOut(int fadeSamples);
+    // Live pitch change on an active voice (table retune or per-note bend).
+    void setPitchRatio(double pitchRatio);
+    double pitchRatio() const { return pitchRatio_; }
 
     bool isActive() const { return active_; }
     bool isReleasing() const { return releasing_ || ghostFadeRemaining_ > 0; }
@@ -41,6 +46,7 @@ public:
 private:
     ModalBank bank_{};
     double sampleRate_ = 48000.0;
+    double pitchRatio_ = 1.0;
     uint64_t noteId_ = 0;
     uint64_t ageSamples_ = 0;
     int midi_ = 60;
@@ -86,9 +92,14 @@ public:
     MembraneVoice() = default;
 
     void prepare(double sampleRate);
-    void start(uint64_t noteId, int midi, float velocity, const MembraneParams& params);
+    // pitchRatio is an absolute frequency multiplier on top of midiToHz(midi).
+    void start(uint64_t noteId, int midi, float velocity, const MembraneParams& params,
+               double pitchRatio = 1.0);
     void release();
     void beginFadeOut(int fadeSamples);
+    // Live pitch change on an active voice (table retune or per-note bend).
+    void setPitchRatio(double pitchRatio);
+    double pitchRatio() const { return pitchRatio_; }
 
     bool isActive() const { return active_; }
     bool isReleasing() const { return releasing_ || ghostFadeRemaining_ > 0; }
@@ -105,6 +116,8 @@ public:
 private:
     ModalBank bank_{};
     double sampleRate_ = 48000.0;
+    double pitchRatio_ = 1.0;
+    double baseThumpFrequencyHz_ = 0.0;
     uint64_t noteId_ = 0;
     uint64_t ageSamples_ = 0;
     int midi_ = 60;

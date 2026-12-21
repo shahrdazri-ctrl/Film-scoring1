@@ -67,6 +67,16 @@ public:
     // Frequency that configure() used, or 0 if the mode was rejected.
     double modeFrequency(int index) const;
 
+    // Live pitch retune. Scales every mode frequency by ratio relative to the
+    // frequencies passed to configure(). The resonator state (y1_, y2_) is
+    // kept, so an active bank changes pitch without a retrigger. ratio is
+    // clamped to (0, maxPitchRatio()] so every mode stays below 0.45 * sample
+    // rate. Returns the applied ratio. A non-finite or non-positive input
+    // keeps the current ratio.
+    double retune(double ratio);
+    double pitchRatio() const { return pitchRatio_; }
+    double maxPitchRatio() const;
+
     // Inline storage footprint of this bank (all mode arrays are fixed size).
     std::size_t memoryBytes() const { return sizeof(*this); }
 
@@ -77,11 +87,15 @@ private:
     alignas(32) std::array<double, kMaxModalModes> y2Init_{};
     alignas(32) std::array<double, kMaxModalModes> y1_{};
     alignas(32) std::array<double, kMaxModalModes> y2_{};
-    alignas(32) std::array<double, kMaxModalModes> frequencyHz_{};
+    alignas(32) std::array<double, kMaxModalModes> frequencyHz_{}; // base frequencies from configure()
+    alignas(32) std::array<double, kMaxModalModes> decayR_{};
+    alignas(32) std::array<double, kMaxModalModes> amplitude_{};
 
     int modeCount_ = 0;
     int rejectedModes_ = 0;
     double sampleRate_ = 48000.0;
+    double maxBaseFrequencyHz_ = 0.0;
+    double pitchRatio_ = 1.0;
     float gain_ = 1.0f;
 };
 

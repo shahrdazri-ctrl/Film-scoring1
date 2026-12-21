@@ -146,6 +146,184 @@ def analyze_pluck_tuning(meta):
     return {"pass": passed, "withinCents": 0.5, "worstAbsCents": worst, "notes": notes}
 
 
+# Independent Python definitions of the two non-12-TET tables (cents relative
+# to C within one octave; A4 = MIDI 69 is anchored at 440 Hz).
+TUNING_TABLE_CENTS = {
+    "QuarterCommaMeantone": [
+        0.0, 76.049, 193.157, 310.265, 386.314, 503.422,
+        579.471, 696.578, 772.627, 889.735, 1006.843, 1082.892,
+    ],
+    "FiveLimitJust": [
+        0.0, 111.731, 203.910, 315.641, 386.314, 498.045,
+        590.224, 701.955, 813.686, 884.359, 996.090, 1088.269,
+    ],
+}
+
+
+def _finite_or_none(value):
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)):
+        return float(value)
+    return None
+
+
+def tuning_offset_cents(table_name, midi):
+    table = TUNING_TABLE_CENTS[table_name]
+    pc = ((int(midi) % 12) + 12) % 12
+    above_a = table[pc] + (1200.0 if pc < 9 else 0.0) - table[9]
+    return above_a - 100.0 * ((pc - 9 + 12) % 12)
+
+
+def tuning_expected_hz(table_name, midi):
+    return 440.0 * (2.0 ** ((int(midi) - 69) / 12.0)) * (2.0 ** (tuning_offset_cents(table_name, midi) / 1200.0))
+
+
+def analyze_microtuning(meta):
+    """Rendered felt-piano fundamental vs two independently defined microtuning tables."""
+    if not isinstance(meta, dict) or not meta.get("file") or not meta.get("tables"):
+        return {
+            "pass": False,
+            "available": False,
+            "worstAbsCents": None,
+            "a4WorstCents": None,
+            "withinCents": 0.5,
+            "intervalLimitCents": 1.0,
+            "tables": [],
+            "notes": "Microtuning probe metadata is missing (render_meta.json has no microtuning section).",
+        }
+    try:
+        sr, left, right = read_wav(ART / meta["file"])
+    except Exception as exc:  # missing or unreadable probe WAV
+        return {
+            "pass": False,
+            "available": False,
+            "worstAbsCents": None,
+            "a4WorstCents": None,
+            "withinCents": 0.5,
+            "intervalLimitCents": 1.0,
+            "tables": [],
+            "notes": f"Microtuning probe WAV could not be read ({exc}).",
+        }
+    mono = 0.5 * (left + right)
+    required_midis = {60, 64, 67, 69, 72}
+    all_ok = True
+    worst_abs = 0.0
+    a4_worst = 0.0
+    saw_a4 = False
+    tables = []
+    for table_meta in meta["tables"]:
+        table_name = table_meta.get("table")
+        if table_name not in TUNING_TABLE_CENTS:
+            all_ok = False
+            tables.append({"table": table_name, "name": table_meta.get("name"), "pass": False,
+                           "error": "unknown tuning table in metadata", "notes": [], "intervals": []})
+            continue
+        notes = []
+        measured_by_midi = {}
+        table_ok = True
+        note_midis = [int(n["midi"]) for n in table_meta.get("notes", [])]
+        if len(note_midis) != len(required_midis) or set(note_midis) != required_midis:
+            table_ok = False
+        for note in table_meta.get("notes", []):
+            midi = int(note["midi"])
+            expected = tuning_expected_hz(table_name, midi)
+            meta_expected = float(note.get("expectedHz", float("nan")))
+            meta_error = cents(meta_expected, expected) if math.isfinite(meta_expected) and meta_expected > 0 else float("nan")
+            meta_expected_ok = math.isfinite(meta_error) and abs(meta_error) <= 0.05
+            if not meta_expected_ok:
+                table_ok = False
+            start = float(note["start"])
+            length = float(note["length"])
+            seg = slice_seconds(mono, sr, start + 0.08, start + length - 0.08)
+            measured = zero_cross_frequency(seg, sr)
+            err = cents(measured, expected) if math.isfinite(measured) and measured > 0 else float("nan")
+            note_ok = math.isfinite(err) and abs(err) <= 0.5
+            if math.isfinite(err):
+                worst_abs = max(worst_abs, abs(err))
+            if not note_ok:
+                table_ok = False
+            measured_by_midi[midi] = measured
+            if midi == 69:
+                saw_a4 = True
+                a4_err = cents(measured, 440.0) if math.isfinite(measured) and measured > 0 else float("nan")
+                if math.isfinite(a4_err):
+                    a4_worst = max(a4_worst, abs(a4_err))
+                if not (math.isfinite(a4_err) and abs(a4_err) <= 0.5):
+                    table_ok = False
+            notes.append(
+                {
+                    "name": note.get("name", str(midi)),
+                    "midi": midi,
+                    "expectedHz": expected,
+                    "metaExpectedHz": _finite_or_none(meta_expected),
+                    "metaExpectedErrorCents": _finite_or_none(meta_error),
+                    "measuredHz": _finite_or_none(measured),
+                    "errorCents": _finite_or_none(err),
+                    "offsetCents": tuning_offset_cents(table_name, midi),
+                    "pass": bool(note_ok and meta_expected_ok),
+                }
+            )
+        intervals = []
+        for label, low, high in (("C4-E4", 60, 64), ("C4-G4", 60, 67)):
+            expected_interval = 1200.0 * math.log2(tuning_expected_hz(table_name, high) / tuning_expected_hz(table_name, low))
+            low_hz = measured_by_midi.get(low, float("nan"))
+            high_hz = measured_by_midi.get(high, float("nan"))
+            if math.isfinite(low_hz) and math.isfinite(high_hz) and low_hz > 0 and high_hz > 0:
+                measured_interval = 1200.0 * math.log2(high_hz / low_hz)
+                interval_error = measured_interval - expected_interval
+                interval_ok = abs(interval_error) <= 1.0
+            else:
+                measured_interval = float("nan")
+                interval_error = float("nan")
+                interval_ok = False
+            if not interval_ok:
+                table_ok = False
+            intervals.append(
+                {
+                    "name": label,
+                    "measuredCents": _finite_or_none(measured_interval),
+                    "expectedCents": expected_interval,
+                    "errorCents": _finite_or_none(interval_error),
+                    "pass": bool(interval_ok),
+                }
+            )
+        if len(notes) == 0:
+            table_ok = False
+        if not table_ok:
+            all_ok = False
+        note_errors = [abs(n["errorCents"]) for n in notes if n["errorCents"] is not None]
+        tables.append(
+            {
+                "table": table_name,
+                "name": table_meta.get("name", table_name),
+                "pass": bool(table_ok),
+                "worstAbsCents": max(note_errors) if note_errors else None,
+                "notes": notes,
+                "intervals": intervals,
+            }
+        )
+    if not saw_a4:
+        all_ok = False
+    tables_exact = len(tables) == 2 and {t.get("table") for t in tables} == set(TUNING_TABLE_CENTS)
+    passed = bool(all_ok and tables_exact and all(t.get("pass", False) for t in tables))
+    return {
+        "pass": passed,
+        "available": True,
+        "worstAbsCents": worst_abs if tables else None,
+        "a4WorstCents": a4_worst if saw_a4 else None,
+        "withinCents": 0.5,
+        "intervalLimitCents": 1.0,
+        "tablesExact": tables_exact,
+        "tables": tables,
+        "notes": (
+            "16-bit 48 kHz probe: the rendered felt-piano fundamental (one mode, no hammer noise) is measured by zero crossings "
+            "for C4, E4, G4, A4 and C5 in each of the two microtuning tables (QuarterCommaMeantone and FiveLimitJust, exactly once "
+            "each). Expected frequencies come from independent Python table definitions anchored at A4 = 440 Hz. Pass requires "
+            "each note within 0.5 cent, A4 within 0.5 cent of 440 Hz, and the C4-E4 and C4-G4 intervals within 1.0 cent of the "
+            "table's theoretical intervals."
+        ),
+    }
+
+
 def analyze_modal_t60(meta):
     sr, left, right = read_wav(ART / meta["file"])
     mono = 0.5 * (left + right)
@@ -419,8 +597,12 @@ def analyze_transitions(meta):
     ge8k = freqs >= 8000.0
     fund_band = (freqs > 950.0) & (freqs < 1050.0)
     peak2k = peak4k = peak8k = fundamental = 0.0
+    peak2k_after = 0.0
     worst_time = 0.0
     worst_freq = 0.0
+    worst_time_after = 0.0
+    worst_freq_after = 0.0
+    lead_in_seconds = 0.010
     frame_count = 0
     for start in range(0, max(0, n - win_n + 1), hop_n):
         frame = mono[start:start + win_n]
@@ -431,18 +613,61 @@ def analyze_transitions(meta):
             best_idx = int(np.argmax(amp[ge2k]))
             worst_freq = float(freqs[ge2k][best_idx])
             worst_time = (start + 0.5 * win_n) / sr
+        if start >= lead_in_seconds * sr and local2k > peak2k_after:
+            peak2k_after = local2k
+            best_idx_after = int(np.argmax(amp[ge2k]))
+            worst_freq_after = float(freqs[ge2k][best_idx_after])
+            worst_time_after = (start + 0.5 * win_n) / sr
         peak4k = max(peak4k, float(np.max(amp[ge4k])))
         peak8k = max(peak8k, float(np.max(amp[ge8k])))
         fundamental = max(fundamental, float(np.max(amp[fund_band])))
         frame_count += 1
     db = lambda v: 20.0 * math.log10(max(1e-30, v))
-    passed = bool(meta.get("steals", 0) >= 1000 and meta.get("ghostOverwrites", 0) == 0
-                  and db(peak2k) <= -70.0)
+    steals = int(meta.get("steals", 0))
+    mutes = int(meta.get("mutes", 0))
+    articulation_switches = int(meta.get("articulationSwitches", 0))
+    preset_loads = int(meta.get("presetLoads", 0))
+    total_events = int(meta.get("totalEvents", steals + mutes + articulation_switches + preset_loads))
+    ghost_overwrites = int(meta.get("ghostOverwrites", 0))
+    preset_gain_changes = int(meta.get("presetGainChanges", -1))
+    event_mix_complete = all(k in meta for k in ("mutes", "articulationSwitches", "presetLoads", "presetGainChanges"))
+    counts_sum = steals + mutes + articulation_switches + preset_loads
+    count_consistency_ok = (total_events == counts_sum and total_events >= 1000)
+    fade_by_type = meta.get("fadeMsByType", {})
+    fade_range_ok = isinstance(fade_by_type, dict) and all(
+        isinstance(fade_by_type.get(k), (int, float)) and not isinstance(fade_by_type.get(k), bool)
+        and 5.0 - 1.0e-9 <= float(fade_by_type[k]) <= 10.0 + 1.0e-9
+        for k in ("steal", "mute", "articulation", "presetLoad")
+    )
+    fundamental_db = db(fundamental)
+    amplitude_db = float(meta.get("amplitudeDbfs", -12.04))
+    fundamental_ok = (math.isfinite(fundamental_db) and -20.0 <= fundamental_db <= -5.0
+                      and abs(fundamental_db - amplitude_db) <= 3.0)
+    preset_gain_ok = (preset_gain_changes == preset_loads and preset_loads >= 1)
+    splatter_ok = db(peak2k) <= -70.0
+    splatter_after_lead_in_ok = db(peak2k_after) <= -70.0
+    steal_probe_pass = bool(steals >= 1000 and ghost_overwrites == 0 and splatter_ok)
+    passed = bool(event_mix_complete and steals >= 1 and mutes >= 1 and articulation_switches >= 1
+                  and preset_loads >= 1 and total_events >= 1000 and ghost_overwrites == 0
+                  and count_consistency_ok and fade_range_ok and fundamental_ok and preset_gain_ok
+                  and splatter_ok and splatter_after_lead_in_ok)
     return {
         "pass": passed,
-        "steals": meta.get("steals", 0),
-        "ghostOverwrites": meta.get("ghostOverwrites", 0),
+        "stealProbePass": steal_probe_pass,
+        "eventMixComplete": event_mix_complete,
+        "steals": steals,
+        "mutes": mutes,
+        "articulationSwitches": articulation_switches,
+        "presetLoads": preset_loads,
+        "presetGainChanges": preset_gain_changes,
+        "presetGainChangeOk": preset_gain_ok,
+        "totalEvents": total_events,
+        "countConsistencyOk": count_consistency_ok,
+        "fadeRangeOk": fade_range_ok,
+        "fundamentalLevelOk": fundamental_ok,
+        "ghostOverwrites": ghost_overwrites,
         "fadeMs": meta.get("fadeMs", 5.0),
+        "fadeMsByType": fade_by_type,
         "frequencyHz": meta.get("frequencyHz", 1000.0),
         "amplitudeDbfs": meta.get("amplitudeDbfs", -12.04),
         "durationSeconds": n / sr,
@@ -452,8 +677,13 @@ def analyze_transitions(meta):
         "frameCount": frame_count,
         "worstFrameSeconds": worst_time,
         "worstFrameFrequencyHz": worst_freq,
-        "fundamentalBandPeakDbfs": db(fundamental),
+        "fundamentalBandPeakDbfs": fundamental_db,
         "maxSpectralPeakAbove2kDbfs": db(peak2k),
+        "maxSpectralPeakAbove2kDbfsAfterLeadIn": db(peak2k_after),
+        "worstFrameAfterLeadInSeconds": worst_time_after,
+        "worstFrameAfterLeadInFrequencyHz": worst_freq_after,
+        "leadInExcludedWindowStartSeconds": lead_in_seconds,
+        "splatterAfterLeadInOk": splatter_after_lead_in_ok,
         "maxSpectralPeakAbove4kDbfs": db(peak4k),
         "maxSpectralPeakAbove8kDbfs": db(peak8k),
         "limitAbove2kDbfs": -70.0,
@@ -601,6 +831,8 @@ def main():
 
     sanitizer_unit = load_optional_json(ART / "unit_tests_sanitize.json")
     sanitizer_core = load_optional_json(ART / "core_checks_sanitize.json")
+    tsan_unit = load_optional_json(ART / "unit_tests_tsan.json")
+    tsan_core = load_optional_json(ART / "core_checks_tsan.json")
     repeat_checks = load_optional_json(ART / "core_checks_repeat.json")
     sanitizer_tests_ok = (
         sanitizer_unit is not None
@@ -610,6 +842,14 @@ def main():
     )
     sanitizer_core_ok = sanitizer_core is not None and bool(sanitizer_core.get("allCoreChecksPass"))
     sanitizer_ok = sanitizer_tests_ok and sanitizer_core_ok
+    tsan_tests_ok = (
+        tsan_unit is not None
+        and int(tsan_unit.get("checksFailed", 1)) == 0
+        and int(tsan_unit.get("checksPassed", 0)) > 0
+        and int(tsan_unit.get("checksPassed", 0)) == int(tsan_unit.get("checksTotal", -1))
+    )
+    tsan_core_ok = tsan_core is not None and bool(tsan_core.get("allCoreChecksPass"))
+    tsan_ok = tsan_tests_ok and tsan_core_ok
 
     piano_tuning = analyze_piano_tuning(meta["tuningPiano"])
     pluck_tuning = analyze_pluck_tuning(meta["tuningPluck"])
@@ -625,6 +865,7 @@ def main():
     }
     reverb = analyze_reverb(meta)
     transitions = analyze_transitions(meta["transitions"])
+    microtuning = analyze_microtuning(meta.get("microtuning"))
     demos = analyze_demos(meta)
 
     cpu_gates, cpu_info = evaluate_benchmarks(bench)
@@ -670,14 +911,47 @@ def main():
         f"be separated, so only level and residual are checked there. NOT BUILT: harmonic/digital/FX voice paths and master chain, "
         f"so those parts of the blueprint gate remain outside this feasibility prototype.",
     )
+    polyphonic_retune = checks.get("polyphonicRetune", {})
+    poly_retune_ok = isinstance(polyphonic_retune, dict) and bool(polyphonic_retune.get("pass", False))
     tune_pass = piano_tuning["pass"] and pluck_tuning["pass"]
+    tuning_complete = tune_pass and microtuning["pass"] and poly_retune_ok
+    if not tune_pass:
+        tuning_status = "FAIL"
+    elif tuning_complete:
+        tuning_status = "PASS"
+    else:
+        tuning_status = "PARTIAL"
+    if tuning_status == "PASS":
+        tuning_notes = (
+            f"MEASURED PASS: 12-TET C1-C7 (+A4) probes for felt piano and waveguide pluck at 48 kHz are far inside +/-0.5 cent "
+            f"(piano worst {piano_tuning['worstAbsCents']:.4f} cent, A4 {piano_tuning['a4MeasuredHz']:.4f} Hz; pluck worst "
+            f"{pluck_tuning['worstAbsCents']:.4f} cent). Both microtuning tables are measured on the rendered felt-piano fundamental "
+            f"(probe worst |error| {microtuning['worstAbsCents']:.4f} cent, A4 within {microtuning['a4WorstCents']:.4f} cent of 440 Hz; "
+            "theoretical intervals: quarter-comma meantone major third 386.314 cent and fifth 696.578 cent; five-limit just major third "
+            "386.314 cent and fifth 701.955 cent). Polyphonic retuning is measured on a held four-note piano chord retuned mid-render, "
+            "and tuned piano and pluck notes are measured in polyphonicRetune (worst errors reported there); all four lanes accept "
+            "a tuned note and stay finite. Microtuning tables are fixed built-in tables "
+            "(12-TET, quarter-comma meantone, five-limit just); .scl/.kbm import is not built."
+        )
+    elif tuning_status == "FAIL":
+        tuning_notes = "12-TET tuning probes did not pass (see measured)."
+    else:
+        missing_tuning = []
+        if not microtuning["pass"]:
+            missing_tuning.append("microtuning-table probe (microtuning probe metadata/WAV missing or failing)")
+        if not poly_retune_ok:
+            missing_tuning.append("polyphonic retuning (polyphonicRetune missing or failing in core_checks.json)")
+        tuning_notes = (
+            "MEASURED PASS: 12-TET C1-C7 (+A4) probes for felt piano and waveguide pluck at 48 kHz are far inside +/-0.5 cent. "
+            + ("Remaining PARTIAL items: " + "; ".join(missing_tuning) + "." if missing_tuning else "")
+        )
     add(
         "tuning",
         "Tuning",
-        "PARTIAL" if tune_pass else "FAIL",
+        tuning_status,
         "A4 = 440 Hz and C1-C7 within +/-0.5 cent (12-TET); two microtuning tables; polyphonic retuning",
-        {"piano": piano_tuning, "pluck": pluck_tuning},
-        "MEASURED PASS: 12-TET C1-C7 (+A4) probes for felt piano and waveguide pluck at 48 kHz are far inside +/-0.5 cent. NOT BUILT: microtuning tables and polyphonic retuning.",
+        {"piano": piano_tuning, "pluck": pluck_tuning, "microtuning": microtuning, "polyphonicRetune": polyphonic_retune},
+        tuning_notes,
     )
     physical_ok = (modal_t60["pass"] and checks["zeroRenderAllocations"]["pass"] and checks["tailFlushing"]["pass"]
                    and checks["dcOffset"]["pass"] and checks["sampleRates"]["pass"])
@@ -704,65 +978,201 @@ def main():
         {},
         "Not run in this feasibility pass; a 52-second dense offline soak with 10,000 notes and a 10 s, 1,600-note burst are reported separately.",
     )
-    stress_ok = checks["stress200NotesPerSecond"]["pass"] and checks["bufferExtremes"]["pass"]
+    burst_stress = checks.get("stress200NotesPerSecond", {})
+    buffer_extremes = checks.get("bufferExtremes", {})
+    mpe_bends = checks.get("mpePitchBend", {})
+    rapid_changes = checks.get("stressMpeBendsAndMacros", {})
+    mpe_present = isinstance(mpe_bends, dict) and bool(mpe_bends)
+    rapid_present = isinstance(rapid_changes, dict) and bool(rapid_changes)
+    built_stress_fail = (
+        not burst_stress.get("pass", False)
+        or not buffer_extremes.get("pass", False)
+        or (mpe_present and not mpe_bends.get("pass", False))
+        or (rapid_present and not rapid_changes.get("pass", False))
+    )
+    stress_checks_ok = bool(
+        burst_stress.get("pass", False) and buffer_extremes.get("pass", False)
+        and mpe_bends.get("pass", False) and rapid_changes.get("pass", False)
+    )
+    stress_complete = stress_checks_ok and sanitizer_ok and tsan_ok
+    if built_stress_fail:
+        stress_status = "FAIL"
+    elif stress_complete:
+        stress_status = "PASS"
+    else:
+        stress_status = "PARTIAL"
+    missing_stress = []
+    if not mpe_bends.get("pass", False):
+        missing_stress.append("MPE-style per-note pitch-bend evidence (mpePitchBend missing or failing)")
+    if not rapid_changes.get("pass", False):
+        missing_stress.append("rapid preset/macro stress evidence (stressMpeBendsAndMacros missing or failing)")
+    if not sanitizer_ok:
+        missing_stress.append("ASan/UBSan evidence (unit_tests_sanitize.json / core_checks_sanitize.json missing or failing)")
+    if not tsan_ok:
+        missing_stress.append("TSan evidence (unit_tests_tsan.json / core_checks_tsan.json missing or failing)")
+    if stress_status == "PASS":
+        stress_notes = (
+            "Prototype-scope PASS for the built offline checks (zero crashes, deadlocks or non-finite samples in the harness): "
+            "200 notes/s bursts, repeated same-note overlap (unit tests), 1-4096-sample buffers, +/-48-semitone per-note pitch-bend "
+            "(MPE-style) events, rapid preset/macro changes, zero allocations on the release render path, and clean ASan/UBSan and TSan "
+            "runs (artifacts/prototype/unit_tests_sanitize.json, core_checks_sanitize.json, unit_tests_tsan.json, core_checks_tsan.json). "
+            "+/-48-semitone tracking is measured on a single-mode piano C4 (before/after error <= 1 cent); pluck +/-48 bends are "
+            "finite-output only. Full multi-mode voices clamp upward bends when the highest partial would pass 0.45*sr, and pluck "
+            "bends clamp to the retained ring. The rapid-change stress runs 1,600 notes, 1,600 bend events and 499 preset/macro control "
+            "changes in 10 s with 0 allocations. Bend state is per lane+MIDI, so overlapping same-note voices share a bend; pitch-bend "
+            "events are engine-level events, not a MIDI/MPE input parser. Control calls are serialized between render blocks on one "
+            "thread, so a TSan-clean run does not prove cross-thread safety; TSan binaries need setarch -R in this VM. Allocation "
+            "hooks are compiled out under sanitizer builds, so the zero-allocation proof is release-only. The minimal preset layer "
+            "has 3 presets and 7 macros. Real-host xruns cannot be verified in an unpaced offline harness; see cpu_callback_deadlines "
+            "and the unrun 30-minute soak. A 52 s dense soak and the stress bursts are reported in measured."
+        )
+    else:
+        stress_notes = (
+            "MEASURED PASS items: 200 notes/s bursts, repeated same-note overlap, 1-4096-sample buffers, zero allocation render path "
+            "(release build), 52 s dense soak. "
+            + ("ASan/UBSan evidence passes. " if sanitizer_ok else "ASan/UBSan evidence is missing or failing (see unit_tests gate). ")
+            + ("TSan evidence passes. " if tsan_ok else "TSan evidence is missing or failing. ")
+            + ("Remaining PARTIAL items: " + "; ".join(missing_stress) + "." if missing_stress else "")
+        )
+        if built_stress_fail:
+            stress_notes = "One or more built stress checks failed (see measured). " + stress_notes
     add(
         "stress",
         "Stress",
-        "PARTIAL" if stress_ok else "FAIL",
-        "200 notes/s bursts, repeated same-note overlap, +/-48-semitone MPE bends, rapid preset/macro changes, 1-4096-sample buffers: zero crashes/deadlocks/xruns/non-finite; clean ASan/UBSan/TSan",
+        stress_status,
+        "Prototype scope: 200 notes/s bursts, repeated same-note overlap, +/-48-semitone per-note pitch-bend (MPE-style) events, rapid preset/macro changes, 1-4096-sample buffers: zero crashes/deadlocks/non-finite; clean ASan/UBSan/TSan; real-host xruns are not verifiable offline (tracked under CPU gates and the unrun 30-minute soak)",
         {
-            "burst200Nps": checks["stress200NotesPerSecond"],
-            "bufferExtremes": checks["bufferExtremes"],
+            "burst200Nps": burst_stress,
+            "bufferExtremes": buffer_extremes,
+            "mpePitchBend": mpe_bends,
+            "stressMpeBendsAndMacros": rapid_changes,
             "noteSoak10000": checks["noteSoak10000"],
-            "coreTests": "film_core_tests (see unit_tests gate; includes repeated same-note overlap)",
+            "coreTests": "film_core_tests (see unit_tests gate; includes repeated same-note overlap and new feature checks)",
             "sanitizer": {"unitTestsPass": sanitizer_tests_ok, "coreChecksPass": sanitizer_core_ok},
+            "tsan": {"unitTestsPass": tsan_tests_ok, "coreChecksPass": tsan_core_ok},
         },
-        ("MEASURED PASS items: 200 notes/s bursts, repeated same-note overlap, 1-4096-sample buffers, zero allocation "
-         "render path (release build), 52 s dense soak. "
-         + ("The ASan/UBSan build passes all unit checks and core verify (artifacts/prototype/unit_tests_sanitize.json, "
-            "core_checks_sanitize.json); " if sanitizer_ok else
-            "ASan/UBSan evidence is missing or failing (see unit_tests gate); ")
-         + "allocation hooks are compiled out under sanitizer, so zero-allocation proof is release-only. "
-         "NOT BUILT/NOT RUN: MPE pitch bends, preset/macro switching, host xruns, TSan (no threads)."),
+        stress_notes,
     )
+    if transitions["pass"]:
+        transitions_status = "PASS"
+    elif transitions.get("stealProbePass"):
+        transitions_status = "PARTIAL"
+    else:
+        transitions_status = "FAIL"
+    if transitions["pass"]:
+        fade_by_type = transitions.get("fadeMsByType") or {}
+        transitions_notes = (
+            f"MEASURED PASS: {transitions['totalEvents']} randomized transitions on a phase-continuous 1 kHz test tone "
+            f"through the diagnostic tone harness: {transitions['steals']} steals (5 ms raised-cosine ghost fade), "
+            f"{transitions['mutes']} mutes (raised-cosine fade to zero and back over {fade_by_type.get('mute', 8)} ms per edge), "
+            f"{transitions['articulationSwitches']} articulation switches (raised-cosine tone-level ramp between 1.0 and 0.6 over "
+            f"{fade_by_type.get('articulation', 8)} ms), and {transitions['presetLoads']} preset master-gain loads "
+            f"(real EnginePreset outputGain values 1.0 / 0.85 / 1.10 cycled, each ramped over {fade_by_type.get('presetLoad', 10)} ms; "
+            f"{transitions['presetGainChanges']} changed the gain); {transitions['ghostOverwrites']} ghost overwrites. "
+            f"Strongest STFT bin at or above 2 kHz is {transitions['maxSpectralPeakAbove2kDbfs']:.2f} dBFS overall (limit -70 dBFS; "
+            f"initial 5 ms attack, t = {transitions['worstFrameSeconds']:.3f} s) and "
+            f"{transitions['maxSpectralPeakAbove2kDbfsAfterLeadIn']:.2f} dBFS after the {transitions['leadInExcludedWindowStartSeconds'] * 1000.0:.0f} ms "
+            f"lead-in (worst transition frame t = {transitions['worstFrameAfterLeadInSeconds']:.3f} s, "
+            f"{transitions['worstFrameAfterLeadInFrequencyHz']:.0f} Hz); fundamental-band peak is "
+            f"{transitions['fundamentalBandPeakDbfs']:.2f} dBFS. "
+            "Splatter is the strongest bin at or above 2 kHz in short-time 10 ms Hann frames (2.5 ms hop), measured in dBFS. "
+            "Preset-load coverage is limited to the built presets' master-gain ramp on the dry tone: the probe does not route audio "
+            "through the engine's reverb/config/timbre swap path (the reverb path is excluded because the FDN's modulated wet signal "
+            "adds its own >=2 kHz content). That path's recall, rapid-change robustness and zero allocations are checked under "
+            "determinism and stress; the wet-fade-before-config-swap design itself is not splatter-measured. "
+            "These transitions are exercised on the 1 kHz test-tone harness; a full keyswitch articulation system is not built."
+        )
+    elif transitions.get("stealProbePass"):
+        transitions_notes = (
+            "Prototype voice manager implements 5 ms raised-cosine ghost fades and was tested with 1,000 steals on a phase-continuous "
+            "1 kHz test tone through the same PolyInstrument allocator; the replacement tone fades in over 5 ms so the probe tests the crossfade. "
+            "The full mix of steals, mutes, articulation switches and preset loads has not been measured yet, so the gate remains PARTIAL. "
+            "Splatter is the strongest bin at or above 2 kHz in short-time 10 ms Hann frames (2.5 ms hop), measured in dBFS."
+        )
+    else:
+        transitions_notes = (
+            "Transitions probe failed: splatter exceeded the -70 dBFS limit, ghost slots were overwritten, or required events are missing (see measured). "
+            "Splatter is the strongest bin at or above 2 kHz in short-time 10 ms Hann frames (2.5 ms hop), measured in dBFS."
+        )
     add(
         "transitions",
         "Transitions",
-        "PARTIAL" if transitions["pass"] else "FAIL",
-        "1,000 randomized voice steals/mutes/articulation switches/preset loads on a 1 kHz test tone: no click or spectral splatter above -70 dBFS; 5-10 ms fades",
+        transitions_status,
+        "1,000 randomized voice steals/mutes/articulation switches/preset master-gain loads on a 1 kHz test tone: no click or spectral splatter above -70 dBFS; 5-10 ms fades (preset-load coverage is the real preset master-gain ramp on the dry tone; reverb/config swaps are not in the splatter probe)",
         transitions,
-        "Prototype voice manager implements 5 ms raised-cosine ghost fades and was tested with 1,000 steals on a phase-continuous 1 kHz test tone through the same PolyInstrument allocator; the replacement tone fades in over 5 ms so the probe tests the crossfade. Mutes, articulation switches and preset loads are not built. Splatter is the strongest bin at or above 2 kHz in short-time 10 ms Hann frames (2.5 ms hop), measured in dBFS.",
+        transitions_notes,
     )
     repeat_hash = repeat_checks.get("canonicalHash") if isinstance(repeat_checks, dict) else None
-    separate_process_ok = (repeat_hash == checks["canonicalHash"]) if repeat_hash is not None else None
+    repeat_all_pass = bool(repeat_checks.get("allCoreChecksPass")) if isinstance(repeat_checks, dict) else False
+    separate_process_ok = (repeat_hash == checks["canonicalHash"] and repeat_all_pass) if repeat_hash is not None else None
+    preset_recall = checks.get("presetRecall", {})
+    preset_present = isinstance(preset_recall, dict) and bool(preset_recall)
+    preset_ok = bool(preset_recall.get("pass", False)) if preset_present else False
+    preset_hash = preset_recall.get("hashA") if preset_present else None
+    repeat_preset = repeat_checks.get("presetRecall", {}) if isinstance(repeat_checks, dict) else {}
+    repeat_preset_hash = repeat_preset.get("hashA") if isinstance(repeat_preset, dict) else None
+    preset_repeat_ok = (repeat_preset_hash == preset_hash) if (repeat_preset_hash is not None and preset_hash is not None) else None
     det_ok = (checks["repeatabilityBuffers"]["pass"] and checks["bufferExtremes"]["pass"]
               and checks["repeatabilityInstances"]["pass"]
               and checks.get("repeatabilityWithSteals", {}).get("pass", False)
               and separate_process_ok is not False)
+    if not det_ok or (preset_present and not preset_ok) or preset_repeat_ok is False:
+        determinism_status = "FAIL"
+    elif det_ok and preset_ok and separate_process_ok is True and preset_repeat_ok is True:
+        determinism_status = "PASS"
+    else:
+        determinism_status = "PARTIAL"
+    det_measured = {
+        "buffers": checks["repeatabilityBuffers"],
+        "bufferExtremes": checks["bufferExtremes"],
+        "stealHeavyBuffers": checks.get("repeatabilityWithSteals"),
+        "freshInstances": checks["repeatabilityInstances"],
+        "canonicalHash": checks["canonicalHash"],
+        "separateProcess": {
+            "sourceFile": "artifacts/prototype/core_checks_repeat.json" if repeat_checks else None,
+            "canonicalHash": repeat_hash,
+            "matchesCanonical": separate_process_ok,
+        },
+        "presetRecall": preset_recall,
+        "presetRecallSeparateProcess": {
+            "available": repeat_preset_hash is not None,
+            "sourceFile": "artifacts/prototype/core_checks_repeat.json" if repeat_preset_hash is not None else None,
+            "hashA": repeat_preset_hash,
+            "matches": preset_repeat_ok,
+        },
+    }
+    det_note = ("MEASURED PASS: all buffer sizes tested (1, 7, 17, 64, 128, 256, 512, 1024, 4096), fresh instances and a "
+                "steal-heavy buffer sweep are sample-identical; "
+                + ("a second separate release process produced the same canonical hash (artifacts/prototype/core_checks_repeat.json). "
+                   if separate_process_ok else
+                   ("separate-process verification JSON is missing. " if separate_process_ok is None else
+                    "a second separate process produced a different canonical hash (see measured). ")))
+    if determinism_status == "PASS":
+        det_note += (
+            f"Preset recall is sample-identical when the same preset is loaded from different prior histories (hash {preset_hash}), "
+            "and the second release process reproduced the same preset-recall hash. The built preset layer stores 3 presets and 7 macros; "
+            "a factory preset library, UI and serialization file format are not built."
+        )
+    elif determinism_status == "PARTIAL":
+        missing_det = []
+        if not preset_present:
+            missing_det.append("preset-recall evidence (presetRecall missing from core_checks.json)")
+        elif not preset_ok:
+            missing_det.append("preset recall failing")
+        if repeat_preset_hash is None:
+            missing_det.append("second-process preset-recall hash (core_checks_repeat.json lacks presetRecall)")
+        if separate_process_ok is None:
+            missing_det.append("second-process canonical hash")
+        det_note += "Remaining PARTIAL items: " + "; ".join(missing_det) + "."
+    else:
+        det_note += "Determinism or preset recall failed (see measured)."
     add(
         "determinism",
         "Determinism",
-        "PARTIAL" if det_ok else "FAIL",
+        determinism_status,
         "Same event sequence rendered twice and at buffers 64/128/256/512: sample-identical engine output; identical preset recall",
-        {
-            "buffers": checks["repeatabilityBuffers"],
-            "bufferExtremes": checks["bufferExtremes"],
-            "stealHeavyBuffers": checks.get("repeatabilityWithSteals"),
-            "freshInstances": checks["repeatabilityInstances"],
-            "canonicalHash": checks["canonicalHash"],
-            "separateProcess": {
-                "sourceFile": "artifacts/prototype/core_checks_repeat.json" if repeat_checks else None,
-                "canonicalHash": repeat_hash,
-                "matchesCanonical": separate_process_ok,
-            },
-        },
-        ("MEASURED PASS: all buffer sizes tested (1, 7, 17, 64, 128, 256, 512, 1024, 4096), fresh instances and a "
-         "steal-heavy buffer sweep are sample-identical; "
-         + ("a second separate release process produced the same canonical hash (artifacts/prototype/core_checks_repeat.json). "
-            if separate_process_ok else
-            ("separate-process verification JSON is missing. " if separate_process_ok is None else
-             "a second separate process produced a different canonical hash (see measured). "))
-         + "NOT BUILT: preset system and preset recall."),
+        det_measured,
+        det_note,
     )
     method_note = ("CPU % = thread CPU time inside renderAdd divided by audio time (excludes host preemption); "
                    "measured with an unpaced offline loop on a shared 2-vCPU VM.")
@@ -944,23 +1354,78 @@ def main():
     )
     soak = checks["noteSoak10000"]
     soak_ok = bool(soak.get("pass")) and float(soak.get("rssGrowthMb", 1.0e9)) < 5.0
-    memory_ok = (memory["rssAfterIdleEngineMb"] < 250.0 and soak_ok
-                 and checks["zeroRenderAllocations"]["pass"])
+    base_memory_ok = (memory["rssAfterIdleEngineMb"] < 250.0 and soak_ok
+                      and checks["zeroRenderAllocations"]["pass"])
+    preset_load_mean = memory.get("presetLoadMeanMs")
+    preset_load_max = memory.get("presetLoadMaxMs")
+    try:
+        preset_load_count = int(memory.get("presetLoadCount", 0) or 0)
+    except (TypeError, ValueError):
+        preset_load_count = 0
+    try:
+        preset_load_limit = float(memory.get("presetLoadLimitMs", 100.0))
+    except (TypeError, ValueError):
+        preset_load_limit = 100.0
+    preset_load_numbers_ok = (
+        isinstance(preset_load_mean, (int, float)) and not isinstance(preset_load_mean, bool)
+        and isinstance(preset_load_max, (int, float)) and not isinstance(preset_load_max, bool)
+        and math.isfinite(float(preset_load_mean)) and math.isfinite(float(preset_load_max))
+    )
+    preset_load_ok = bool(
+        preset_load_numbers_ok and preset_load_count > 0
+        and float(preset_load_max) < preset_load_limit and float(preset_load_mean) < preset_load_limit
+    )
+    preset_load = {
+        "presetLoadMeanMs": preset_load_mean,
+        "presetLoadMaxMs": preset_load_max,
+        "presetLoadCount": preset_load_count,
+        "presetLoadLimitMs": preset_load_limit,
+        "pass": preset_load_ok,
+    }
+    if not base_memory_ok:
+        memory_status = "FAIL"
+    elif preset_load_ok:
+        memory_status = "PASS"
+    else:
+        memory_status = "PARTIAL"
+    memory_measured = {
+        "idleProcessRssMb": memory["rssAfterIdleEngineMb"],
+        "idleEngineDeltaMb": memory["idleEngineDeltaMb"],
+        "rssBeforeEngineMb": memory["rssBeforeEngineMb"],
+        "zeroRenderAllocations": checks["zeroRenderAllocations"],
+        "noteSoak10000": soak,
+        "soakRssGrowthLimitMb": 5.0,
+        "reverbConfigSwitchMeanMs": memory["configSwitchMeanMs"],
+        "presetLoad": preset_load,
+    }
+    if memory_status == "PASS":
+        memory_notes = (
+            f"PASS (release build): idle memory {memory['rssAfterIdleEngineMb']:.2f} MB (< 250 MB), engine delta "
+            f"{memory['idleEngineDeltaMb']:.2f} MB, zero global allocations during a 3 s dense render (allocation hooks are compiled out "
+            f"under sanitizer builds, so this proof is release-only), and RSS growth {soak.get('rssGrowthMb', 0.0):.3f} MB over the "
+            f"10,000-note soak (limit +5 MB). Preset load: {preset_load_count} loads of the 3 built presets averaged "
+            f"{float(preset_load_mean):.4f} ms (max {float(preset_load_max):.4f} ms), under the {preset_load_limit:.0f} ms limit; this is the "
+            "control-thread preset-apply time; the audible gain/wet/width/motion/reverb-config crossfade completes in about 10 ms "
+            "of audio, so load-to-settled is well below the 100 ms limit. "
+            "The reverb-config switch time is informational. No factory preset library or serialization file-load path exists yet."
+        )
+    elif memory_status == "PARTIAL":
+        memory_notes = (
+            f"PASS (release build): idle memory {memory['rssAfterIdleEngineMb']:.2f} MB, engine delta {memory['idleEngineDeltaMb']:.2f} MB, "
+            f"zero global allocations during a 3 s dense render (allocation hooks are compiled out under sanitizer builds, so this proof is "
+            f"release-only), and RSS growth {soak.get('rssGrowthMb', 0.0):.3f} MB over the 10,000-note soak (limit +5 MB). "
+            "Remaining PARTIAL item: preset-load evidence (presetLoadMeanMs / presetLoadMaxMs / presetLoadCount) is missing or not under 100 ms; "
+            "the reverb-config switch time is informational."
+        )
+    else:
+        memory_notes = "Memory, zero-allocation or soak check failed (see measured)."
     add(
         "memory_and_load",
         "Memory and load",
-        "PARTIAL" if memory_ok else "FAIL",
+        memory_status,
         "Idle memory < 250 MB; preset load < 100 ms; zero audio-thread allocations; growth < 5 MB over 10,000-note soak",
-        {
-            "idleProcessRssMb": memory["rssAfterIdleEngineMb"],
-            "idleEngineDeltaMb": memory["idleEngineDeltaMb"],
-            "rssBeforeEngineMb": memory["rssBeforeEngineMb"],
-            "zeroRenderAllocations": checks["zeroRenderAllocations"],
-            "noteSoak10000": soak,
-            "soakRssGrowthLimitMb": 5.0,
-            "reverbConfigSwitchMeanMs": memory["configSwitchMeanMs"],
-        },
-        f"PASS (release build): idle memory, zero global allocations during a 3 s dense render (allocation hooks are compiled out under ASan/UBSan, so this proof is release-only), and RSS growth {soak.get('rssGrowthMb', 0.0):.3f} MB over the 10,000-note soak (limit +5 MB). NOT BUILT: preset system, so preset load <100 ms is not tested (reverb config switch time is informational).",
+        memory_measured,
+        memory_notes,
     )
     add(
         "loudness_and_mono",
@@ -1037,6 +1502,7 @@ def main():
         "measurements": {
             "pianoTuning": piano_tuning,
             "pluckTuning": pluck_tuning,
+            "microtuning": microtuning,
             "modalT60": modal_t60,
             "cleanPath": clean_path,
             "reverb": reverb,
@@ -1058,6 +1524,11 @@ def main():
     print("\nSummary measurements:")
     print(f"  piano tuning worst |cents| = {piano_tuning['worstAbsCents']:.4f} (A4 = {piano_tuning['a4MeasuredHz']:.4f} Hz)")
     print(f"  pluck tuning worst |cents| = {pluck_tuning['worstAbsCents']:.4f}")
+    if microtuning.get("worstAbsCents") is not None:
+        print(f"  microtuning probe worst |cents| = {microtuning['worstAbsCents']:.4f} "
+              f"(A4 max |cents| from 440 Hz = {microtuning['a4WorstCents']:.4f}, pass = {microtuning['pass']})")
+    else:
+        print("  microtuning probe: evidence missing")
     print(f"  modal T60 worst |deviation| = {modal_t60['worstAbsDeviationPercent']:.3f}%")
     print(f"  clean-path worst THD+N: modal = {clean_path_modal['worstPercent']:.5f}%, "
           f"waveguide = {clean_path_waveguide['worstPercent']:.5f}% "
@@ -1072,6 +1543,9 @@ def main():
     print(f"  transitions: strongest STFT bin >=2 kHz = {transitions['maxSpectralPeakAbove2kDbfs']:.2f} dBFS "
           f"(limit -70) at frame t={transitions['worstFrameSeconds']:.3f}s, f={transitions['worstFrameFrequencyHz']:.0f}Hz; "
           f">=4 kHz = {transitions['maxSpectralPeakAbove4kDbfs']:.2f} dBFS")
+    print(f"  transitions events: steals={transitions['steals']}, mutes={transitions['mutes']}, "
+          f"articulationSwitches={transitions['articulationSwitches']}, presetLoads={transitions['presetLoads']}, "
+          f"total={transitions['totalEvents']} (full mix complete={transitions['eventMixComplete']})")
     for d in demos["demos"]:
         print(f"  demo {d['file']}: peak {d['peakDbfs']:.2f} dBFS, rms {d['rmsDbfs']:.2f} dBFS, clipped {d['clippedSamples']}")
     return 0

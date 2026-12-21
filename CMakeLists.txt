@@ -7,6 +7,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(FILM_PROTOTYPE_NATIVE "Build with -march=native for local feasibility benchmarks" OFF)
 option(FILM_PROTOTYPE_SANITIZE "Build with address and undefined-behaviour sanitizers" OFF)
+option(FILM_PROTOTYPE_TSAN "Build with the thread sanitizer" OFF)
+
+if(FILM_PROTOTYPE_SANITIZE AND FILM_PROTOTYPE_TSAN)
+  message(FATAL_ERROR "FILM_PROTOTYPE_SANITIZE and FILM_PROTOTYPE_TSAN are mutually exclusive")
+endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -18,6 +23,8 @@ add_library(filmcore STATIC
   src/core/percussion.cpp
   src/core/plucked_string.cpp
   src/core/fdn16.cpp
+  src/core/tuning.cpp
+  src/core/preset.cpp
   src/core/engine.cpp
   src/core/wav.cpp
   src/core/alloc_tracker.cpp
@@ -38,6 +45,12 @@ endif()
 if(FILM_PROTOTYPE_SANITIZE)
   target_compile_options(filmcore PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(filmcore PUBLIC -fsanitize=address,undefined)
+  target_compile_definitions(filmcore PRIVATE FILM_PROTOTYPE_NO_ALLOC_HOOKS)
+endif()
+
+if(FILM_PROTOTYPE_TSAN)
+  target_compile_options(filmcore PUBLIC -fsanitize=thread -fno-omit-frame-pointer)
+  target_link_options(filmcore PUBLIC -fsanitize=thread)
   target_compile_definitions(filmcore PRIVATE FILM_PROTOTYPE_NO_ALLOC_HOOKS)
 endif()
 

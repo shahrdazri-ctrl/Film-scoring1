@@ -4,6 +4,7 @@
 #include "core/felt_piano.h"
 #include "core/percussion.h"
 #include "core/plucked_string.h"
+#include "core/preset.h"
 
 #include <array>
 #include <cstddef>
@@ -34,12 +35,17 @@ struct EngineConfig {
     MalletParams mallet{};
     MembraneParams membrane{};
     PluckedStringParams pluck{};
+    TuningTable tuning = TuningTable::TwelveTet;
+    float outputGain = 1.0f;
+    float width = 1.0f;
+    float velocityScale = 1.0f;
+    float motionDepth = 0.0f;
 };
 
 // Offline / standalone prototype engine. Events are scheduled in absolute
-// frames before rendering. Rendering is split only at event boundaries and
-// fixed 256-frame chunks, and every DSP module is sample-by-sample, so output
-// does not depend on the caller's buffer size.
+// frames before rendering. Rendering is split at event boundaries, fixed
+// 256-frame chunks and internal ramp/reverb-swap boundaries, and every DSP
+// module is sample-by-sample, so output does not depend on the caller's buffer size.
 class PrototypeEngine {
 public:
     explicit PrototypeEngine(const EngineConfig& config = EngineConfig{});
@@ -57,6 +63,20 @@ public:
     void setReverb(const ReverbConfig& reverb, bool enabled, float wet);
     void setReverbWet(float wet, bool enabled = true);
 
+    // Minimal preset and macro control (control thread). A preset load updates
+    // tuning (retuning active voices), timbres (future notes), reverb/mix
+    // targets and master controls; with fadeSeconds > 0, gain, wet, width and
+    // motion move with per-sample raised-cosine ramps, and a reverb config
+    // change fades wet to zero before swapping config and fades back in.
+    void applyPreset(const EnginePreset& preset, double fadeSeconds = 0.010);
+    void setMacro(MacroId id, float value);
+    const EnginePreset& currentPreset() const { return activePreset_; }
+
+    // Live microtuning table selection; active voices in every lane are retuned
+    // in place (polyphonic retuning).
+    void setTuningTable(TuningTable table);
+    TuningTable tuningTable() const { return config_.tuning; }
+
     void clearEvents();
 
     // Scheduling. Frames are absolute from the start of the render.
@@ -64,6 +84,10 @@ public:
     void scheduleNoteOff(uint64_t frame, int lane, int midi);
     // Schedules note-on at startFrame and note-off at startFrame + durationFrames.
     void scheduleNote(uint64_t startFrame, int lane, int midi, float velocity, uint64_t durationFrames);
+    // Per-note pitch bend in semitones ("MPE-style" per-note bend event),
+    // clamped to [-48, 48]. Applies to active voices of that lane+midi and to
+    // new notes on that lane+midi until the note is released.
+    void schedulePitchBend(uint64_t frame, int lane, int midi, float semitones);
 
     // Adds rendered stereo audio into outL/outR (which must be zeroed by the
     // caller or hold audio to sum into). Allocates nothing.
@@ -88,10 +112,10 @@ private:
     struct Event {
         uint64_t frame = 0;
         uint64_t order = 0;
-        uint8_t type = 0; // 0 = note-on, 1 = note-off
+        uint8_t type = 0; // 0 = note-on, 1 = note-off, 2 = pitch bend
         uint8_t lane = 0;
         uint8_t midi = 0;
-        float velocity = 0.0f;
+        float velocity = 0.0f; // note velocity; pitch-bend semitones when type == 2
     };
 
     struct NoteStack {
@@ -125,11 +149,57 @@ private:
         }
     };
 
+    // Per-sample raised-cosine parameter ramp. When inactive, value == target.
+    struct Ramp {
+        float value = 0.0f;
+        float start = 0.0f;
+        float target = 0.0f;
+        int remaining = 0;
+        int total = 1;
+
+        void snap(float v) {
+            value = v;
+            start = v;
+            target = v;
+            remaining = 0;
+            total = 1;
+        }
+        bool active() const { return remaining > 0; }
+        void begin(float newTarget, int samples) {
+            if (samples <= 1) {
+                snap(newTarget);
+                return;
+            }
+            start = value;
+            target = newTarget;
+            total = samples;
+            remaining = samples;
+        }
+        float next() {
+            if (remaining <= 0) {
+                value = target;
+                return target;
+            }
+            const float w = ghostFadeGain(remaining, total);
+            value = target + (start - target) * w;
+            --remaining;
+            if (remaining == 0) {
+                value = target;
+            }
+            return value;
+        }
+    };
+
     void ensureEventsSorted();
     void applyEvent(const Event& event);
     void renderChunk(int frames, float* outL, float* outR);
+    void applyResolvedPreset(const EnginePreset& preset, double fadeSeconds);
+    void retuneActiveVoices();
 
     EngineConfig config_{};
+    EnginePreset basePreset_{};
+    EnginePreset activePreset_{};
+    std::array<std::array<float, 128>, kLaneCount> bendSemitones_{};
     std::unique_ptr<FeltPianoInstrument> piano_{};
     std::unique_ptr<MalletInstrument> mallet_{};
     std::unique_ptr<MembraneInstrument> membrane_{};
@@ -144,6 +214,16 @@ private:
     uint64_t nextNoteId_ = 0;
 
     std::array<std::array<NoteStack, 128>, kLaneCount> noteStacks_{};
+
+    Ramp gainRamp_{};
+    Ramp wetRamp_{};
+    Ramp widthRamp_{};
+    Ramp motionRamp_{};
+    bool swapPending_ = false;
+    ReverbConfig swapConfig_{};
+    float postSwapWetTarget_ = 0.0f;
+    int swapInSamples_ = 1;
+    double motionPhase_ = 0.0;
 
     std::array<float, 256> dryL_{};
     std::array<float, 256> dryR_{};

@@ -61,9 +61,17 @@ public:
     PluckedStringVoice() = default;
 
     void prepare(double sampleRate);
-    void start(uint64_t noteId, int midi, float velocity, const PluckedStringParams& params);
+    // pitchRatio is an absolute frequency multiplier on top of midiToHz(midi);
+    // it is clamped so the loop period fits the retained ring and stays below
+    // 0.4 * sampleRate.
+    void start(uint64_t noteId, int midi, float velocity, const PluckedStringParams& params,
+               double pitchRatio = 1.0);
     void release();
     void beginFadeOut(int fadeSamples);
+    // Live pitch change on an active voice (table retune or per-note bend).
+    // Recalibrates the loop and grows the active ring within retained capacity.
+    void setPitchRatio(double pitchRatio);
+    double pitchRatio() const { return pitchRatio_; }
 
     // Diagnostic clean-path probe: drives a pure sine into the same delay,
     // all-pass fractional delay, damping filter and loop-gain path as normal
@@ -126,6 +134,8 @@ private:
     float prevRaw_ = 0.0f;
     float excGain_ = 0.0f;
     double t60_ = 4.0;
+    double pitchRatio_ = 1.0;
+    double dampingParam_ = 0.55;
 
     float panL_ = 0.70710678f;
     float panR_ = 0.70710678f;
