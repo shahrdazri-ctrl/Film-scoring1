@@ -2315,6 +2315,68 @@ void testEngineDiagnosticTonePath() {
     }
 }
 
+void testBitExactFastPaths() {
+    std::cout << "Steady-state fast paths\n";
+    {
+        // renderBlock must be bit-identical to processSample for all mode
+        // counts (including the 6-mode twin path and scalar tails) and frame
+        // sizes.
+        bool identical = true;
+        for (int count : {1, 2, 3, 4, 5, 6, 7, 8, 15, 18, 24, 32, 48}) {
+            std::vector<ModeSpec> specs(static_cast<size_t>(count));
+            for (int m = 0; m < count; ++m) {
+                specs[static_cast<size_t>(m)] = {110.0 * (m + 1), 0.05 / (m + 1), 0.8 + 0.1 * m};
+            }
+            ModalBank blockBank;
+            ModalBank sampleBank;
+            blockBank.configure(specs.data(), count, 48000.0, 0.75f);
+            sampleBank.configure(specs.data(), count, 48000.0, 0.75f);
+            blockBank.trigger(1.0);
+            sampleBank.trigger(1.0);
+            for (int frames : {1, 7, 128, 255, 256, 257}) {
+                std::vector<float> block(static_cast<size_t>(frames), 0.0f);
+                blockBank.renderBlock(block.data(), frames);
+                for (int i = 0; i < frames; ++i) {
+                    const float sample = sampleBank.processSample();
+                    if (std::memcmp(&block[static_cast<size_t>(i)], &sample, sizeof(float)) != 0) {
+                        identical = false;
+                    }
+                }
+            }
+        }
+        check(identical, "ModalBank::renderBlock is bit-identical to processSample for all counts and frame sizes");
+    }
+    {
+        BodyResonator direct;
+        BodyResonator captured;
+        direct.prepare(48000.0);
+        captured.prepare(48000.0);
+        const BodyResonanceSpec specs[4] = {
+            {92.0, 1.8, 0.4f}, {176.0, 2.2, 0.5f}, {315.0, 1.5, 0.3f}, {640.0, 1.0, 0.2f}};
+        direct.configure(specs, 4, 0.35f);
+        captured.configure(specs, 4, 0.35f);
+        BodyResonator::State state = captured.captureState();
+        bool same = true;
+        for (int i = 0; i < 4096; ++i) {
+            const float x = (i < 64) ? static_cast<float>((i * 37) % 23) * 0.05f - 0.5f : 0.0f;
+            const float expected = direct.process(x);
+            const float actual = BodyResonator::processWith(state, x);
+            if (std::memcmp(&expected, &actual, sizeof(float)) != 0) {
+                same = false;
+            }
+        }
+        captured.restoreState(state);
+        for (int i = 0; i < 512; ++i) {
+            const float expected = direct.process(0.125f);
+            const float actual = captured.process(0.125f);
+            if (std::memcmp(&expected, &actual, sizeof(float)) != 0) {
+                same = false;
+            }
+        }
+        check(same, "BodyResonator::processWith and restoreState are bit-identical to process");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2348,6 +2410,7 @@ int main(int argc, char** argv) {
     testFdnLfoInterpolation();
     testFdnRestartFade();
     testEngineDiagnosticTonePath();
+    testBitExactFastPaths();
 
     std::cout << (gFailed == 0 ? "PASSED" : "FAILED") << ": " << gPassed << " checks passed, " << gFailed
               << " failed\n";

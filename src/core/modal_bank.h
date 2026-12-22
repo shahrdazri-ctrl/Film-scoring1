@@ -47,6 +47,13 @@ public:
     // Adds frames of modal output into a mono buffer. The inner loop is over modes.
     void addSamples(float* output, int frames);
 
+    // Renders frames of modal output into a mono buffer (overwrites out),
+    // producing exactly the same samples as repeated processSample() calls.
+    // On AVX2/FMA builds it keeps mode state in registers across blocks of
+    // samples and accumulates in the original per-lane order, so the result
+    // is bit-identical while avoiding per-sample coefficient/state traffic.
+    void renderBlock(float* out, int frames);
+
     // Single-sample variant for integration inside a larger voice. Four
     // independent recurrence chains hide the per-mode dependency latency
     // without changing coefficients or resonator state; the final sum is

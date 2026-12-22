@@ -304,7 +304,66 @@ float FeltPianoVoice::stealScore() const {
 }
 
 void FeltPianoVoice::addSamples(float* left, float* right, int frames) {
-    if (!active_) {
+    if (!active_ || frames <= 0) {
+        return;
+    }
+
+    // Steady state (no attack, hammer/release noise, ghost fade or release):
+    // render in small blocks so the modal and body state stay in registers and
+    // the mix loop does not reload voice state per sample. The arithmetic
+    // matches the general path below, so the output stays bit-identical.
+    if (attackRemaining_ == 0 && !hammerActive_ && !releaseNoiseActive_ &&
+        ghostFadeRemaining_ == 0 && !releasing_) {
+        constexpr int kChunk = 256;
+        alignas(32) float mainTmp[kChunk];
+        alignas(32) float twinTmp[kChunk];
+        const bool twin = twinActive_;
+        const float panL = panL_;
+        const float panR = panR_;
+        const float twinPanL = twinPanL_;
+        const float twinPanR = twinPanR_;
+        const float releaseGain = releaseGain_;
+        const float levelDecay = levelDecay_;
+        float level = levelEstimate_;
+        uint64_t age = ageSamples_;
+        int offset = 0;
+        while (offset < frames) {
+            const int n = std::min(kChunk, frames - offset);
+            bank_.renderBlock(mainTmp, n);
+            for (int i = 0; i < n; ++i) {
+                mainTmp[i] = body_.process(mainTmp[i]);
+            }
+            if (twin) {
+                twinBank_.renderBlock(twinTmp, n);
+            }
+            for (int i = 0; i < n; ++i) {
+                // The explicit +0.0f keeps the general path's signed-zero
+                // behaviour for mainTmp; the whole chunk is rendered before
+                // the level/non-finite check, matching the block semantics.
+                const float zeroNoise = 0.0f;
+                const float sample = (mainTmp[i] + zeroNoise) * releaseGain;
+                const float twinOut = (twin ? twinTmp[i] : 0.0f) * releaseGain;
+                if (!std::isfinite(sample) || !std::isfinite(twinOut)) {
+                    active_ = false;
+                    levelEstimate_ = level;
+                    ageSamples_ = age;
+                    return;
+                }
+                left[offset + i] += sample * panL + twinOut * twinPanL;
+                right[offset + i] += sample * panR + twinOut * twinPanR;
+                ++age;
+                level *= levelDecay;
+                if (level < 1.0e-7f) {
+                    active_ = false;
+                    levelEstimate_ = level;
+                    ageSamples_ = age;
+                    return;
+                }
+            }
+            offset += n;
+        }
+        levelEstimate_ = level;
+        ageSamples_ = age;
         return;
     }
 

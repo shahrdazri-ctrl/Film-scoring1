@@ -191,6 +191,7 @@ void FdnReverb16::configureDerived() {
     for (int i = 0; i < 16; ++i) {
         const auto ui = static_cast<size_t>(i);
         baseDelaySamples_[ui] = static_cast<double>(config_.baseDelays[ui]) * srRatio * config_.size;
+        baseDelayFloat_[ui] = static_cast<float>(baseDelaySamples_[ui]);
         lineGain_[ui] = static_cast<float>(
             std::pow(10.0, -3.0 * baseDelaySamples_[ui] / (static_cast<double>(config_.rt60) * sr)));
         dampCoeff_[ui] = dampCoef;
@@ -308,41 +309,70 @@ void FdnReverb16::addSamples(const float* inL, const float* inR, float* wetL, fl
     const int preSize = preSize_;
     const float hp = hpCoeff_;
 
+    // Copy the small per-line parameter and state arrays into locals so the
+    // inner loops do not reload them through `this` after every output-buffer
+    // store. All arithmetic and summation order is unchanged.
+    const std::array<float, 16> baseDelay = baseDelayFloat_;
+    const std::array<float, 16> lineGain = lineGain_;
+    const std::array<float, 16> dampCoeff = dampCoeff_;
+    const std::array<float, 16> lfoDepth = lfoDepth_;
+    const std::array<float, 16> lfoInc = lfoInc_;
+    std::array<float, 16> lfoPhase = lfoPhase_;
+    std::array<float, 16> dampState = dampState_;
+    std::array<float, 16> rawRead{};
+    const float* const sineTable = sineTable_.data();
+
+    float* apBuf[4];
+    int apLen[4];
+    int apPos[4];
+    float apG[4];
+    for (int s = 0; s < 4; ++s) {
+        const auto us = static_cast<size_t>(s);
+        apBuf[s] = apBuf_[us].data();
+        apLen[s] = apLen_[us];
+        apPos[s] = apPos_[us];
+        apG[s] = apG_[us];
+    }
+    float* const preRing = preRing_.data();
+    int prePos = prePos_;
+    float hpState = hpState_;
+    int writeIndex = writeIndex_;
+    int inputFadeRemaining = inputFadeRemaining_;
+
     for (int n = 0; n < frames; ++n) {
         float mono = inL != nullptr ? 0.5f * (inL[n] + inR[n]) : 0.0f;
-        if (inputFadeRemaining_ > 0) {
-            mono *= 1.0f - ghostFadeGain(inputFadeRemaining_, inputFadeTotal_);
-            --inputFadeRemaining_;
+        if (inputFadeRemaining > 0) {
+            mono *= 1.0f - ghostFadeGain(inputFadeRemaining, inputFadeTotal_);
+            --inputFadeRemaining;
         }
 
         float pre;
         if (preDelay > 0) {
-            preRing_[static_cast<size_t>(prePos_)] = mono;
-            int readPos = prePos_ - preDelay;
+            preRing[prePos] = mono;
+            int readPos = prePos - preDelay;
             if (readPos < 0) {
                 readPos += preSize;
             }
-            pre = preRing_[static_cast<size_t>(readPos)];
+            pre = preRing[static_cast<size_t>(readPos)];
         } else {
-            preRing_[static_cast<size_t>(prePos_)] = mono;
+            preRing[prePos] = mono;
             pre = mono;
         }
-        ++prePos_;
-        if (prePos_ >= preSize) {
-            prePos_ = 0;
+        ++prePos;
+        if (prePos >= preSize) {
+            prePos = 0;
         }
 
-        hpState_ += hp * (pre - hpState_);
-        float diff = (pre - hpState_) * inGain;
+        hpState += hp * (pre - hpState);
+        float diff = (pre - hpState) * inGain;
 
         // Four Schroeder all-pass diffusers.
         for (int s = 0; s < 4; ++s) {
-            const auto us = static_cast<size_t>(s);
-            const int len = apLen_[us];
-            int idx = apPos_[us];
-            float* const buf = apBuf_[us].data();
+            const int len = apLen[s];
+            int idx = apPos[s];
+            float* const buf = apBuf[s];
             const float bufOut = buf[idx];
-            const float g = apG_[us];
+            const float g = apG[s];
             const float v = diff + g * bufOut;
             buf[idx] = v;
             diff = bufOut - g * v;
@@ -350,7 +380,7 @@ void FdnReverb16::addSamples(const float* inL, const float* inR, float* wetL, fl
             if (idx >= len) {
                 idx = 0;
             }
-            apPos_[us] = idx;
+            apPos[s] = idx;
         }
 
         // Read all 16 delay lines with slow LFO modulation and damping.
@@ -359,74 +389,84 @@ void FdnReverb16::addSamples(const float* inL, const float* inR, float* wetL, fl
             // Linear interpolation between sine-table entries: the previous
             // zero-order lookup produced a staircase modulation whose steps
             // added audible-sideband content at and above 2 kHz.
-            const float ph = lfoPhase_[ui] * 2048.0f;
+            const float ph = lfoPhase[ui] * 2048.0f;
+            // lfoPhase is in [0, 1), so truncation equals floor and the & 2047
+            // is a no-op; this keeps the exact same table indices and fraction.
             const int sidx = static_cast<int>(ph) & 2047;
-            const float lfoFrac = ph - std::floor(ph);
+            const float lfoFrac = ph - static_cast<float>(sidx);
             const int sidxNext = (sidx + 1) & 2047;
-            const float s0 = sineTable_[static_cast<size_t>(sidx)];
-            const float s1 = sineTable_[static_cast<size_t>(sidxNext)];
+            const float s0 = sineTable[static_cast<size_t>(sidx)];
+            const float s1 = sineTable[static_cast<size_t>(sidxNext)];
             const float sine = s0 + (s1 - s0) * lfoFrac;
-            const float modulation = lfoDepth_[ui] * sine;
-            lfoPhase_[ui] += lfoInc_[ui];
-            if (lfoPhase_[ui] >= 1.0f) {
-                lfoPhase_[ui] -= 1.0f;
+            const float modulation = lfoDepth[ui] * sine;
+            float phase = lfoPhase[ui] + lfoInc[ui];
+            if (phase >= 1.0f) {
+                phase -= 1.0f;
             }
+            lfoPhase[ui] = phase;
 
-            float delay = static_cast<float>(baseDelaySamples_[ui]) + modulation;
+            float delay = baseDelay[ui] + modulation;
             // Defensive read clamp: geometry bounds already keep delay in
             // [2, stride-2]; this guarantees safe indices even under rounding.
             if (!(delay >= 2.0f)) {
                 delay = 2.0f;
             }
-            if (delay > static_cast<float>(stride_ - 2)) {
-                delay = static_cast<float>(stride_ - 2);
+            if (delay > static_cast<float>(stride - 2)) {
+                delay = static_cast<float>(stride - 2);
             }
             const int i0 = static_cast<int>(delay);
             const float frac = delay - static_cast<float>(i0);
-            const int a0 = writeIndex_ - i0;
+            const int a0 = writeIndex - i0;
             const int idxA = a0 < 0 ? a0 + stride : a0;
             const int b0 = idxA - 1;
             const int idxB = b0 < 0 ? b0 + stride : b0;
-            const float* const line = lineData + static_cast<size_t>(i) * static_cast<size_t>(stride);
+            const float* const line = lineData + ui * static_cast<size_t>(stride);
             const float y = (1.0f - frac) * line[idxA] + frac * line[idxB];
 
-            const float state = dampState_[ui] + dampCoeff_[ui] * (y - dampState_[ui]);
-            dampState_[ui] = state;
-            rawRead_[ui] = state;
+            const float state = dampState[ui] + dampCoeff[ui] * (y - dampState[ui]);
+            dampState[ui] = state;
+            rawRead[ui] = state;
         }
 
         float sum = 0.0f;
         for (int i = 0; i < 16; ++i) {
-            sum += rawRead_[static_cast<size_t>(i)];
+            sum += rawRead[static_cast<size_t>(i)];
         }
         const float householder = 0.125f * sum;
 
+        // Householder feedback, stereo wet sum and line write fused per line.
         float wetLeft = 0.0f;
         float wetRight = 0.0f;
         for (int i = 0; i < 16; ++i) {
             const auto ui = static_cast<size_t>(i);
-            const float damped = rawRead_[ui];
-            fb_[ui] = damped - householder;
+            const float damped = rawRead[ui];
+            const float fb = damped - householder;
             wetLeft += kOutSignL[ui] * damped;
             wetRight += kOutSignR[ui] * damped;
-        }
-
-        for (int i = 0; i < 16; ++i) {
-            const auto ui = static_cast<size_t>(i);
-            float w = lineGain_[ui] * fb_[ui] + kInSign[ui] * diff;
+            float w = lineGain[ui] * fb + kInSign[ui] * diff;
             if (std::fabs(w) < 1.0e-18f) {
                 w = 0.0f;
             }
-            float* const line = lineData + static_cast<size_t>(i) * static_cast<size_t>(stride);
-            line[writeIndex_] = w;
+            float* const line = lineData + ui * static_cast<size_t>(stride);
+            line[writeIndex] = w;
         }
-        ++writeIndex_;
-        if (writeIndex_ >= stride) {
-            writeIndex_ = 0;
+        ++writeIndex;
+        if (writeIndex >= stride) {
+            writeIndex = 0;
         }
 
         wetL[n] += wetLeft * outGain;
         wetR[n] += wetRight * outGain;
+    }
+
+    lfoPhase_ = lfoPhase;
+    dampState_ = dampState;
+    prePos_ = prePos;
+    hpState_ = hpState;
+    writeIndex_ = writeIndex;
+    inputFadeRemaining_ = inputFadeRemaining;
+    for (int s = 0; s < 4; ++s) {
+        apPos_[static_cast<size_t>(s)] = apPos[s];
     }
 }
 

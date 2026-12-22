@@ -3,7 +3,58 @@
 #include <algorithm>
 #include <cmath>
 
+#if defined(__AVX2__) && defined(__FMA__)
+#include <immintrin.h>
+#endif
+
 namespace proto {
+
+#if defined(__AVX2__) && defined(__FMA__)
+namespace {
+
+constexpr int kModalBlock = 256;
+
+// Keeps B groups of four modes in YMM registers while walking a block of
+// samples. State is loaded once and stored once per block; the per-sample
+// accumulation keeps the exact left-to-right order used by processSample()
+// (zero + group0 + group1 + ..., then the horizontal lane sum), so output is
+// bit-identical to the per-sample path.
+template <int B>
+inline void accumulateModalGroups(const double* c1, const double* c2, double* y1, double* y2,
+                                  double (*lanes)[4], int frames, int groupOffset, bool first) {
+    __m256d c1v[B];
+    __m256d c2v[B];
+    __m256d s1[B];
+    __m256d s2[B];
+    const size_t base = static_cast<size_t>(groupOffset) * 4;
+    for (int b = 0; b < B; ++b) {
+        const size_t idx = base + static_cast<size_t>(b) * 4;
+        c1v[b] = _mm256_load_pd(&c1[idx]);
+        c2v[b] = _mm256_load_pd(&c2[idx]);
+        s1[b] = _mm256_load_pd(&y1[idx]);
+        s2[b] = _mm256_load_pd(&y2[idx]);
+    }
+    const __m256d zero = _mm256_setzero_pd();
+    for (int i = 0; i < frames; ++i) {
+        __m256d acc = first ? zero : _mm256_load_pd(&lanes[i][0]);
+        for (int b = 0; b < B; ++b) {
+            const __m256d t = _mm256_mul_pd(c2v[b], s2[b]);
+            const __m256d y = _mm256_fmadd_pd(c1v[b], s1[b], t);
+            s2[b] = s1[b];
+            s1[b] = y;
+            acc = _mm256_add_pd(acc, y);
+        }
+        _mm256_store_pd(&lanes[i][0], acc);
+    }
+    for (int b = 0; b < B; ++b) {
+        const size_t idx = base + static_cast<size_t>(b) * 4;
+        _mm256_store_pd(&y1[idx], s1[b]);
+        _mm256_store_pd(&y2[idx], s2[b]);
+    }
+}
+
+} // namespace
+#endif
 
 int ModalBank::configure(const ModeSpec* modes, int count, double sampleRate, float gain) {
     reset();
@@ -127,6 +178,114 @@ void ModalBank::addSamples(float* output, int frames) {
             sum += y;
         }
         output[i] += static_cast<float>(sum * outGain);
+    }
+}
+
+void ModalBank::renderBlock(float* out, int frames) {
+    if (out == nullptr || frames <= 0) {
+        return;
+    }
+    const int count = modeCount_;
+    if (count <= 0) {
+        for (int i = 0; i < frames; ++i) {
+            out[i] = 0.0f;
+        }
+        return;
+    }
+#if defined(__AVX2__) && defined(__FMA__)
+    const int groups = count / 4;
+    const int tailStart = groups * 4;
+    if (groups == 1 && count == 6) {
+        // Single modal group plus two scalar tail modes (the 24/32-mode piano
+        // twin string group at 6 modes): keep all six states in registers for
+        // the whole call, with the same addition order as processSample().
+        const double outGain = static_cast<double>(gain_);
+        const __m256d zero = _mm256_setzero_pd();
+        __m256d c1v = _mm256_load_pd(&c1_[0]);
+        __m256d c2v = _mm256_load_pd(&c2_[0]);
+        __m256d s1v = _mm256_load_pd(&y1_[0]);
+        __m256d s2v = _mm256_load_pd(&y2_[0]);
+        const double c1a = c1_[4];
+        const double c2a = c2_[4];
+        const double c1b = c1_[5];
+        const double c2b = c2_[5];
+        double s1a = y1_[4];
+        double s2a = y2_[4];
+        double s1b = y1_[5];
+        double s2b = y2_[5];
+        for (int i = 0; i < frames; ++i) {
+            const __m256d t = _mm256_mul_pd(c2v, s2v);
+            const __m256d yv = _mm256_add_pd(zero, _mm256_fmadd_pd(c1v, s1v, t));
+            s2v = s1v;
+            s1v = yv;
+            const __m128d lo = _mm256_castpd256_pd128(yv);
+            const __m128d hi = _mm256_extractf128_pd(yv, 1);
+            const double s01 = _mm_cvtsd_f64(_mm_add_sd(lo, _mm_unpackhi_pd(lo, lo)));
+            const double l2 = _mm_cvtsd_f64(hi);
+            const double l3 = _mm_cvtsd_f64(_mm_unpackhi_pd(hi, hi));
+            const double ya = c1a * s1a + c2a * s2a;
+            s2a = s1a;
+            s1a = ya;
+            const double yb = c1b * s1b + c2b * s2b;
+            s2b = s1b;
+            s1b = yb;
+            double total = (s01 + l2) + l3;
+            total += ya;
+            total += yb;
+            out[i] = static_cast<float>(total * outGain);
+        }
+        _mm256_store_pd(&y1_[0], s1v);
+        _mm256_store_pd(&y2_[0], s2v);
+        y1_[4] = s1a;
+        y2_[4] = s2a;
+        y1_[5] = s1b;
+        y2_[5] = s2b;
+        return;
+    }
+    if (groups >= 2) {
+        const double outGain = static_cast<double>(gain_);
+        alignas(32) double lanes[kModalBlock][4];
+        for (int base = 0; base < frames; base += kModalBlock) {
+            const int n = std::min(kModalBlock, frames - base);
+            int g = 0;
+            bool first = true;
+            while (g < groups) {
+                const int batch = std::min(3, groups - g);
+                if (batch == 3) {
+                    accumulateModalGroups<3>(c1_.data(), c2_.data(), y1_.data(), y2_.data(), lanes, n, g,
+                                             first);
+                } else if (batch == 2) {
+                    accumulateModalGroups<2>(c1_.data(), c2_.data(), y1_.data(), y2_.data(), lanes, n, g,
+                                             first);
+                } else {
+                    accumulateModalGroups<1>(c1_.data(), c2_.data(), y1_.data(), y2_.data(), lanes, n, g,
+                                             first);
+                }
+                g += batch;
+                first = false;
+            }
+            for (int i = 0; i < n; ++i) {
+                const __m256d s = _mm256_load_pd(&lanes[i][0]);
+                const __m128d lo = _mm256_castpd256_pd128(s);
+                const __m128d hi = _mm256_extractf128_pd(s, 1);
+                const double s01 = _mm_cvtsd_f64(_mm_add_sd(lo, _mm_unpackhi_pd(lo, lo)));
+                const double l2 = _mm_cvtsd_f64(hi);
+                const double l3 = _mm_cvtsd_f64(_mm_unpackhi_pd(hi, hi));
+                double total = (s01 + l2) + l3;
+                for (int m = tailStart; m < count; ++m) {
+                    const double y = c1_[m] * y1_[m] + c2_[m] * y2_[m];
+                    y2_[m] = y1_[m];
+                    y1_[m] = y;
+                    total += y;
+                }
+                out[base + i] = static_cast<float>(total * outGain);
+            }
+        }
+        return;
+    }
+#endif
+    for (int i = 0; i < frames; ++i) {
+        out[i] = processSample();
     }
 }
 

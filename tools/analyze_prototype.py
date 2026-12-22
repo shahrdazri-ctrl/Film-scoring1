@@ -1390,7 +1390,9 @@ def main():
             "Fixes: pitch-sized active pluck rings (64-2048 floats for MIDI 19-127; capacity retained), smaller "
             "excitation rings, a padded non-power-of-two FDN line stride (6,192 vs 8,192 floats at 48 kHz), a fast "
             "polynomial membrane thump oscillator with early stop, and pre-zeroed 20-instance host-block buffers "
-            "(single-instance bench rows still clear per callback). The target scenario's average CPU now fits one "
+            "(single-instance bench rows still clear per callback). A later bit-exact pass added register-blocked "
+            "modal-bank block rendering, steady-state voice fast paths and FDN local-state caching. "
+            "The target scenario's average CPU now fits one "
             "core with margin on this shared VM:" + run_text + range_text + miss_sentence + stress_text +
             acceptance_note +
             " Host-block deadline spikes on this shared VM are tracked separately under cpu_callback_deadlines; "

@@ -78,6 +78,7 @@ private:
     int stride_ = 8192;
     std::vector<float> lineBuf_{};
     std::array<double, 16> baseDelaySamples_{};
+    std::array<float, 16> baseDelayFloat_{}; // cached float form of baseDelaySamples_
     std::array<float, 16> lineGain_{};
     std::array<float, 16> dampCoeff_{};
     std::array<float, 16> dampState_{};

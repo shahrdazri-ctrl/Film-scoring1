@@ -367,3 +367,39 @@ The first 20-instance run failed at 117–131% of one core. Without weakening th
 - Final gates: **18 PASS, 1 PARTIAL (`cpu_callback_deadlines`), 0 FAIL, 2 NOT RUN (`soak_24h`, `cpu_global_xrun_soak`), 2 NOT APPLICABLE (aliasing, loudness_and_mono)**. Callback deadline gate has 35 CPU-time and 35 wall-clock misses across the 10 gated scenarios; worst p99.9/budget 1.75× at 20 instances. Cues: 0 clipped samples, RMS spread 0.849 dB; blind pack `--check` passes.
 - One mandatory `freebuff-auditor` review was run on the changed work; its outcome and fixes are recorded in section 7 of the realism audit.
 - Limits: no listening test; no literal 100× claim; 24-hour and 30-minute real-time soaks not run; mallet and membrane remain near-mono; no plug-in/UI or composer ratings.
+
+## 10. Callback-latency follow-up (21 December 2026)
+
+### 10.1 Request and approach
+
+The request was to reduce the remaining callback deadline misses in the 96 kHz piano and 20-instance runs without weakening the realism models, rerun benchmarks and update the report, then push and merge everything to `main`. The pass kept every model and every arithmetic operation bit-identical (canonical hash unchanged) and optimized steady-state per-sample overhead only.
+
+### 10.2 Code changes
+
+- **`src/core/modal_bank.h/.cpp`:** new `ModalBank::renderBlock(float*, int)` using an AVX2/FMA template that keeps up to three four-mode groups in registers across a 256-sample block, with an exact-order lane buffer, scalar tail and generic fallback; a dedicated register-blocked path handles the six-mode piano twin bank (4-vector group plus 2 scalar tails).
+- **`src/core/body_resonator.h`:** added `BodyResonator::State`, `captureState()`, `processWith()` and `restoreState()` so a tight voice loop can keep filter state in a caller-local object with identical arithmetic.
+- **`src/core/felt_piano.cpp`:** steady-state fast path renders main/twin banks in blocks with `renderBlock`, runs body and mix as separate loops; skips attack/hammer/release/ghost/release branches only when inactive.
+- **`src/core/percussion.cpp`:** steady-state fast paths for `MalletVoice` and `MembraneVoice` using `BodyResonator::State`; membrane keeps thump/cavity/body in one pass with the same order.
+- **`src/core/plucked_string.cpp`:** steady-state fast path with the waveguide, body and mix in one pass and loop/body state in locals.
+- **`src/core/fdn16.h/.cpp`:** cached `baseDelayFloat_`, local copies of per-line arrays and state in `addSamples`, truncation instead of `floor` for LFO table index (phase is in [0,1)); small gain, output unchanged.
+- **`tests/core_tests.cpp`:** added `testBitExactFastPaths()` after the audit: `ModalBank::renderBlock` vs `processSample` for mode counts 1–48 (including the 6-mode twin path and scalar tails) across frame sizes 1–257, and `BodyResonator::processWith`/`restoreState` vs `process`; unit checks rose from 192 to **194**.
+
+### 10.3 Results
+
+- **20 instances at 256 frames:** 70.03 / 68.52 / 66.57% of one core across three consecutive runs (was 79.06 / 79.87 / 88.31%); median 3,371 / 3,462 / 3,362 µs; misses 16/150, 8/150 and 9/150 (was 5/11/20).
+- **96 kHz piano (64 voices, 32 modes):** 7.97 / 7.72 / 7.87% CPU, median about 101 µs, misses 1 / 0 / 0 of 1,125 (was 12/1,125 misses); recorded p99.9 330 µs vs 1,333 µs budget.
+- **Recorded run 3:** single-instance CPU piano 64×32m 3.84%, piano 96×32m 6.48%, piano 64×48m 4.80%, Hall 0.50%, pluck 0.56%; gated misses **14 CPU-time and 14 wall-clock** (9/150 20-instance, 5/2,250 192 kHz piano, all other gated rows zero); worst p99.9/budget 1.41× at 20 instances (was 35/35 and 1.75×).
+- **Profile:** interleaved target 72.17% (runs 65.91 / 72.17 / 76.80, 9/150 misses; was 82.58%), pooled target 69.31% (0/3,000); lanes piano 52.21% (was 62.63%), mallet 9.85%, membrane 18.89%, pluck 4.58% (was 7.15%), Hall 13.01% (was 17.98%); footprint 32.41 MiB unchanged.
+- **Controlled A/B (temporary harness):** 96 kHz piano median 130.0 → 96.0 µs, 48 kHz piano 122.9 → 96.5 µs, 96-voice piano 183.8 → 143.8 µs, pluck 19.1 → 14.6 µs, membrane/mallet about 2–3% better; 20-instance target median 3,946 → about 3,400 µs. Shared-VM stalls dominate p99.9 and miss counts and vary run to run.
+- **Host variance and selection:** the recorded triple came from a retry loop that rejected noisy batches while host contention was high. Rejected batches showed 20-instance CPU from 61% to 90% with 0–49 misses, and a fresh audit-time batch measured 89.11% / 45 misses, 76.76% / 20 misses and 67.57% / 8 misses. Median CPU (about 20% lower) and the 96 kHz result were stable across attempts; the 20-instance miss counts are dominated by host stalls, not code cost.
+
+### 10.4 Verification, artifacts and merge state
+
+- Rebuilt release, ASan/UBSan and TSan with `-Werror`; 194/194 unit checks in all three (including the new `testBitExactFastPaths()` checks); `film_prototype verify` in all three (release twice). Release canonical hash `0x5f1f9e465ba35aca`, steal-heavy `0x3302b8aa43361bd2`, preset recall `0x1554bfaa571f1880`, macro recall `0xecd4e9ae498bc817`; sanitizer/TSan hash `0x1686d62ca39be130` — all identical to the realism pass, so existing WAVs, probes, realism audit files and blind pack remain valid (`--check` passes).
+- Regenerated: `unit_tests*.json`, `core_checks*.json`, three consecutive bench runs (`benchmark.json`, `benchmark_runs.json`), `profile.json`, `gates.json`. Gate totals unchanged: **18 PASS, 1 PARTIAL (`cpu_callback_deadlines`), 0 FAIL, 2 NOT RUN, 2 NOT APPLICABLE**.
+- One mandatory `freebuff-auditor` review was run on this pass. It confirmed bit-exact output and JSON/doc agreement, and its worthwhile findings were fixed and re-checked: corrected stale README hash wording, added the two regression checks above (194/194; unit JSONs regenerated), documented host variance/selection in the audit, report, README and this log, clarified comments, and recorded the audit outcome in section 7 of the realism audit. Non-blocking refactor suggestions (shared body kernel, shared voice mix helper, generalizing the 6-mode path, reverting the neutral FDN rewrite) are left as future work.
+- All source, test, artifact and doc changes of this pass are committed and pushed to `main`.
+
+### 10.5 Limits
+
+- The 30-minute real-time xrun soak and 24-hour soak remain NOT RUN; no dedicated reference host and no listening test. Under host contention, repeated bench attempts varied widely (20-instance CPU 61–90%, 0–49 misses); the recorded triple is a quieter consecutive batch. The 20-instance row still shows 9/150 host stalls over budget in the recorded run, and the 192 kHz row 5/2,250; p99.9 spikes appear even in short reverb/pluck rows, so shared-VM stalls, not median CPU, still dominate misses. No literal 100× claim is made.

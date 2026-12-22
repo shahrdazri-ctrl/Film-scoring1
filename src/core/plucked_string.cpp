@@ -521,6 +521,108 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         return;
     }
 
+    // Steady state (glide settled, excitation and pick transient finished, no
+    // ghost fade/release): one tight pass with the loop and body state in
+    // locals. The arithmetic matches the general path below, so the output
+    // stays bit-identical.
+    if (pitchGlideElapsed_ >= pitchGlideTotal_ && excPos_ >= excTotalSamples_ && !pickNoiseActive_ &&
+        ghostFadeRemaining_ == 0 && !releasing_) {
+        BodyResonator::State bodyState = body_.captureState();
+        float* const ring = buffer_.data();
+        const int mask = bufferMask_;
+        const int delayInt = delayInt_;
+        const float delayFrac = delayFrac_;
+        const float allpassCoeff = allpassCoeff_;
+        const float loopGain = loopGain_;
+        const float dampingCoeff = dampingCoeff_;
+        const float panL = panL_;
+        const float panR = panR_;
+        const float releaseGain = releaseGain_;
+        const float levelDecay = levelDecay_;
+        float prevApY = prevApY_;
+        float prevRaw = prevRaw_;
+        float level = levelEstimate_;
+        uint64_t age = ageSamples_;
+        int writePos = writePos_;
+        auto emit = [&](int i, float raw) -> bool {
+            float sample = BodyResonator::processWith(bodyState, raw) * releaseGain;
+            if (!std::isfinite(sample)) {
+                prevApY_ = prevApY;
+                prevRaw_ = prevRaw;
+                writePos_ = writePos;
+                body_.restoreState(bodyState);
+                active_ = false;
+                levelEstimate_ = level;
+                ageSamples_ = age;
+                return false;
+            }
+            left[i] += sample * panL;
+            right[i] += sample * panR;
+            ++age;
+            level *= levelDecay;
+            if (level < 1.0e-7f) {
+                prevApY_ = prevApY;
+                prevRaw_ = prevRaw;
+                writePos_ = writePos;
+                body_.restoreState(bodyState);
+                active_ = false;
+                levelEstimate_ = level;
+                ageSamples_ = age;
+                return false;
+            }
+            return true;
+        };
+        if (delayFrac <= 0.0001f) {
+            for (int i = 0; i < frames; ++i) {
+                const float raw = ring[(writePos - delayInt) & mask];
+                const float avg = 0.5f * (raw + prevRaw);
+                const float loopFiltered = dampingCoeff * raw + (1.0f - dampingCoeff) * avg;
+                prevRaw = raw;
+                ring[writePos] = loopGain * loopFiltered + 0.0f;
+                writePos = (writePos + 1) & mask;
+                if (!emit(i, raw)) {
+                    return;
+                }
+            }
+        } else if (delayFrac >= 0.999999f) {
+            for (int i = 0; i < frames; ++i) {
+                const float raw = ring[(writePos - delayInt - 1) & mask];
+                const float avg = 0.5f * (raw + prevRaw);
+                const float loopFiltered = dampingCoeff * raw + (1.0f - dampingCoeff) * avg;
+                prevRaw = raw;
+                ring[writePos] = loopGain * loopFiltered + 0.0f;
+                writePos = (writePos + 1) & mask;
+                if (!emit(i, raw)) {
+                    return;
+                }
+            }
+        } else {
+            for (int i = 0; i < frames; ++i) {
+                const int idxA = (writePos - delayInt) & mask;
+                const int idxB = (writePos - delayInt - 1) & mask;
+                const float raw0 = ring[idxA];
+                const float raw1 = ring[idxB];
+                const float raw = allpassCoeff * raw0 + raw1 - allpassCoeff * prevApY;
+                prevApY = raw;
+                const float avg = 0.5f * (raw + prevRaw);
+                const float loopFiltered = dampingCoeff * raw + (1.0f - dampingCoeff) * avg;
+                prevRaw = raw;
+                ring[writePos] = loopGain * loopFiltered + 0.0f;
+                writePos = (writePos + 1) & mask;
+                if (!emit(i, raw)) {
+                    return;
+                }
+            }
+        }
+        prevApY_ = prevApY;
+        prevRaw_ = prevRaw;
+        writePos_ = writePos;
+        body_.restoreState(bodyState);
+        levelEstimate_ = level;
+        ageSamples_ = age;
+        return;
+    }
+
     for (int i = 0; i < frames; ++i) {
         if (pitchGlideElapsed_ < pitchGlideTotal_) {
             ++pitchGlideElapsed_;

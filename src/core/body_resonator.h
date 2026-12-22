@@ -79,6 +79,85 @@ public:
         y2_.fill(0.0f);
     }
 
+    // Local copy of the filter state for a tight render loop. Keeping the
+    // state in a caller-local object lets the compiler hold it in registers
+    // across the loop even when output buffers are written in the same loop.
+    // Coefficients are copied too so processWith() does not reload them from
+    // the voice object; restoreState() only writes back the filter state.
+    // Arithmetic is identical to process().
+    struct State {
+        alignas(16) float b0g[4]{};
+        alignas(16) float a1[4]{};
+        alignas(16) float a2[4]{};
+        alignas(16) float x1[4]{};
+        alignas(16) float x2[4]{};
+        alignas(16) float y1[4]{};
+        alignas(16) float y2[4]{};
+        float mix = 0.0f;
+    };
+
+    State captureState() const {
+        State s;
+        for (int i = 0; i < kMaxBands; ++i) {
+            const auto idx = static_cast<size_t>(i);
+            s.b0g[idx] = b0g_[idx];
+            s.a1[idx] = a1_[idx];
+            s.a2[idx] = a2_[idx];
+            s.x1[idx] = x1_[idx];
+            s.x2[idx] = x2_[idx];
+            s.y1[idx] = y1_[idx];
+            s.y2[idx] = y2_[idx];
+        }
+        s.mix = mix_;
+        return s;
+    }
+
+    static inline float processWith(State& s, float input) {
+#if defined(__SSE2__)
+        const __m128 x = _mm_set1_ps(input);
+        const __m128 b0g = _mm_load_ps(s.b0g);
+        const __m128 a1 = _mm_load_ps(s.a1);
+        const __m128 a2 = _mm_load_ps(s.a2);
+        const __m128 x1 = _mm_load_ps(s.x1);
+        const __m128 x2 = _mm_load_ps(s.x2);
+        const __m128 y1 = _mm_load_ps(s.y1);
+        const __m128 y2 = _mm_load_ps(s.y2);
+        const __m128 y = _mm_sub_ps(_mm_mul_ps(b0g, _mm_sub_ps(x, x2)),
+                                    _mm_add_ps(_mm_mul_ps(a1, y1), _mm_mul_ps(a2, y2)));
+        _mm_store_ps(s.x2, x1);
+        _mm_store_ps(s.x1, x);
+        _mm_store_ps(s.y2, y1);
+        _mm_store_ps(s.y1, y);
+        alignas(16) float lanes[4];
+        _mm_store_ps(lanes, y);
+        const float sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+        return input + s.mix * sum;
+#else
+        float sum = 0.0f;
+        for (int i = 0; i < kMaxBands; ++i) {
+            const auto idx = static_cast<size_t>(i);
+            const float x = input;
+            const float y = s.b0g[idx] * (x - s.x2[idx]) - s.a1[idx] * s.y1[idx] - s.a2[idx] * s.y2[idx];
+            s.x2[idx] = s.x1[idx];
+            s.x1[idx] = x;
+            s.y2[idx] = s.y1[idx];
+            s.y1[idx] = y;
+            sum += y;
+        }
+        return input + s.mix * sum;
+#endif
+    }
+
+    void restoreState(const State& s) {
+        for (int i = 0; i < kMaxBands; ++i) {
+            const auto idx = static_cast<size_t>(i);
+            x1_[idx] = s.x1[idx];
+            x2_[idx] = s.x2[idx];
+            y1_[idx] = s.y1[idx];
+            y2_[idx] = s.y2[idx];
+        }
+    }
+
     inline float process(float input) {
 #if defined(__SSE2__)
         const __m128 x = _mm_set1_ps(input);

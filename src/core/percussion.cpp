@@ -248,7 +248,47 @@ float MalletVoice::stealScore() const {
 }
 
 void MalletVoice::addSamples(float* left, float* right, int frames) {
-    if (!active_) {
+    if (!active_ || frames <= 0) {
+        return;
+    }
+
+    // Steady state (contact attack and click finished, no ghost fade/release):
+    // one tight pass with the body filter state in a local object so it stays
+    // in registers. The arithmetic matches the general path, so output stays
+    // bit-identical.
+    if (attackRemaining_ == 0 && clickEnv_ <= 1.0e-5f && ghostFadeRemaining_ == 0 && !releasing_) {
+        BodyResonator::State bodyState = body_.captureState();
+        const float panL = panL_;
+        const float panR = panR_;
+        const float releaseGain = releaseGain_;
+        const float levelDecay = levelDecay_;
+        float level = levelEstimate_;
+        uint64_t age = ageSamples_;
+        for (int i = 0; i < frames; ++i) {
+            float sample = BodyResonator::processWith(bodyState, bank_.processSample());
+            sample *= releaseGain;
+            if (!std::isfinite(sample)) {
+                body_.restoreState(bodyState);
+                active_ = false;
+                levelEstimate_ = level;
+                ageSamples_ = age;
+                return;
+            }
+            left[i] += sample * panL;
+            right[i] += sample * panR;
+            ++age;
+            level *= levelDecay;
+            if (level < 1.0e-7f) {
+                body_.restoreState(bodyState);
+                active_ = false;
+                levelEstimate_ = level;
+                ageSamples_ = age;
+                return;
+            }
+        }
+        body_.restoreState(bodyState);
+        levelEstimate_ = level;
+        ageSamples_ = age;
         return;
     }
 
@@ -527,14 +567,76 @@ float MembraneVoice::stealScore() const {
 }
 
 void MembraneVoice::addSamples(float* left, float* right, int frames) {
-    if (!active_) {
+    if (!active_ || frames <= 0) {
         return;
     }
 
-    const double phaseScale = kTwoPi / sampleRate_;
     if (sineTable_ == nullptr) {
         sineTable_ = sharedSineTable().data();
     }
+    const double phaseScale = kTwoPi / sampleRate_;
+
+    // Steady state (glide settled, click finished, no ghost fade/release):
+    // one tight pass over the samples with the body filter state in a local
+    // object so it stays in registers, and with the click/glide/ghost/release
+    // branches removed. The arithmetic matches the general path below.
+    if (pitchGlideElapsed_ >= pitchGlideTotal_ && clickEnv_ <= 1.0e-5f && ghostFadeRemaining_ == 0 &&
+        !releasing_) {
+        BodyResonator::State bodyState = body_.captureState();
+        const float panL = panL_;
+        const float panR = panR_;
+        const float releaseGain = releaseGain_;
+        const float levelDecay = levelDecay_;
+        float level = levelEstimate_;
+        uint64_t age = ageSamples_;
+        for (int i = 0; i < frames; ++i) {
+            float sample = bank_.processSample();
+            if (thumpAmp_ > 0.0f && thumpEnv_ > 1.0e-6f) {
+                const double freqNow = thumpFrequencyHz_ *
+                                       (1.0 + static_cast<double>(drop_) * static_cast<double>(dropEnv_));
+                thumpPhase_ += phaseScale * freqNow;
+                if (thumpPhase_ >= kTwoPi) {
+                    thumpPhase_ -= kTwoPi;
+                }
+                sample += thumpAmp_ * thumpEnv_ * sharedSineLookup(sineTable_, thumpPhase_);
+                thumpEnv_ *= thumpEnvDecay_;
+                dropEnv_ *= dropDecay_;
+            }
+            if (cavityAmp_ > 0.0f && cavityEnv_ > 1.0e-6f) {
+                cavityPhase_ += phaseScale * cavityFrequencyHz_;
+                if (cavityPhase_ >= kTwoPi) {
+                    cavityPhase_ -= kTwoPi;
+                }
+                sample += cavityAmp_ * cavityEnv_ * sharedSineLookup(sineTable_, cavityPhase_);
+                cavityEnv_ *= cavityEnvDecay_;
+            }
+            sample = BodyResonator::processWith(bodyState, sample);
+            sample *= releaseGain;
+            if (!std::isfinite(sample)) {
+                body_.restoreState(bodyState);
+                active_ = false;
+                levelEstimate_ = level;
+                ageSamples_ = age;
+                return;
+            }
+            left[i] += sample * panL;
+            right[i] += sample * panR;
+            ++age;
+            level *= levelDecay;
+            if (level < 1.0e-7f) {
+                body_.restoreState(bodyState);
+                active_ = false;
+                levelEstimate_ = level;
+                ageSamples_ = age;
+                return;
+            }
+        }
+        body_.restoreState(bodyState);
+        levelEstimate_ = level;
+        ageSamples_ = age;
+        return;
+    }
+
     for (int i = 0; i < frames; ++i) {
         if (pitchGlideElapsed_ < pitchGlideTotal_) {
             ++pitchGlideElapsed_;
