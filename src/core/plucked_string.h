@@ -177,6 +177,11 @@ private:
 
     float panL_ = 0.70710678f;
     float panR_ = 0.70710678f;
+    // Dry stereo radiation: a high-passed string/body component with opposite
+    // sign in L and R. The mono sum is unchanged; stereoSpread = 0 disables it.
+    float radSideGain_ = 0.0f;
+    float radHpCoeff_ = 1.0f;
+    float radHpState_ = 0.0f;
     float releaseGain_ = 1.0f;
     float releaseCoeff_ = 1.0f;
     float levelEstimate_ = 0.0f;

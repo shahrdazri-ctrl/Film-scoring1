@@ -498,6 +498,116 @@ void testRealismFeatures() {
               "pickToneScale 0.05/0.25/1.0 renders distinct tones with rising high-frequency share");
     }
     {
+        auto renderPluck = [](const PluckedStringParams& params, std::vector<float>& l,
+                               std::vector<float>& r) {
+            PluckedStringVoice voice;
+            voice.prepare(48000.0);
+            voice.start(1, 60, 0.75f, params);
+            const size_t n = static_cast<size_t>(framesAt(48000.0, 0.60));
+            l.assign(n, 0.0f);
+            r.assign(n, 0.0f);
+            for (size_t pos = 0; pos < n; pos += 128) {
+                voice.addSamples(l.data() + pos, r.data() + pos,
+                                 static_cast<int>(std::min<size_t>(128, n - pos)));
+            }
+        };
+        auto correlation = [](const std::vector<float>& l, const std::vector<float>& r) {
+            const size_t a = static_cast<size_t>(framesAt(48000.0, 0.05));
+            double dot = 0.0, el = 0.0, er = 0.0;
+            for (size_t i = a; i < l.size(); ++i) {
+                dot += static_cast<double>(l[i]) * static_cast<double>(r[i]);
+                el += static_cast<double>(l[i]) * static_cast<double>(l[i]);
+                er += static_cast<double>(r[i]) * static_cast<double>(r[i]);
+            }
+            return dot / std::sqrt(std::max(el * er, 1.0e-30));
+        };
+        auto monoEnergy = [](const std::vector<float>& l, const std::vector<float>& r) {
+            double energy = 0.0;
+            for (size_t i = 0; i < l.size(); ++i) {
+                const double m = 0.5 * (static_cast<double>(l[i]) + static_cast<double>(r[i]));
+                energy += m * m;
+            }
+            return energy;
+        };
+        PluckedStringParams neutral{};
+        PluckedStringParams wide{};
+        wide.stereoSpread = 0.30f;
+        std::vector<float> nl, nr, wl, wr;
+        renderPluck(neutral, nl, nr);
+        renderPluck(wide, wl, wr);
+        const double neutralCorr = correlation(nl, nr);
+        const double wideCorr = correlation(wl, wr);
+        const double monoRatio = monoEnergy(wl, wr) / std::max(monoEnergy(nl, nr), 1.0e-30);
+        check(countNonFinite(wl, wr) == 0 && neutralCorr > 0.9999 && wideCorr < 0.99 &&
+                  monoRatio > 0.5 && monoRatio < 2.0,
+              "pluck stereoSpread adds dry radiation while mono sum stays close");
+        PluckedStringVoice probe;
+        probe.prepare(48000.0);
+        probe.startCleanPathProbe(440.0, 0.25, 2.0, wide);
+        std::vector<float> cl(4800, 0.0f), cr(4800, 0.0f);
+        probe.addSamples(cl.data(), cr.data(), 4800);
+        bool mono = true;
+        for (int i = 0; i < 4800; ++i) {
+            mono = mono && (cl[static_cast<size_t>(i)] == cr[static_cast<size_t>(i)]);
+        }
+        check(mono, "pluck clean-path probe ignores stereo radiation");
+    }
+    {
+        auto renderPulse = [](float noiseMix, double pickWidth, std::vector<float>& l,
+                              std::vector<float>& r) {
+            PluckedStringVoice voice;
+            voice.prepare(48000.0);
+            PluckedStringParams params{};
+            params.pickNoiseMix = noiseMix;
+            params.pickWidth = pickWidth;
+            voice.start(1, 60, 0.8f, params);
+            const size_t n = static_cast<size_t>(framesAt(48000.0, 0.25));
+            l.assign(n, 0.0f);
+            r.assign(n, 0.0f);
+            for (size_t pos = 0; pos < n; pos += 128) {
+                voice.addSamples(l.data() + pos, r.data() + pos,
+                                 static_cast<int>(std::min<size_t>(128, n - pos)));
+            }
+        };
+        auto highShare = [](const std::vector<float>& l, const std::vector<float>& r) {
+            const double sr = 48000.0;
+            const double w0 = 2.0 * 3.14159265358979323846 * 1000.0 / sr;
+            const double alpha = std::sin(w0) / (2.0 * 0.7071067811865476);
+            const double c = std::cos(w0);
+            const double b0 = (1.0 + c) * 0.5;
+            const double a0 = 1.0 + alpha;
+            const double a1 = -2.0 * c;
+            const double a2 = 1.0 - alpha;
+            double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0, high = 0.0, total = 0.0;
+            for (size_t i = 0; i < l.size(); ++i) {
+                const double x = 0.5 * (static_cast<double>(l[i]) + static_cast<double>(r[i]));
+                const double hp = (b0 * x - (1.0 + c) * x1 + b0 * x2 - a1 * y1 - a2 * y2) / a0;
+                x2 = x1;
+                x1 = x;
+                y2 = y1;
+                y1 = hp;
+                if (i >= 480) {
+                    high += hp * hp;
+                    total += x * x;
+                }
+            }
+            return high / std::max(total, 1.0e-18);
+        };
+        std::vector<float> pl0, pr0, pw0, pwr, pm0, pmr;
+        renderPulse(0.0f, 0.015, pl0, pr0);
+        renderPulse(0.0f, 0.060, pw0, pwr);
+        renderPulse(0.4f, 0.015, pm0, pmr);
+        const double highNarrow = highShare(pl0, pr0);
+        const double highWide = highShare(pw0, pwr);
+        double mixDifference = 0.0;
+        for (size_t i = 0; i < pl0.size(); ++i) {
+            mixDifference += std::fabs(pl0[i] - pm0[i]) + std::fabs(pr0[i] - pmr[i]);
+        }
+        check(countNonFinite(pl0, pr0) == 0 && countNonFinite(pm0, pmr) == 0 &&
+                  peakBoth(pl0, pr0) > 0.01 && highNarrow > highWide && mixDifference > 1.0e-2,
+              "pluck pulse excites the string and a narrower pick pulse is brighter");
+    }
+    {
         FeltPianoVoice silent;
         silent.prepare(48000.0);
         FeltPianoParams params;

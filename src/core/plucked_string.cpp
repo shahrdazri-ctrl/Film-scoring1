@@ -116,6 +116,9 @@ void PluckedStringVoice::prepare(double sampleRate) {
     pickAttackRemaining_ = 0;
     pickAttackTotal_ = 1;
     panL_ = panR_ = kSqrtHalf;
+    radSideGain_ = 0.0f;
+    radHpCoeff_ = 1.0f;
+    radHpState_ = 0.0f;
     releaseGain_ = 1.0f;
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.035 * sampleRate_)));
     levelEstimate_ = 0.0f;
@@ -348,6 +351,9 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     const double angle = (pan + 1.0) * kPi * 0.25;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
+    radSideGain_ = static_cast<float>(0.90 * spread);
+    radHpCoeff_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 280.0 / sr));
+    radHpState_ = 0.0f;
 
     releaseCoeff_ = static_cast<float>(
         std::exp(-1.0 / (clampd(params.releaseSeconds, 0.005, 2.0) * sr)));
@@ -377,6 +383,8 @@ void PluckedStringVoice::startCleanPathProbe(double frequencyHz, double targetAm
     pitchGlideTotal_ = 1;
     pickNoiseActive_ = false;
     body_.reset();
+    radSideGain_ = 0.0f;
+    radHpState_ = 0.0f;
 
     const double sr = sampleRate_;
     const double f0 = clampd(frequencyHz, 20.0, 0.4 * sr);
@@ -556,6 +564,9 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         const float dampingCoeff = dampingCoeff_;
         const float panL = panL_;
         const float panR = panR_;
+        const float radSideGain = radSideGain_;
+        const float radHpCoeff = radHpCoeff_;
+        float radHp = radHpState_;
         const float releaseGain = releaseGain_;
         const float levelDecay = levelDecay_;
         float prevApY = prevApY_;
@@ -564,25 +575,30 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         uint64_t age = ageSamples_;
         int writePos = writePos_;
         auto emit = [&](int i, float raw) -> bool {
-            float sample = BodyResonator::processWith(bodyState, raw) * releaseGain;
-            if (!std::isfinite(sample)) {
+            const float dry = BodyResonator::processWith(bodyState, raw);
+            radHp += radHpCoeff * (dry - radHp);
+            const float side = (dry - radHp) * radSideGain * releaseGain;
+            const float sample = dry * releaseGain;
+            if (!std::isfinite(sample) || !std::isfinite(side)) {
                 prevApY_ = prevApY;
                 prevRaw_ = prevRaw;
                 writePos_ = writePos;
+                radHpState_ = radHp;
                 body_.restoreState(bodyState);
                 active_ = false;
                 levelEstimate_ = level;
                 ageSamples_ = age;
                 return false;
             }
-            left[i] += sample * panL;
-            right[i] += sample * panR;
+            left[i] += sample * panL + side;
+            right[i] += sample * panR - side;
             ++age;
             level *= levelDecay;
             if (level < 1.0e-7f) {
                 prevApY_ = prevApY;
                 prevRaw_ = prevRaw;
                 writePos_ = writePos;
+                radHpState_ = radHp;
                 body_.restoreState(bodyState);
                 active_ = false;
                 levelEstimate_ = level;
@@ -636,6 +652,7 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         prevApY_ = prevApY;
         prevRaw_ = prevRaw;
         writePos_ = writePos;
+        radHpState_ = radHp;
         body_.restoreState(bodyState);
         levelEstimate_ = level;
         ageSamples_ = age;
@@ -739,21 +756,26 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
                 pickNoiseActive_ = false;
             }
         }
-        sample = body_.process(sample) * releaseGain_;
+        const float drySample = body_.process(sample);
+        radHpState_ += radHpCoeff_ * (drySample - radHpState_);
+        float sideOut = (drySample - radHpState_) * radSideGain_ * releaseGain_;
+        sample = drySample * releaseGain_;
 
         bool ghostDone = false;
         if (ghostFadeRemaining_ > 0) {
-            sample *= ghostFadeGain(ghostFadeRemaining_, ghostFadeTotal_);
+            const float g = ghostFadeGain(ghostFadeRemaining_, ghostFadeTotal_);
+            sample *= g;
+            sideOut *= g;
             --ghostFadeRemaining_;
             ghostDone = (ghostFadeRemaining_ == 0);
         }
-        if (!std::isfinite(sample)) {
+        if (!std::isfinite(sample) || !std::isfinite(sideOut)) {
             active_ = false;
             return;
         }
 
-        left[i] += sample * panL_;
-        right[i] += sample * panR_;
+        left[i] += sample * panL_ + sideOut;
+        right[i] += sample * panR_ - sideOut;
         if (ghostDone) {
             active_ = false;
             return;
