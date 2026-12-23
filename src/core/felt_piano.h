@@ -17,6 +17,16 @@ struct FeltPianoParams {
     float hammerNoiseLevel = 0.35f; // relative level of the thump
     float outputLevel = 0.55f;      // amplitude calibration
     float decayScale = 1.0f;        // multiplier on the pitch-dependent T60 design
+    // P1 voicing (neutral defaults preserve the original sound):
+    float bodyMix = 0.125f;           // soundboard resonance mix
+    float unisonLevelScale = 1.0f;    // unison-twin amplitude scale
+    float unisonDetuneScale = 1.0f;   // unison-twin detune scale
+    float twinPhaseRandom = 0.0f;     // 0 = phase zero twins, 1 = full random phase
+    float attackScale = 1.0f;         // felt hammer-contact time scale
+    double releaseSeconds = 0.035;    // damper time constant
+    float damperNoiseScale = 1.0f;    // damper-release noise level scale
+    float stereoSpread = 1.0f;        // register/twin pan spread scale
+    float octaveStretchCents = 0.0f;  // piano-only octave stretch, cents per octave
 };
 
 // One felt-piano voice: stiff-string modal bank + detuned unison twins (the

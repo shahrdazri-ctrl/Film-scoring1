@@ -156,6 +156,24 @@ void ModalBank::trigger(double amplitude) {
     }
 }
 
+void ModalBank::triggerWithPhaseSpread(double spread, uint64_t seed, double amplitude) {
+    const double amount = clampd(spread, 0.0, 1.0);
+    if (amount <= 0.0) {
+        trigger(amplitude);
+        return;
+    }
+    for (int m = 0; m < modeCount_; ++m) {
+        SplitMix64 rng(mixSeed(seed, static_cast<uint64_t>(m) * 0x9E3779B97F4A7C15ULL + 1ULL));
+        const double phase = amount * kTwoPi * rng.unipolar();
+        const double w = kTwoPi * (frequencyHz_[m] * pitchRatio_) / sampleRate_;
+        const double r = decayR_[m];
+        const double a = amplitude_[m] * amplitude;
+        // General phase decay: y[n] = A * r^n * sin(w*n + phase).
+        y1_[m] = a * std::sin(phase - w) / r;
+        y2_[m] = a * std::sin(phase - 2.0 * w) / (r * r);
+    }
+}
+
 void ModalBank::reset() {
     y1_.fill(0.0);
     y2_.fill(0.0);

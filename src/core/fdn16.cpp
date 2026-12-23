@@ -90,15 +90,15 @@ ReverbConfig clampReverbConfig(const ReverbConfig& input, double sampleRate, int
 
 ReverbConfig makeRoomConfig() {
     ReverbConfig c;
-    c.size = 0.58f;
-    c.rt60 = 0.9f;
-    c.damping = 0.50f;
-    c.preDelaySeconds = 0.008f;
-    c.diffusion = 0.60f;
+    c.size = 0.46f;
+    c.rt60 = 0.62f;
+    c.damping = 0.58f;
+    c.preDelaySeconds = 0.0025f;
+    c.diffusion = 0.66f;
     c.modulationDepthMs = 0.22f;
     c.modulationRateHz = 0.27f;
-    c.lowCutHz = 130.0f;
-    c.inputGain = 0.27f;
+    c.lowCutHz = 150.0f;
+    c.inputGain = 0.28f;
     c.outputGain = 1.0f;
     return c;
 }
@@ -106,30 +106,30 @@ ReverbConfig makeRoomConfig() {
 ReverbConfig makeHallConfig() {
     ReverbConfig c;
     c.size = 1.0f;
-    c.rt60 = 3.0f;
-    c.damping = 0.42f;
-    c.preDelaySeconds = 0.022f;
-    c.diffusion = 0.65f;
+    c.rt60 = 2.70f;
+    c.damping = 0.46f;
+    c.preDelaySeconds = 0.024f;
+    c.diffusion = 0.68f;
     c.modulationDepthMs = 0.40f;
     c.modulationRateHz = 0.23f;
-    c.lowCutHz = 110.0f;
-    c.inputGain = 0.25f;
+    c.lowCutHz = 125.0f;
+    c.inputGain = 0.23f;
     c.outputGain = 1.0f;
     return c;
 }
 
 ReverbConfig makePlateConfig() {
     ReverbConfig c;
-    c.size = 0.72f;
-    c.rt60 = 1.7f;
-    c.damping = 0.22f;
-    c.preDelaySeconds = 0.006f;
-    c.diffusion = 0.82f;
+    c.size = 0.68f;
+    c.rt60 = 1.55f;
+    c.damping = 0.20f;
+    c.preDelaySeconds = 0.002f;
+    c.diffusion = 0.86f;
     c.modulationDepthMs = 0.12f;
     c.modulationRateHz = 0.31f;
-    c.lowCutHz = 160.0f;
-    c.inputGain = 0.24f;
-    c.outputGain = 1.0f;
+    c.lowCutHz = 180.0f;
+    c.inputGain = 0.28f;
+    c.outputGain = 0.96f;
     return c;
 }
 

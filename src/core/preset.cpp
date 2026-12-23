@@ -7,22 +7,8 @@ namespace proto {
 
 namespace {
 
-float finiteOr(float value, float fallback) {
-    return std::isfinite(value) ? value : fallback;
-}
-
 float clamped(float value, float lo, float hi) {
     return std::min(hi, std::max(lo, value));
-}
-
-// Piecewise linear interpolation between a low anchor (0), the base value
-// (0.5) and a high anchor (1). At value 0.5 the result equals base exactly.
-float anchorPoint(float base, float value, float low, float high) {
-    const float t = clamped(finiteOr(value, 0.5f), 0.0f, 1.0f);
-    if (t <= 0.5f) {
-        return base + (low - base) * ((0.5f - t) / 0.5f);
-    }
-    return base + (high - base) * ((t - 0.5f) / 0.5f);
 }
 
 bool nearlyEqual(float a, float b) {
@@ -33,12 +19,100 @@ float finiteClamped(float value, float lo, float hi, float fallback) {
     return std::isfinite(value) ? clamped(value, lo, hi) : fallback;
 }
 
+double finiteClampedD(double value, double lo, double hi, double fallback) {
+    return std::isfinite(value) ? std::clamp(value, lo, hi) : fallback;
+}
+
 TuningTable sanitizeTuning(TuningTable table) {
     const int value = static_cast<int>(table);
     return (value >= 0 && value < kTuningTableCount) ? table : TuningTable::TwelveTet;
 }
 
+// Base-relative multiplicative span for positive values (gains, wet, noise,
+// body mixes, curve exponents). Returns base exactly at t = 0.5, base *
+// lowScale at t = 0 and base * highScale at t = 1. Multiplying a positive base
+// by a common factor preserves ordering between presets at every t.
+float scaleAround(float base, float t, float lowScale, float highScale) {
+    if (t < 0.5f) {
+        const float k = 1.0f - t / 0.5f; // 1 at 0, 0 at 0.5
+        return base * (1.0f + (lowScale - 1.0f) * k);
+    }
+    if (t > 0.5f) {
+        const float k = (t - 0.5f) / 0.5f; // 0 at 0.5, 1 at 1
+        return base * (1.0f + (highScale - 1.0f) * k);
+    }
+    return base;
+}
+
+// Base-relative additive span. Returns base exactly at t = 0.5.
+float offsetAround(float base, float t, float lowDelta, float highDelta) {
+    if (t < 0.5f) {
+        return base + lowDelta * (1.0f - t / 0.5f);
+    }
+    if (t > 0.5f) {
+        return base + highDelta * ((t - 0.5f) / 0.5f);
+    }
+    return base;
+}
+
+// Base-relative span for normalized [0, 1] timbre controls. One side shrinks
+// toward zero and the other expands toward one; both are strictly monotonic in
+// the base value, so distinct bases keep their order at every macro position.
+// higherIsBrighter selects whether t = 1 moves toward one (hardness) or zero
+// (felt, damping).
+float unitSpanAround(float base, float t, bool higherIsBrighter) {
+    constexpr float kSpan = 0.45f;
+    const float darkSide = base * (1.0f - kSpan);
+    const float brightSide = base + (1.0f - base) * kSpan;
+    const float low = higherIsBrighter ? darkSide : brightSide;
+    const float high = higherIsBrighter ? brightSide : darkSide;
+    if (t < 0.5f) {
+        return base + (low - base) * (1.0f - t / 0.5f);
+    }
+    if (t > 0.5f) {
+        return base + (high - base) * ((t - 0.5f) / 0.5f);
+    }
+    return base;
+}
+
+// Width is the one route with an explicit zero endpoint: 0 at macro 0, base at
+// 0.5, and about 1.4x base at 1.0.
+float widthSpan(float base, float t) {
+    if (t < 0.5f) {
+        return base * (t / 0.5f);
+    }
+    if (t > 0.5f) {
+        return base * (1.0f + 0.4f * ((t - 0.5f) / 0.5f));
+    }
+    return base;
+}
+
+float applyVelocityCurveRaw(const VelocityCurve& curve, float rawVelocity) {
+    const float raw = std::isfinite(rawVelocity) ? clamped(rawVelocity, 0.0f, 1.0f) : 0.0f;
+    const float exponent = normalizeVelocityCurve(curve).exponent;
+    if (raw <= 0.0f) {
+        return 0.0f;
+    }
+    if (raw >= 1.0f) {
+        return 1.0f;
+    }
+    if (exponent == 1.0f) {
+        return raw;
+    }
+    return std::pow(raw, exponent);
+}
+
 } // namespace
+
+VelocityCurve normalizeVelocityCurve(const VelocityCurve& curve) {
+    VelocityCurve out;
+    out.exponent = finiteClamped(curve.exponent, kMinVelocityExponent, kMaxVelocityExponent, 1.0f);
+    return out;
+}
+
+float applyVelocityCurve(const VelocityCurve& curve, float rawVelocity) {
+    return applyVelocityCurveRaw(curve, rawVelocity);
+}
 
 const char* macroName(MacroId id) {
     switch (id) {
@@ -72,77 +146,256 @@ const char* presetName(int presetIndex) {
     }
 }
 
+PresetInfo presetInfo(int presetIndex) {
+    PresetInfo info;
+    switch (std::clamp(presetIndex, 0, kPresetCount - 1)) {
+    case 0:
+        info.id = 0;
+        info.name = "Felt Hall";
+        info.role = "Piano-led warm felt piano";
+        info.description =
+            "Piano-led warm felt piano in a procedural medium-large hall; 12-TET at A4 = 440 Hz; "
+            "soft supporting mallet, drum, and pluck colours.";
+        info.space = "Hall";
+        info.spaceSubtitle = "Hall";
+        info.tuningCaveat = "12-TET at A4 = 440 Hz.";
+        info.keyGuidance = "All keys.";
+        break;
+    case 1:
+        info.id = 1;
+        info.name = "Intimate Felt";
+        info.role = "Close, shorter-decay felt piano";
+        info.description =
+            "Close, soft, shorter-decay felt piano in a tight room, with damped supporting lanes; "
+            "12-TET at A4 = 440 Hz.";
+        info.space = "Room";
+        info.spaceSubtitle = "Room";
+        info.tuningCaveat = "12-TET at A4 = 440 Hz.";
+        info.keyGuidance = "All keys.";
+        break;
+    default:
+        info.id = 2;
+        info.name = "Bright Meantone";
+        info.role = "Bright felt piano with meantone tuning";
+        info.description =
+            "Bright felt piano in a plate space with quarter-comma meantone tuning; pure major "
+            "thirds near the central keys, with supporting lanes brighter than Hall.";
+        info.space = "Plate";
+        info.spaceSubtitle = "Bright Plate - Quarter-comma meantone, A4 = 440 Hz";
+        info.tuningCaveat =
+            "Quarter-comma meantone at A4 = 440 Hz. Major thirds are pure near the central keys; "
+            "the G#-Eb wolf fifth (737.64 cents) makes Ab/Db-type keys unsuitable.";
+        info.keyGuidance = "Use central keys; avoid Ab/Db-type keys.";
+        break;
+    }
+    return info;
+}
+
 EnginePreset makePreset(int presetIndex) {
     const int index = std::clamp(presetIndex, 0, kPresetCount - 1);
     EnginePreset preset;
     preset.macros.fill(0.5f);
+    preset.reverbEnabled = true;
+    preset.motionDepth = 0.0f;
+    // Neutral lane defaults; each preset sets its own trims below.
+    for (LaneOptions& lane : preset.lanes) {
+        lane = LaneOptions{};
+    }
 
     if (index == 0) {
-        // "Felt Hall": the prototype defaults.
+        // "Felt Hall": piano-led warm felt piano in a medium-large hall.
         preset.id = 0;
+        preset.tuning = TuningTable::TwelveTet;
+        preset.reverb = makeHallConfig();
+        preset.reverbWet = 0.25f;
+        preset.outputGain = 1.00f;
+        preset.width = 1.00f;
+        preset.velocityCurve.exponent = 1.05f;
+        preset.lanes = {{{true, 1.00f, 1.0f}, {true, 0.50f, 1.0f}, {true, 0.60f, 1.0f}, {true, 0.36f, 1.0f}}};
+
+        preset.piano.modes = 32;
+        preset.piano.felt = 0.76f;
+        preset.piano.hammerNoise = true;
+        preset.piano.hammerNoiseLevel = 0.30f;
+        preset.piano.outputLevel = 0.58f;
+        preset.piano.decayScale = 1.00f;
+        preset.piano.bodyMix = 0.16f;
+        preset.piano.unisonLevelScale = 1.15f;
+        preset.piano.unisonDetuneScale = 1.00f;
+        preset.piano.twinPhaseRandom = 0.35f;
+        preset.piano.attackScale = 1.00f;
+        preset.piano.releaseSeconds = 0.045f;
+        preset.piano.damperNoiseScale = 1.10f;
+        preset.piano.stereoSpread = 1.05f;
+        preset.piano.octaveStretchCents = 0.0f;
+
+        preset.mallet.hardness = 0.40f;
+        preset.mallet.decaySeconds = 1.30f;
+        preset.mallet.outputLevel = 0.55f;
+        preset.mallet.strikePosition = 0.21f;
+        preset.mallet.contactSecondsScale = 1.10f;
+        preset.mallet.clickLevelScale = 0.55f;
+        preset.mallet.bodyMix = 0.14f;
+        preset.mallet.bodyScale = 0.92f;
+        preset.mallet.releaseSeconds = 0.10f;
+        preset.mallet.stereoSpread = 0.15f;
+
+        preset.membrane.decaySeconds = 1.05f;
+        preset.membrane.damping = 0.68f;
+        preset.membrane.pitchDrop = 0.022f;
+        preset.membrane.noiseLevel = 0.30f;
+        preset.membrane.outputLevel = 0.60f;
+        preset.membrane.strikePosition = 0.35f;
+        preset.membrane.contactSeconds = 0.0020f;
+        preset.membrane.cavityLevelScale = 0.85f;
+        preset.membrane.thumpLevelScale = 0.90f;
+        preset.membrane.bodyMix = 0.14f;
+        preset.membrane.bodyScale = 0.92f;
+        preset.membrane.releaseSeconds = 0.060f;
+        preset.membrane.stereoSpread = 0.12f;
+
+        preset.pluck.damping = 0.68f;
+        preset.pluck.pluckPosition = 0.24f;
+        preset.pluck.decayScale = 1.05f;
+        preset.pluck.outputLevel = 0.55f;
+        preset.pluck.pickNoiseMix = 0.35f;
+        preset.pluck.pickToneScale = 0.65f;
+        preset.pluck.pickWidth = 0.015f;
+        preset.pluck.bodyMix = 0.21f;
+        preset.pluck.bodyScale = 0.95f;
+        preset.pluck.stereoSpread = 0.15f;
+        preset.pluck.releaseSeconds = 0.045f;
         return preset;
     }
 
     if (index == 1) {
-        // "Intimate Felt": soft, close, dark felt piano in a small room.
+        // "Intimate Felt": close, soft, shorter-decay felt piano in a tight room.
         preset.id = 1;
         preset.tuning = TuningTable::TwelveTet;
-        preset.reverbEnabled = true;
         preset.reverb = makeRoomConfig();
-        preset.reverbWet = 0.16f;
-        preset.outputGain = 0.85f;
-        preset.width = 0.9f;
-        preset.velocityScale = 0.95f;
-        preset.motionDepth = 0.0f;
+        preset.reverbWet = 0.105f;
+        preset.outputGain = 0.92f;
+        preset.width = 0.88f;
+        preset.velocityCurve.exponent = 1.12f;
+        preset.lanes = {{{true, 1.00f, 1.0f}, {true, 0.56f, 1.0f}, {true, 0.67f, 1.0f}, {true, 0.60f, 1.0f}}};
+
         preset.piano.modes = 24;
-        preset.piano.felt = 0.88f;
+        preset.piano.felt = 0.90f;
         preset.piano.hammerNoise = true;
-        preset.piano.hammerNoiseLevel = 0.25f;
-        preset.piano.outputLevel = 0.55f;
-        preset.piano.decayScale = 1.1f;
-        preset.mallet.hardness = 0.30f;
-        preset.mallet.decaySeconds = 1.0f;
+        preset.piano.hammerNoiseLevel = 0.16f;
+        preset.piano.outputLevel = 0.60f;
+        preset.piano.decayScale = 0.85f;
+        preset.piano.bodyMix = 0.16f;
+        preset.piano.unisonLevelScale = 0.85f;
+        preset.piano.unisonDetuneScale = 0.80f;
+        preset.piano.twinPhaseRandom = 0.25f;
+        preset.piano.attackScale = 1.00f;
+        preset.piano.releaseSeconds = 0.022f;
+        preset.piano.damperNoiseScale = 0.75f;
+        preset.piano.stereoSpread = 0.75f;
+        preset.piano.octaveStretchCents = 0.0f;
+
+        preset.mallet.hardness = 0.24f;
+        preset.mallet.decaySeconds = 0.65f;
         preset.mallet.outputLevel = 0.50f;
-        preset.membrane.decaySeconds = 0.9f;
-        preset.membrane.damping = 0.65f;
-        preset.membrane.pitchDrop = 0.03f;
-        preset.membrane.noiseLevel = 0.35f;
+        preset.mallet.strikePosition = 0.20f;
+        preset.mallet.contactSecondsScale = 1.15f;
+        preset.mallet.clickLevelScale = 0.50f;
+        preset.mallet.bodyMix = 0.12f;
+        preset.mallet.bodyScale = 0.90f;
+        preset.mallet.releaseSeconds = 0.09f;
+        preset.mallet.stereoSpread = 0.40f;
+
+        preset.membrane.decaySeconds = 0.55f;
+        preset.membrane.damping = 0.82f;
+        preset.membrane.pitchDrop = 0.018f;
+        preset.membrane.noiseLevel = 0.22f;
         preset.membrane.outputLevel = 0.55f;
-        preset.pluck.damping = 0.75f;
-        preset.pluck.pluckPosition = 0.25f;
-        preset.pluck.decayScale = 1.0f;
+        preset.membrane.strikePosition = 0.30f;
+        preset.membrane.contactSeconds = 0.0010f;
+        preset.membrane.cavityLevelScale = 0.55f;
+        preset.membrane.thumpLevelScale = 0.65f;
+        preset.membrane.bodyMix = 0.09f;
+        preset.membrane.bodyScale = 0.90f;
+        preset.membrane.releaseSeconds = 0.025f;
+        preset.membrane.stereoSpread = 0.30f;
+
+        preset.pluck.damping = 0.84f;
+        preset.pluck.pluckPosition = 0.28f;
+        preset.pluck.decayScale = 0.60f;
         preset.pluck.outputLevel = 0.50f;
+        preset.pluck.pickNoiseMix = 0.40f;
+        preset.pluck.pickToneScale = 0.40f;
+        preset.pluck.pickWidth = 0.10f;
+        preset.pluck.bodyMix = 0.21f;
+        preset.pluck.bodyScale = 0.86f;
+        preset.pluck.stereoSpread = 0.30f;
+        preset.pluck.releaseSeconds = 0.020f;
         return preset;
     }
 
     // "Bright Meantone": bright plate space and quarter-comma meantone tuning.
     preset.id = 2;
     preset.tuning = TuningTable::QuarterCommaMeantone;
-    preset.reverbEnabled = true;
     preset.reverb = makePlateConfig();
-            preset.reverbWet = 0.22f;
-        preset.outputGain = 1.10f;
-        preset.width = 1.1f;
-    preset.velocityScale = 1.05f;
-    preset.motionDepth = 0.0f;
+    preset.reverbWet = 0.24f;
+    preset.outputGain = 1.00f;
+    preset.width = 1.05f;
+    preset.velocityCurve.exponent = 0.85f;
+    preset.lanes = {{{true, 1.00f, 1.0f}, {true, 0.80f, 1.0f}, {true, 0.65f, 1.0f}, {true, 0.80f, 1.0f}}};
+
     preset.piano.modes = 32;
-    preset.piano.felt = 0.30f;
+    preset.piano.felt = 0.24f;
     preset.piano.hammerNoise = true;
-    preset.piano.hammerNoiseLevel = 0.45f;
+    preset.piano.hammerNoiseLevel = 0.38f;
     preset.piano.outputLevel = 0.60f;
-    preset.piano.decayScale = 0.9f;
-    preset.mallet.hardness = 0.85f;
-    preset.mallet.decaySeconds = 1.15f;
-    preset.mallet.outputLevel = 0.60f;
-    preset.membrane.decaySeconds = 0.85f;
-    preset.membrane.damping = 0.55f;
-    preset.membrane.pitchDrop = 0.03f;
-    preset.membrane.noiseLevel = 0.50f;
-    preset.membrane.outputLevel = 0.62f;
-    preset.pluck.damping = 0.30f;
-    preset.pluck.pluckPosition = 0.14f;
-    preset.pluck.decayScale = 0.85f;
-    preset.pluck.outputLevel = 0.60f;
+    preset.piano.decayScale = 0.86f;
+    preset.piano.bodyMix = 0.10f;
+    preset.piano.unisonLevelScale = 0.95f;
+    preset.piano.unisonDetuneScale = 0.82f;
+    preset.piano.twinPhaseRandom = 0.35f;
+    preset.piano.attackScale = 0.80f;
+    preset.piano.releaseSeconds = 0.030f;
+    preset.piano.damperNoiseScale = 0.80f;
+    preset.piano.stereoSpread = 1.10f;
+    preset.piano.octaveStretchCents = 0.0f;
+
+    preset.mallet.hardness = 0.90f;
+    preset.mallet.decaySeconds = 0.95f;
+    preset.mallet.outputLevel = 0.48f;
+    preset.mallet.strikePosition = 0.16f;
+    preset.mallet.contactSecondsScale = 0.80f;
+    preset.mallet.clickLevelScale = 1.25f;
+    preset.mallet.bodyMix = 0.05f;
+    preset.mallet.bodyScale = 1.30f;
+    preset.mallet.releaseSeconds = 0.02f;
+    preset.mallet.stereoSpread = 0.35f;
+
+    preset.membrane.decaySeconds = 0.72f;
+    preset.membrane.damping = 0.72f;
+    preset.membrane.pitchDrop = 0.045f;
+    preset.membrane.noiseLevel = 0.58f;
+    preset.membrane.outputLevel = 0.44f;
+    preset.membrane.strikePosition = 0.68f;
+    preset.membrane.contactSeconds = 0.0008f;
+    preset.membrane.cavityLevelScale = 0.50f;
+    preset.membrane.thumpLevelScale = 0.60f;
+    preset.membrane.bodyMix = 0.08f;
+    preset.membrane.bodyScale = 1.30f;
+    preset.membrane.releaseSeconds = 0.025f;
+    preset.membrane.stereoSpread = 0.35f;
+
+    preset.pluck.damping = 0.20f;
+    preset.pluck.pluckPosition = 0.12f;
+    preset.pluck.decayScale = 0.80f;
+    preset.pluck.outputLevel = 0.48f;
+    preset.pluck.pickNoiseMix = 0.30f;
+    preset.pluck.pickToneScale = 1.30f;
+    preset.pluck.pickWidth = 0.02f;
+    preset.pluck.bodyMix = 0.12f;
+    preset.pluck.bodyScale = 1.30f;
+    preset.pluck.stereoSpread = 0.30f;
+    preset.pluck.releaseSeconds = 0.020f;
     return preset;
 }
 
@@ -155,32 +408,68 @@ EnginePreset presetWithMacros(const EnginePreset& base, const std::array<float, 
     }
     out.macros = m;
 
-    // Dynamics: note-on velocity response.
-    out.velocityScale = clamped(anchorPoint(base.velocityScale, m[0], 0.60f, 1.25f), 0.25f, 2.0f);
+    // One explicit route table. Every helper is base-relative and returns the
+    // base value bit-exactly at macro 0.5. Routes that move ordered preset
+    // identity fields use order-preserving spans (positive multiplicative or
+    // monotone normalized spans).
 
-    // Timbre: brightness / hardness / damping of the organic voices.
-    out.piano.felt = clamped(anchorPoint(base.piano.felt, m[1], 0.95f, 0.15f), 0.0f, 1.0f);
-    out.mallet.hardness = clamped(anchorPoint(base.mallet.hardness, m[1], 0.20f, 0.98f), 0.0f, 1.0f);
-    out.pluck.damping = clamped(anchorPoint(base.pluck.damping, m[1], 0.85f, 0.15f), 0.0f, 1.0f);
+    // Dynamics: velocity-curve exponent; raw velocity 1.0 stays 1.0.
+    const float dynamics = m[static_cast<size_t>(MacroId::Dynamics)];
+    out.velocityCurve.exponent =
+        clamped(scaleAround(base.velocityCurve.exponent, dynamics, 0.60f, 1.50f), kMinVelocityExponent,
+                kMaxVelocityExponent);
 
-    // Air: hammer / click noise and pluck excitation brightness.
+    // Timbre: brightness/hardness/damping and contact hardness in every lane.
+    const float timbre = m[static_cast<size_t>(MacroId::Timbre)];
+    out.piano.felt = clamped(unitSpanAround(base.piano.felt, timbre, false), 0.0f, 1.0f);
+    out.mallet.hardness = clamped(unitSpanAround(base.mallet.hardness, timbre, true), 0.0f, 1.0f);
+    out.mallet.contactSecondsScale =
+        clamped(scaleAround(base.mallet.contactSecondsScale, timbre, 1.35f, 0.65f), 0.25f, 4.0f);
+    out.membrane.damping = clamped(unitSpanAround(base.membrane.damping, timbre, false), 0.0f, 1.0f);
+    out.membrane.contactSeconds =
+        clamped(scaleAround(base.membrane.contactSeconds, timbre, 1.35f, 0.65f), 0.0f, 0.05f);
+    out.pluck.damping = clamped(unitSpanAround(base.pluck.damping, timbre, false), 0.0f, 1.0f);
+
+    // Air: noise/pick levels multiply around the base by 0.25x to 2x. The
+    // physical pluck position is not moved.
+    const float air = m[static_cast<size_t>(MacroId::Air)];
     out.piano.hammerNoiseLevel =
-        clamped(anchorPoint(base.piano.hammerNoiseLevel, m[2], 0.05f, 0.90f), 0.0f, 2.0f);
-    out.membrane.noiseLevel = clamped(anchorPoint(base.membrane.noiseLevel, m[2], 0.10f, 0.90f), 0.0f, 2.0f);
-    out.pluck.pluckPosition = clamped(anchorPoint(base.pluck.pluckPosition, m[2], 0.45f, 0.08f), 0.05f, 0.5f);
+        clamped(scaleAround(base.piano.hammerNoiseLevel, air, 0.25f, 2.0f), 0.0f, 2.0f);
+    out.piano.damperNoiseScale = clamped(scaleAround(base.piano.damperNoiseScale, air, 0.25f, 2.0f), 0.0f, 4.0f);
+    out.mallet.clickLevelScale = clamped(scaleAround(base.mallet.clickLevelScale, air, 0.25f, 2.0f), 0.0f, 4.0f);
+    out.membrane.noiseLevel = clamped(scaleAround(base.membrane.noiseLevel, air, 0.25f, 2.0f), 0.0f, 2.0f);
+    out.pluck.pickNoiseMix = clamped(scaleAround(base.pluck.pickNoiseMix, air, 0.25f, 2.0f), 0.0f, 1.0f);
+    out.pluck.pickToneScale = clamped(scaleAround(base.pluck.pickToneScale, air, 0.25f, 2.0f), 0.05f, 4.0f);
 
-    // Motion: amplitude-motion depth.
-    out.motionDepth = clamped(anchorPoint(base.motionDepth, m[3], 0.0f, 0.25f), 0.0f, 1.0f);
+    // Motion: global tremolo depth around the base value (base 0 in presets).
+    const float motion = m[static_cast<size_t>(MacroId::Motion)];
+    out.motionDepth = clamped(offsetAround(base.motionDepth, motion, -0.10f, 0.25f), 0.0f, 1.0f);
 
-    // Space: reverb send level.
-    out.reverbWet = clamped(anchorPoint(base.reverbWet, m[4], 0.0f, 0.65f), 0.0f, 2.0f);
+    // Space: wet send around the base value. The reverb config (RT60, delays)
+    // is never moved, so macro moves trigger no config swaps.
+    const float space = m[static_cast<size_t>(MacroId::Space)];
+    out.reverbWet = clamped(scaleAround(base.reverbWet, space, 0.10f, 2.0f), 0.0f, 2.0f);
 
-    // Width: stereo width.
-    out.width = clamped(anchorPoint(base.width, m[5], 0.0f, 1.5f), 0.0f, 2.0f);
+    // Width: 0 at macro 0, base at 0.5, 1.4x base at 1.0.
+    const float width = m[static_cast<size_t>(MacroId::Width)];
+    out.width = clamped(widthSpan(base.width, width), 0.0f, 2.0f);
 
-    // Weight: master level and membrane body level.
-    out.outputGain = clamped(anchorPoint(base.outputGain, m[6], 0.65f, 1.15f), 0.0f, 2.0f);
-    out.membrane.outputLevel = clamped(anchorPoint(base.membrane.outputLevel, m[6], 0.40f, 0.80f), 0.0f, 2.0f);
+    // Weight: master gain plus body/cavity weight in every lane (not only
+    // membrane level).
+    const float weight = m[static_cast<size_t>(MacroId::Weight)];
+    out.outputGain = clamped(scaleAround(base.outputGain, weight, 0.80f, 1.15f), 0.0f, 4.0f);
+    out.piano.bodyMix = clamped(scaleAround(base.piano.bodyMix, weight, 0.75f, 1.25f), 0.0f, 1.0f);
+    out.mallet.bodyMix = clamped(scaleAround(base.mallet.bodyMix, weight, 0.75f, 1.25f), 0.0f, 1.0f);
+    out.mallet.bodyScale = clamped(scaleAround(base.mallet.bodyScale, weight, 0.85f, 1.15f), 0.25f, 4.0f);
+    out.membrane.outputLevel = clamped(scaleAround(base.membrane.outputLevel, weight, 0.85f, 1.15f), 0.0f, 2.0f);
+    out.membrane.bodyMix = clamped(scaleAround(base.membrane.bodyMix, weight, 0.75f, 1.25f), 0.0f, 1.0f);
+    out.membrane.bodyScale = clamped(scaleAround(base.membrane.bodyScale, weight, 0.85f, 1.15f), 0.25f, 4.0f);
+    out.membrane.cavityLevelScale =
+        clamped(scaleAround(base.membrane.cavityLevelScale, weight, 0.80f, 1.20f), 0.0f, 4.0f);
+    out.membrane.thumpLevelScale =
+        clamped(scaleAround(base.membrane.thumpLevelScale, weight, 0.80f, 1.20f), 0.0f, 4.0f);
+    out.pluck.bodyMix = clamped(scaleAround(base.pluck.bodyMix, weight, 0.75f, 1.25f), 0.0f, 1.0f);
+    out.pluck.bodyScale = clamped(scaleAround(base.pluck.bodyScale, weight, 0.85f, 1.15f), 0.25f, 4.0f);
 
     return out;
 }
@@ -198,11 +487,20 @@ EnginePreset normalizePreset(const EnginePreset& preset) {
     out.reverbWet = finiteClamped(preset.reverbWet, 0.0f, 2.0f, 0.0f);
     out.outputGain = finiteClamped(preset.outputGain, 0.0f, 4.0f, presetDefaults.outputGain);
     out.width = finiteClamped(preset.width, 0.0f, 2.0f, presetDefaults.width);
-    out.velocityScale = finiteClamped(preset.velocityScale, 0.25f, 2.0f, presetDefaults.velocityScale);
+    out.velocityCurve = normalizeVelocityCurve(preset.velocityCurve);
     out.motionDepth = finiteClamped(preset.motionDepth, 0.0f, 1.0f, presetDefaults.motionDepth);
     for (int i = 0; i < kMacroCount; ++i) {
         const auto index = static_cast<size_t>(i);
         out.macros[index] = finiteClamped(preset.macros[index], 0.0f, 1.0f, 0.5f);
+    }
+    for (int lane = 0; lane < kLaneCount; ++lane) {
+        const auto index = static_cast<size_t>(lane);
+        LaneOptions defaults{};
+        out.lanes[index].enabled = preset.lanes[index].enabled;
+        out.lanes[index].trimGain =
+            finiteClamped(preset.lanes[index].trimGain, 0.0f, 2.0f, defaults.trimGain);
+        out.lanes[index].reverbSend =
+            finiteClamped(preset.lanes[index].reverbSend, 0.0f, 2.0f, defaults.reverbSend);
     }
 
     out.piano.modes = std::clamp(preset.piano.modes, 1, kMaxModalModes);
@@ -212,10 +510,36 @@ EnginePreset normalizePreset(const EnginePreset& preset) {
         finiteClamped(preset.piano.hammerNoiseLevel, 0.0f, 2.0f, pianoDefaults.hammerNoiseLevel);
     out.piano.outputLevel = finiteClamped(preset.piano.outputLevel, 0.0f, 2.0f, pianoDefaults.outputLevel);
     out.piano.decayScale = finiteClamped(preset.piano.decayScale, 0.25f, 4.0f, pianoDefaults.decayScale);
+    out.piano.bodyMix = finiteClamped(preset.piano.bodyMix, 0.0f, 1.0f, pianoDefaults.bodyMix);
+    out.piano.unisonLevelScale =
+        finiteClamped(preset.piano.unisonLevelScale, 0.0f, 4.0f, pianoDefaults.unisonLevelScale);
+    out.piano.unisonDetuneScale =
+        finiteClamped(preset.piano.unisonDetuneScale, 0.0f, 4.0f, pianoDefaults.unisonDetuneScale);
+    out.piano.twinPhaseRandom =
+        finiteClamped(preset.piano.twinPhaseRandom, 0.0f, 1.0f, pianoDefaults.twinPhaseRandom);
+    out.piano.attackScale = finiteClamped(preset.piano.attackScale, 0.25f, 4.0f, pianoDefaults.attackScale);
+    out.piano.releaseSeconds =
+        finiteClampedD(preset.piano.releaseSeconds, 0.005, 2.0, pianoDefaults.releaseSeconds);
+    out.piano.damperNoiseScale =
+        finiteClamped(preset.piano.damperNoiseScale, 0.0f, 4.0f, pianoDefaults.damperNoiseScale);
+    out.piano.stereoSpread = finiteClamped(preset.piano.stereoSpread, 0.0f, 4.0f, pianoDefaults.stereoSpread);
+    out.piano.octaveStretchCents =
+        finiteClamped(preset.piano.octaveStretchCents, -50.0f, 50.0f, pianoDefaults.octaveStretchCents);
 
     out.mallet.hardness = finiteClamped(preset.mallet.hardness, 0.0f, 1.0f, malletDefaults.hardness);
     out.mallet.decaySeconds = finiteClamped(preset.mallet.decaySeconds, 0.05f, 20.0f, malletDefaults.decaySeconds);
     out.mallet.outputLevel = finiteClamped(preset.mallet.outputLevel, 0.0f, 2.0f, malletDefaults.outputLevel);
+    out.mallet.strikePosition =
+        finiteClampedD(preset.mallet.strikePosition, 0.02, 0.5, malletDefaults.strikePosition);
+    out.mallet.contactSecondsScale =
+        finiteClamped(preset.mallet.contactSecondsScale, 0.25f, 4.0f, malletDefaults.contactSecondsScale);
+    out.mallet.clickLevelScale =
+        finiteClamped(preset.mallet.clickLevelScale, 0.0f, 4.0f, malletDefaults.clickLevelScale);
+    out.mallet.bodyMix = finiteClamped(preset.mallet.bodyMix, 0.0f, 1.0f, malletDefaults.bodyMix);
+    out.mallet.bodyScale = finiteClamped(preset.mallet.bodyScale, 0.25f, 4.0f, malletDefaults.bodyScale);
+    out.mallet.releaseSeconds =
+        finiteClampedD(preset.mallet.releaseSeconds, 0.005, 2.0, malletDefaults.releaseSeconds);
+    out.mallet.stereoSpread = finiteClamped(preset.mallet.stereoSpread, 0.0f, 1.0f, malletDefaults.stereoSpread);
 
     out.membrane.decaySeconds =
         finiteClamped(preset.membrane.decaySeconds, 0.05f, 20.0f, membraneDefaults.decaySeconds);
@@ -223,11 +547,33 @@ EnginePreset normalizePreset(const EnginePreset& preset) {
     out.membrane.pitchDrop = finiteClamped(preset.membrane.pitchDrop, 0.0f, 0.15f, membraneDefaults.pitchDrop);
     out.membrane.noiseLevel = finiteClamped(preset.membrane.noiseLevel, 0.0f, 2.0f, membraneDefaults.noiseLevel);
     out.membrane.outputLevel = finiteClamped(preset.membrane.outputLevel, 0.0f, 2.0f, membraneDefaults.outputLevel);
+    out.membrane.strikePosition =
+        finiteClamped(preset.membrane.strikePosition, 0.0f, 1.0f, membraneDefaults.strikePosition);
+    out.membrane.contactSeconds =
+        finiteClampedD(preset.membrane.contactSeconds, 0.0, 0.05, membraneDefaults.contactSeconds);
+    out.membrane.cavityLevelScale =
+        finiteClamped(preset.membrane.cavityLevelScale, 0.0f, 4.0f, membraneDefaults.cavityLevelScale);
+    out.membrane.thumpLevelScale =
+        finiteClamped(preset.membrane.thumpLevelScale, 0.0f, 4.0f, membraneDefaults.thumpLevelScale);
+    out.membrane.bodyMix = finiteClamped(preset.membrane.bodyMix, 0.0f, 1.0f, membraneDefaults.bodyMix);
+    out.membrane.bodyScale = finiteClamped(preset.membrane.bodyScale, 0.25f, 4.0f, membraneDefaults.bodyScale);
+    out.membrane.releaseSeconds =
+        finiteClampedD(preset.membrane.releaseSeconds, 0.005, 2.0, membraneDefaults.releaseSeconds);
+    out.membrane.stereoSpread =
+        finiteClamped(preset.membrane.stereoSpread, 0.0f, 1.0f, membraneDefaults.stereoSpread);
 
     out.pluck.damping = finiteClamped(preset.pluck.damping, 0.0f, 1.0f, pluckDefaults.damping);
     out.pluck.pluckPosition = finiteClamped(preset.pluck.pluckPosition, 0.05f, 0.5f, pluckDefaults.pluckPosition);
     out.pluck.decayScale = finiteClamped(preset.pluck.decayScale, 0.25f, 2.0f, pluckDefaults.decayScale);
     out.pluck.outputLevel = finiteClamped(preset.pluck.outputLevel, 0.0f, 2.0f, pluckDefaults.outputLevel);
+    out.pluck.pickNoiseMix = finiteClamped(preset.pluck.pickNoiseMix, 0.0f, 1.0f, pluckDefaults.pickNoiseMix);
+    out.pluck.pickToneScale = finiteClamped(preset.pluck.pickToneScale, 0.05f, 4.0f, pluckDefaults.pickToneScale);
+    out.pluck.pickWidth = finiteClampedD(preset.pluck.pickWidth, 0.005, 0.5, pluckDefaults.pickWidth);
+    out.pluck.bodyMix = finiteClamped(preset.pluck.bodyMix, 0.0f, 1.0f, pluckDefaults.bodyMix);
+    out.pluck.bodyScale = finiteClamped(preset.pluck.bodyScale, 0.25f, 4.0f, pluckDefaults.bodyScale);
+    out.pluck.stereoSpread = finiteClamped(preset.pluck.stereoSpread, 0.0f, 1.0f, pluckDefaults.stereoSpread);
+    out.pluck.releaseSeconds =
+        finiteClampedD(preset.pluck.releaseSeconds, 0.005, 2.0, pluckDefaults.releaseSeconds);
     return out;
 }
 

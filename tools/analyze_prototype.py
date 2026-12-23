@@ -694,7 +694,13 @@ def analyze_transitions(meta):
                               and abs(fundamental_db - amplitude_db) <= 8.0)
             swap_ok = (swaps == preset_loads and preset_loads >= 1)
             reverb_ok = (reverb_enabled is True)
-        stream_gain_ok = (gain_changes == preset_loads and preset_loads >= 1)
+        # Stage B presets have master gains 0.92 (preset 1) and 1.00 (presets 0 and 2),
+        # so in the 1 -> 2 -> 0 cycle two of every three loads change master gain
+        # while every load changes width and reverb wet.
+        stream_gain_ok = (
+            preset_loads >= 1
+            and (2 * preset_loads) // 3 <= gain_changes <= preset_loads
+        )
         splatter_after_lead_in_ok = measured["maxSpectralPeakAbove2kDbfsAfterLeadIn"] <= -70.0
         splatter_overall_ok = measured["maxSpectralPeakAbove2kDbfs"] <= -70.0
         stream_ok = bool(fundamental_ok and swap_ok and reverb_ok and stream_gain_ok and splatter_after_lead_in_ok)

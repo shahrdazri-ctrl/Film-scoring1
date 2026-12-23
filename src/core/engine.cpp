@@ -18,6 +18,27 @@ TuningTable sanitizeTuning(TuningTable table) {
     const int value = static_cast<int>(table);
     return (value >= 0 && value < kTuningTableCount) ? table : TuningTable::TwelveTet;
 }
+
+bool laneOptionsNeutral(const std::array<LaneOptions, kLaneCount>& lanes) {
+    for (const LaneOptions& lane : lanes) {
+        if (!lane.enabled || lane.trimGain != 1.0f || lane.reverbSend != 1.0f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::array<LaneOptions, kLaneCount> normalizeLaneSet(const std::array<LaneOptions, kLaneCount>& lanes) {
+    std::array<LaneOptions, kLaneCount> out{};
+    for (int lane = 0; lane < kLaneCount; ++lane) {
+        const auto index = static_cast<size_t>(lane);
+        const LaneOptions& input = lanes[index];
+        out[index].enabled = input.enabled;
+        out[index].trimGain = std::isfinite(input.trimGain) ? clampf(input.trimGain, 0.0f, 2.0f) : 1.0f;
+        out[index].reverbSend = std::isfinite(input.reverbSend) ? clampf(input.reverbSend, 0.0f, 2.0f) : 1.0f;
+    }
+    return out;
+}
 } // namespace
 
 PrototypeEngine::PrototypeEngine(const EngineConfig& config) {
@@ -38,7 +59,6 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
         clampd(std::isfinite(config_.reverbWet) ? static_cast<double>(config_.reverbWet) : 0.0, 0.0, 2.0));
     config_.outputGain = std::isfinite(config_.outputGain) ? clampf(config_.outputGain, 0.0f, 4.0f) : 1.0f;
     config_.width = std::isfinite(config_.width) ? clampf(config_.width, 0.0f, 2.0f) : 1.0f;
-    config_.velocityScale = std::isfinite(config_.velocityScale) ? clampf(config_.velocityScale, 0.25f, 2.0f) : 1.0f;
     config_.motionDepth = std::isfinite(config_.motionDepth) ? clampf(config_.motionDepth, 0.0f, 1.0f) : 0.0f;
     config_.tuning = sanitizeTuning(config_.tuning);
 
@@ -56,8 +76,9 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     initial.reverbWet = config_.reverbWet;
     initial.outputGain = config_.outputGain;
     initial.width = config_.width;
-    initial.velocityScale = config_.velocityScale;
+    initial.velocityCurve = config_.velocityCurve;
     initial.motionDepth = config_.motionDepth;
+    initial.lanes = config_.lanes;
     initial.piano = config_.piano;
     initial.mallet = config_.mallet;
     initial.membrane = config_.membrane;
@@ -70,8 +91,9 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     config_.reverbWet = initial.reverbWet;
     config_.outputGain = initial.outputGain;
     config_.width = initial.width;
-    config_.velocityScale = initial.velocityScale;
+    config_.velocityCurve = initial.velocityCurve;
     config_.motionDepth = initial.motionDepth;
+    config_.lanes = initial.lanes;
     config_.piano = initial.piano;
     config_.mallet = initial.mallet;
     config_.membrane = initial.membrane;
@@ -113,6 +135,13 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     wetRamp_.snap(initial.reverbEnabled ? initial.reverbWet : 0.0f);
     widthRamp_.snap(initial.width);
     motionRamp_.snap(initial.motionDepth);
+    for (int lane = 0; lane < kLaneCount; ++lane) {
+        const auto index = static_cast<size_t>(lane);
+        const LaneOptions& opt = initial.lanes[index];
+        laneTrimRamps_[index].snap(opt.enabled ? opt.trimGain : 0.0f);
+        laneSendRamps_[index].snap(opt.enabled ? opt.reverbSend : 0.0f);
+    }
+    lanesNeutral_ = laneOptionsNeutral(initial.lanes);
     swapPending_ = false;
     swapConfig_ = initial.reverb;
     postSwapWetTarget_ = 0.0f;
@@ -123,6 +152,10 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     dryR_.fill(0.0f);
     wetL_.fill(0.0f);
     wetR_.fill(0.0f);
+    laneL_.fill(0.0f);
+    laneR_.fill(0.0f);
+    sendL_.fill(0.0f);
+    sendR_.fill(0.0f);
     events_.clear();
     eventsSorted_ = true;
     nextOrder_ = 0;
@@ -142,6 +175,11 @@ void PrototypeEngine::reset() {
     wetRamp_.snap(finalWet);
     widthRamp_.snap(widthRamp_.target);
     motionRamp_.snap(motionRamp_.target);
+    for (int lane = 0; lane < kLaneCount; ++lane) {
+        const auto index = static_cast<size_t>(lane);
+        laneTrimRamps_[index].snap(laneTrimRamps_[index].target);
+        laneSendRamps_[index].snap(laneSendRamps_[index].target);
+    }
     motionPhase_ = 0.0;
     for (auto& laneBends : bendSemitones_) {
         laneBends.fill(0.0f);
@@ -169,6 +207,10 @@ void PrototypeEngine::reset() {
     dryR_.fill(0.0f);
     wetL_.fill(0.0f);
     wetR_.fill(0.0f);
+    laneL_.fill(0.0f);
+    laneR_.fill(0.0f);
+    sendL_.fill(0.0f);
+    sendR_.fill(0.0f);
 }
 
 void PrototypeEngine::clearEvents() {
@@ -210,6 +252,11 @@ void PrototypeEngine::setTimbres(const FeltPianoParams& piano, const MalletParam
     basePreset_.membrane = membrane;
     basePreset_.pluck = pluck;
     applyBasePreset(0.0);
+}
+
+void PrototypeEngine::setLaneOptions(const std::array<LaneOptions, kLaneCount>& lanes, double fadeSeconds) {
+    basePreset_.lanes = lanes;
+    applyBasePreset(fadeSeconds);
 }
 
 void PrototypeEngine::setReverb(const ReverbConfig& reverb, bool enabled, float wet) {
@@ -314,8 +361,16 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     const float gainTarget = std::isfinite(preset.outputGain) ? clampf(preset.outputGain, 0.0f, 4.0f) : 1.0f;
     const float widthTarget = std::isfinite(preset.width) ? clampf(preset.width, 0.0f, 2.0f) : 1.0f;
     const float motionTarget = std::isfinite(preset.motionDepth) ? clampf(preset.motionDepth, 0.0f, 1.0f) : 0.0f;
-    const float velocityScale = std::isfinite(preset.velocityScale)
-        ? clampf(preset.velocityScale, 0.25f, 2.0f) : 1.0f;
+    const VelocityCurve velocityCurve = normalizeVelocityCurve(preset.velocityCurve);
+    const std::array<LaneOptions, kLaneCount> lanes = normalizeLaneSet(preset.lanes);
+    std::array<float, kLaneCount> trimTargets{};
+    std::array<float, kLaneCount> sendTargets{};
+    for (int lane = 0; lane < kLaneCount; ++lane) {
+        const auto index = static_cast<size_t>(lane);
+        trimTargets[index] = lanes[index].enabled ? lanes[index].trimGain : 0.0f;
+        sendTargets[index] = lanes[index].enabled ? lanes[index].reverbSend : 0.0f;
+    }
+    const bool neutralLanesTarget = laneOptionsNeutral(lanes);
 
     const TuningTable oldTuning = config_.tuning;
     config_.tuning = newTuning;
@@ -343,16 +398,18 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     config_.reverb = reverbConfig;
     config_.outputGain = gainTarget;
     config_.width = widthTarget;
-    config_.velocityScale = velocityScale;
+    config_.velocityCurve = velocityCurve;
     config_.motionDepth = motionTarget;
+    config_.lanes = lanes;
     activePreset_.tuning = newTuning;
     activePreset_.reverbEnabled = preset.reverbEnabled;
     activePreset_.reverb = reverbConfig;
     activePreset_.reverbWet = wetTarget;
     activePreset_.outputGain = gainTarget;
     activePreset_.width = widthTarget;
-    activePreset_.velocityScale = velocityScale;
+    activePreset_.velocityCurve = velocityCurve;
     activePreset_.motionDepth = motionTarget;
+    activePreset_.lanes = lanes;
 
     const double sr = config_.sampleRate;
     int fadeSamples = 0;
@@ -371,12 +428,24 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
         wetRamp_.snap(wetTarget);
         widthRamp_.snap(widthTarget);
         motionRamp_.snap(motionTarget);
+        for (int lane = 0; lane < kLaneCount; ++lane) {
+            const auto index = static_cast<size_t>(lane);
+            laneTrimRamps_[index].snap(trimTargets[index]);
+            laneSendRamps_[index].snap(sendTargets[index]);
+        }
+        lanesNeutral_ = neutralLanesTarget;
         return;
     }
 
     gainRamp_.begin(gainTarget, fadeSamples);
     widthRamp_.begin(widthTarget, fadeSamples);
     motionRamp_.begin(motionTarget, fadeSamples);
+    for (int lane = 0; lane < kLaneCount; ++lane) {
+        const auto index = static_cast<size_t>(lane);
+        laneTrimRamps_[index].begin(trimTargets[index], fadeSamples);
+        laneSendRamps_[index].begin(sendTargets[index], fadeSamples);
+    }
+    lanesNeutral_ = neutralLanesTarget;
 
     const bool configDiffers = !reverbConfigsEqual(reverbConfig, reverb_.config());
     if (configDiffers) {
@@ -488,9 +557,7 @@ void PrototypeEngine::applyEvent(const Event& event) {
     if (event.type == 0) {
         const uint64_t noteId = ++nextNoteId_;
         stack.push(noteId);
-        const float velocityScale = std::isfinite(config_.velocityScale) ? config_.velocityScale : 1.0f;
-        const float velocity = std::isfinite(event.velocity)
-            ? clampf(event.velocity * velocityScale, 0.001f, 1.0f) : 0.001f;
+        const float velocity = clampf(applyVelocityCurve(config_.velocityCurve, event.velocity), 0.001f, 1.0f);
         const double bend = static_cast<double>(
             bendSemitones_[static_cast<size_t>(lane)][static_cast<size_t>(midi)]);
         const double ratio = tuningRatio(config_.tuning, midi) * std::exp2(bend / 12.0);
@@ -533,22 +600,88 @@ void PrototypeEngine::applyEvent(const Event& event) {
     }
 }
 
+bool PrototypeEngine::laneRampsActive() const {
+    for (int lane = 0; lane < kLaneCount; ++lane) {
+        const auto index = static_cast<size_t>(lane);
+        if (laneTrimRamps_[index].active() || laneSendRamps_[index].active()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
     if (frames <= 0) {
         return;
     }
     // Render the dry lane sum into internal scratch so audio already present
     // in the caller's destination buffers is never fed through the reverb.
-    for (int i = 0; i < frames; ++i) {
-        dryL_[static_cast<size_t>(i)] = 0.0f;
-        dryR_[static_cast<size_t>(i)] = 0.0f;
-    }
-    piano_->addSamples(dryL_.data(), dryR_.data(), frames);
-    mallet_->addSamples(dryL_.data(), dryR_.data(), frames);
-    membrane_->addSamples(dryL_.data(), dryR_.data(), frames);
-    pluck_->addSamples(dryL_.data(), dryR_.data(), frames);
-    if (tone_) {
-        tone_->addSamples(dryL_.data(), dryR_.data(), frames);
+    // Neutral lanes take the original single-accumulator path bit-exactly;
+    // non-neutral lanes get per-lane trim/send taps and a separate reverb send
+    // bus. The diagnostic tone lane bypasses the per-lane trims (send = 1).
+    const bool neutralLanes = !laneRampsActive() && lanesNeutral_;
+    const float* reverbInL = dryL_.data();
+    const float* reverbInR = dryR_.data();
+    if (neutralLanes) {
+        for (int i = 0; i < frames; ++i) {
+            dryL_[static_cast<size_t>(i)] = 0.0f;
+            dryR_[static_cast<size_t>(i)] = 0.0f;
+        }
+        piano_->addSamples(dryL_.data(), dryR_.data(), frames);
+        mallet_->addSamples(dryL_.data(), dryR_.data(), frames);
+        membrane_->addSamples(dryL_.data(), dryR_.data(), frames);
+        pluck_->addSamples(dryL_.data(), dryR_.data(), frames);
+        if (tone_) {
+            tone_->addSamples(dryL_.data(), dryR_.data(), frames);
+        }
+    } else {
+        for (int i = 0; i < frames; ++i) {
+            const auto ui = static_cast<size_t>(i);
+            dryL_[ui] = 0.0f;
+            dryR_[ui] = 0.0f;
+            sendL_[ui] = 0.0f;
+            sendR_[ui] = 0.0f;
+        }
+        auto mixLane = [&](size_t laneIndex, auto& instrument) {
+            for (int i = 0; i < frames; ++i) {
+                laneL_[static_cast<size_t>(i)] = 0.0f;
+                laneR_[static_cast<size_t>(i)] = 0.0f;
+            }
+            instrument.addSamples(laneL_.data(), laneR_.data(), frames);
+            Ramp& trim = laneTrimRamps_[laneIndex];
+            Ramp& send = laneSendRamps_[laneIndex];
+            for (int i = 0; i < frames; ++i) {
+                const auto ui = static_cast<size_t>(i);
+                const float g = trim.next();
+                const float s = send.next();
+                const float l = laneL_[ui] * g;
+                const float r = laneR_[ui] * g;
+                dryL_[ui] += l;
+                dryR_[ui] += r;
+                sendL_[ui] += l * s;
+                sendR_[ui] += r * s;
+            }
+        };
+        mixLane(static_cast<size_t>(kLanePiano), *piano_);
+        mixLane(static_cast<size_t>(kLaneMallet), *mallet_);
+        mixLane(static_cast<size_t>(kLaneMembrane), *membrane_);
+        mixLane(static_cast<size_t>(kLanePluck), *pluck_);
+        if (tone_) {
+            for (int i = 0; i < frames; ++i) {
+                laneL_[static_cast<size_t>(i)] = 0.0f;
+                laneR_[static_cast<size_t>(i)] = 0.0f;
+            }
+            tone_->addSamples(laneL_.data(), laneR_.data(), frames);
+            for (int i = 0; i < frames; ++i) {
+                const auto ui = static_cast<size_t>(i);
+                dryL_[ui] += laneL_[ui];
+                dryR_[ui] += laneR_[ui];
+                sendL_[ui] += laneL_[ui];
+                sendR_[ui] += laneR_[ui];
+            }
+        }
+        reverbInL = sendL_.data();
+        reverbInR = sendR_.data();
     }
 
     const bool steady = !gainRamp_.active() && !wetRamp_.active() && !widthRamp_.active() &&
@@ -567,7 +700,7 @@ void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
                 wetL_[static_cast<size_t>(i)] = 0.0f;
                 wetR_[static_cast<size_t>(i)] = 0.0f;
             }
-            reverb_.addSamples(dryL_.data(), dryR_.data(), wetL_.data(), wetR_.data(), frames);
+            reverb_.addSamples(reverbInL, reverbInR, wetL_.data(), wetR_.data(), frames);
         }
         if (gain == 1.0f && width == 1.0f && depth == 0.0f) {
             if (runReverb && wet != 0.0f) {
@@ -640,7 +773,7 @@ void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
                 wetL_[static_cast<size_t>(i)] = 0.0f;
                 wetR_[static_cast<size_t>(i)] = 0.0f;
             }
-            reverb_.addSamples(dryL_.data() + offset, dryR_.data() + offset, wetL_.data(), wetR_.data(), seg);
+            reverb_.addSamples(reverbInL + offset, reverbInR + offset, wetL_.data(), wetR_.data(), seg);
         }
         for (int i = 0; i < seg; ++i) {
             const int idx = offset + i;

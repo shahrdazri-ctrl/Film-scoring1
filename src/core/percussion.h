@@ -15,6 +15,14 @@ struct MalletParams {
     float hardness = 0.62f;     // 0 = soft mallet, 1 = hard mallet
     float decaySeconds = 1.15f; // T60 scale at C4
     float outputLevel = 0.55f;
+    // P1 voicing (neutral defaults preserve the original sound):
+    double strikePosition = 0.23;   // strike weighting fraction
+    float contactSecondsScale = 1.0f;
+    float clickLevelScale = 1.0f;
+    float bodyMix = 0.10f;
+    float bodyScale = 1.0f;
+    double releaseSeconds = 0.045;
+    float stereoSpread = 0.0f;      // 0 = original pan; >0 widens pan spread
 };
 
 // Struck bar / bell-like voice: paired near-degenerate fundamental and upper
@@ -90,6 +98,15 @@ struct MembraneParams {
     float pitchDrop = 0.03f;    // fractional downward tension glide after a stroke
     float noiseLevel = 0.45f;   // relative level of the hand/finger click
     float outputLevel = 0.6f;
+    // P1 voicing (neutral defaults preserve the original sound):
+    float strikePosition = 0.0f;     // 0 = legacy weighting; >0 applies strike comb
+    double contactSeconds = 0.0;     // 0 = instant contact; >0 softened contact attack
+    float cavityLevelScale = 1.0f;
+    float thumpLevelScale = 1.0f;
+    float bodyMix = 0.11f;
+    float bodyScale = 1.0f;
+    double releaseSeconds = 0.04;
+    float stereoSpread = 0.0f;        // 0 = original pan; >0 widens pan spread
 };
 
 // Struck membrane / hand-drum voice: circular-membrane mode series with split
@@ -156,6 +173,8 @@ private:
     float thumpAmp_ = 0.0f;
     float thumpEnv_ = 0.0f;
     float thumpEnvDecay_ = 1.0f;
+    int contactRemaining_ = 0;
+    int contactTotal_ = 1;
 
     // Sub-octave kettle/air-cavity mode.
     double cavityPhase_ = 0.0;

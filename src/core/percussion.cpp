@@ -106,7 +106,14 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     midi_ = std::clamp(midi, 0, 127);
     ageSamples_ = 0;
     releaseGain_ = 1.0f;
-    body_.reset();
+    BodyResonanceSpec bodySpecs[3];
+    const float bodyMix = std::isfinite(params.bodyMix) ? clampf(params.bodyMix, 0.0f, 1.0f) : 0.10f;
+    const float bodyScale = std::isfinite(params.bodyScale) ? clampf(params.bodyScale, 0.25f, 4.0f) : 1.0f;
+    for (int i = 0; i < 3; ++i) {
+        bodySpecs[i] = kMalletBody[i];
+        bodySpecs[i].gain *= bodyScale;
+    }
+    body_.configure(bodySpecs, 3, bodyMix);
 
     const double sr = sampleRate_;
     const double f0 = midiToHz(static_cast<double>(midi_));
@@ -119,13 +126,15 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     // Softer mallets stay in contact longer, which low-passes the strike and
     // removes the unrealistically bright partials of a soft hit.
     const double contactSeconds =
-        clampd((2.8 - 2.1 * hardness) * (1.0 - 0.25 * (vel - 0.6)), 0.25, 4.0) * 0.001;
+        clampd((2.8 - 2.1 * hardness) * (1.0 - 0.25 * (vel - 0.6)), 0.25, 4.0) * 0.001 *
+        clampd(static_cast<double>(params.contactSecondsScale), 0.25, 4.0);
 
     ModeSpec specs[kMalletModeCount];
     double weights[kMalletModeCount];
     int n = 0;
     double sumAbs = 0.0;
 
+    const double strikePosition = clampd(params.strikePosition, 0.02, 0.5);
     for (int k = 0; k < kMalletModeCount; ++k) {
         const MalletModeDef& mode = kMalletModes[k];
         const double ratio = mode.ratio;
@@ -134,7 +143,8 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
             continue;
         }
         // Avoid exact strike-position zeros: a real mallet has finite width.
-        const double comb = 0.42 + 0.58 * std::fabs(std::sin(kPi * static_cast<double>(k + 1) * 0.23));
+        const double comb =
+            0.42 + 0.58 * std::fabs(std::sin(kPi * static_cast<double>(k + 1) * strikePosition));
         const double tilt = std::exp(-softness * 0.95 * (ratio - 1.0));
         const double contactArg = kTwoPi * fn * contactSeconds * 0.23;
         const double contact = 1.0 / std::sqrt(1.0 + contactArg * contactArg);
@@ -195,18 +205,22 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     attackTotal_ = std::max(1, static_cast<int>(std::lround(attackSeconds * sr)));
     attackRemaining_ = attackTotal_;
 
-    const double pan = clampd((static_cast<double>(midi_) - 62.0) / 40.0, -1.0, 1.0) * 0.30;
+    const double spread = clampd(static_cast<double>(params.stereoSpread), 0.0, 1.0);
+    const double pan = clampd((static_cast<double>(midi_) - 62.0) / 40.0, -1.0, 1.0) * 0.30 *
+                       (1.0 + 2.0 * spread);
     const double angle = (pan + 1.0) * kPi * 0.25;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
 
-    releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.045 * sr)));
+    releaseCoeff_ = static_cast<float>(
+        std::exp(-1.0 / (clampd(params.releaseSeconds, 0.005, 2.0) * sr)));
     levelDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (baseT60 * sr)));
     levelEstimate_ = 1.0f;
     levelVelocityScale_ = static_cast<float>(0.05 + vel);
 
     // Hard mallets give a bright, short tick; soft mallets give a dark pock.
-    clickGain_ = static_cast<float>(out * (0.075 + 0.28 * hardness));
+    clickGain_ = static_cast<float>(
+        out * (0.075 + 0.28 * hardness) * clampd(static_cast<double>(params.clickLevelScale), 0.0, 4.0));
     clickEnv_ = 1.0f;
     const double clickSeconds = 0.0038 - 0.0022 * hardness;
     clickDecay_ = static_cast<float>(std::exp(-1.0 / (std::max(0.0008, clickSeconds) * sr)));
@@ -387,6 +401,8 @@ void MembraneVoice::prepare(double sampleRate) {
     thumpAmp_ = 0.0f;
     thumpEnv_ = 0.0f;
     thumpEnvDecay_ = 1.0f;
+    contactRemaining_ = 0;
+    contactTotal_ = 1;
     cavityPhase_ = 0.0;
     cavityFrequencyHz_ = 0.0;
     cavityAmp_ = 0.0f;
@@ -412,7 +428,14 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     midi_ = std::clamp(midi, 0, 127);
     ageSamples_ = 0;
     releaseGain_ = 1.0f;
-    body_.reset();
+    BodyResonanceSpec bodySpecs[3];
+    const float bodyMix = std::isfinite(params.bodyMix) ? clampf(params.bodyMix, 0.0f, 1.0f) : 0.11f;
+    const float bodyScale = std::isfinite(params.bodyScale) ? clampf(params.bodyScale, 0.25f, 4.0f) : 1.0f;
+    for (int i = 0; i < 3; ++i) {
+        bodySpecs[i] = kMembraneBody[i];
+        bodySpecs[i].gain *= bodyScale;
+    }
+    body_.configure(bodySpecs, 3, bodyMix);
 
     const double sr = sampleRate_;
     const double f0 = midiToHz(static_cast<double>(midi_));
@@ -434,13 +457,18 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     double sumAbs = 0.0;
     // Loud strokes excite more upper-membrane motion; soft strokes are rounder.
     const double rolloff = 0.18 + 0.30 * (1.0 - vel);
+    const double strikePosition = clampd(static_cast<double>(params.strikePosition), 0.0, 1.0);
+    const bool useStrike = strikePosition > 0.0;
     for (int k = 0; k < 16; ++k) {
         const double ratio = kMembraneRatios[k];
         const double fn = f0 * ratio;
         if (fn >= 0.45 * sr) {
             continue;
         }
-        const double weight = 1.0 / (1.0 + rolloff * (ratio - 1.0));
+        double weight = 1.0 / (1.0 + rolloff * (ratio - 1.0));
+        if (useStrike) {
+            weight *= 0.35 + 0.65 * std::fabs(std::sin(kPi * static_cast<double>(k + 1) * strikePosition));
+        }
         if (n < kMaxModalModes) {
             weights[n] = weight;
             sumAbs += weight;
@@ -488,6 +516,14 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     pitchGlideDrop_ = dropAmount * 0.65;
     pitchGlideTotal_ = std::max(1, static_cast<int>(std::lround(0.050 * sr)));
     pitchGlideElapsed_ = 0;
+    const double contactSeconds = clampd(params.contactSeconds, 0.0, 0.05);
+    if (contactSeconds > 0.0) {
+        contactTotal_ = std::max(1, static_cast<int>(std::lround(contactSeconds * sr)));
+        contactRemaining_ = contactTotal_;
+    } else {
+        contactTotal_ = 1;
+        contactRemaining_ = 0;
+    }
 
     bank_.configure(specs, n, sr, 1.0f);
     bank_.retune(targetRatio * (1.0 + pitchGlideDrop_));
@@ -501,23 +537,28 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     thumpPhase_ = 0.0;
     baseThumpFrequencyHz_ = std::min(f0, 0.44 * sr);
     thumpFrequencyHz_ = std::min(baseThumpFrequencyHz_ * targetRatio, 0.44 * sr);
-    thumpAmp_ = static_cast<float>(out * 0.33);
+    const double thumpScale = clampd(static_cast<double>(params.thumpLevelScale), 0.0, 4.0);
+    const double cavityScale = clampd(static_cast<double>(params.cavityLevelScale), 0.0, 4.0);
+    thumpAmp_ = static_cast<float>(out * 0.33 * thumpScale);
     thumpEnv_ = 1.0f;
     thumpEnvDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (std::max(0.05, baseT60 * 0.65) * sr)));
 
     // Kettle/air-cavity mode below the membrane fundamental.
     cavityPhase_ = 0.0;
     cavityFrequencyHz_ = std::min(thumpFrequencyHz_ * 0.56, 0.44 * sr);
-    cavityAmp_ = static_cast<float>(out * 0.13);
+    cavityAmp_ = static_cast<float>(out * 0.13 * cavityScale);
     cavityEnv_ = 1.0f;
     cavityEnvDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (std::max(0.06, baseT60 * 0.55) * sr)));
 
-    const double pan = clampd((static_cast<double>(midi_) - 48.0) / 36.0, -1.0, 1.0) * 0.26;
+    const double spread = clampd(static_cast<double>(params.stereoSpread), 0.0, 1.0);
+    const double pan = clampd((static_cast<double>(midi_) - 48.0) / 36.0, -1.0, 1.0) * 0.26 *
+                       (1.0 + 2.0 * spread);
     const double angle = (pan + 1.0) * kPi * 0.25;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
 
-    releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.04 * sr)));
+    releaseCoeff_ = static_cast<float>(
+        std::exp(-1.0 / (clampd(params.releaseSeconds, 0.005, 2.0) * sr)));
     levelDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (baseT60 * sr)));
     levelEstimate_ = 1.0f;
     levelVelocityScale_ = static_cast<float>(0.05 + vel);
@@ -581,7 +622,7 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
     // object so it stays in registers, and with the click/glide/ghost/release
     // branches removed. The arithmetic matches the general path below.
     if (pitchGlideElapsed_ >= pitchGlideTotal_ && clickEnv_ <= 1.0e-5f && ghostFadeRemaining_ == 0 &&
-        !releasing_) {
+        contactRemaining_ == 0 && !releasing_) {
         BodyResonator::State bodyState = body_.captureState();
         const float panL = panL_;
         const float panR = panR_;
@@ -668,6 +709,14 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
             }
             sample += cavityAmp_ * cavityEnv_ * sharedSineLookup(sineTable_, cavityPhase_);
             cavityEnv_ *= cavityEnvDecay_;
+        }
+        if (contactRemaining_ > 0) {
+            const float p = 1.0f - static_cast<float>(contactRemaining_) /
+                                      static_cast<float>(contactTotal_);
+            const float contactGain =
+                0.5f * (1.0f - static_cast<float>(std::cos(kPi * static_cast<double>(p))));
+            sample *= contactGain;
+            --contactRemaining_;
         }
         sample = body_.process(sample);
 

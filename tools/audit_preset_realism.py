@@ -962,6 +962,215 @@ def analyze_directory(probe_dir: Path, out_path: Path):
     result["irProbes"] = ir_entries
     result["spaces"] = space_results
 
+    # Stage B acceptance checks: Dynamics top end, macro coverage and preset identity.
+    dynamics_top_end = []
+    for sweep in velocity_results:
+        dyn = sweep.get("dynamics")
+        if dyn is None or abs(dyn - 1.0) > 1.0e-6:
+            continue
+        rms_gain = sweep.get("topStepRmsGainDb")
+        centroid_gain = sweep.get("topStepCentroidGainPct")
+        passed = bool(
+            sweep.get("rmsStrictlyIncreasing")
+            and sweep.get("centroidStrictlyIncreasing")
+            and rms_gain is not None
+            and rms_gain >= 0.5
+            and centroid_gain is not None
+            and centroid_gain >= 2.0
+        )
+        dynamics_top_end.append(
+            {
+                "presetIndex": sweep.get("presetIndex"),
+                "presetName": sweep.get("presetName"),
+                "topStepRmsGainDb": rms_gain,
+                "topStepCentroidGainPct": centroid_gain,
+                "rmsStrictlyIncreasing": sweep.get("rmsStrictlyIncreasing"),
+                "centroidStrictlyIncreasing": sweep.get("centroidStrictlyIncreasing"),
+                "pass": passed,
+            }
+        )
+    velocity_rows = []
+    for sweep in velocity_results:
+        velocity_rows.append(
+            {
+                "presetIndex": sweep.get("presetIndex"),
+                "presetName": sweep.get("presetName"),
+                "dynamics": sweep.get("dynamics"),
+                "rmsStrictlyIncreasing": sweep.get("rmsStrictlyIncreasing"),
+                "centroidStrictlyIncreasing": sweep.get("centroidStrictlyIncreasing"),
+                "pass": bool(
+                    sweep.get("rmsStrictlyIncreasing") and sweep.get("centroidStrictlyIncreasing")
+                ),
+            }
+        )
+    velocity_monotonic_all_ok = len(velocity_rows) == 9 and all(
+        row["pass"] for row in velocity_rows
+    )
+    dynamics_top_end_ok = (
+        len(dynamics_top_end) == 3
+        and all(row["pass"] for row in dynamics_top_end)
+        and velocity_monotonic_all_ok
+    )
+
+    expected_macros = {"Dynamics", "Timbre", "Air", "Motion", "Space", "Width", "Weight"}
+    macro_values_by_preset = {}
+    for sweep in macro_results:
+        macro_values_by_preset.setdefault(sweep["presetIndex"], {})[sweep["macro"]] = sorted(
+            v["value"] for v in sweep["values"] if v["value"] is not None
+        )
+    macro_presets = []
+    for preset_index in range(3):
+        macros = macro_values_by_preset.get(preset_index, {})
+        coverage_ok = set(macros) == expected_macros and all(
+            len(values) == 5
+            and all(
+                abs(values[k] - expected) < 1.0e-6
+                for k, expected in enumerate((0.0, 0.25, 0.5, 0.75, 1.0))
+            )
+            for values in macros.values()
+        )
+        macro_presets.append(
+            {
+                "presetIndex": preset_index,
+                "macros": sorted(macros),
+                "valuesPerMacro": {name: values for name, values in sorted(macros.items())},
+                "pass": bool(coverage_ok),
+            }
+        )
+    macro_coverage_ok = all(row["pass"] for row in macro_presets)
+
+    note_index = {(p["presetIndex"], p["mode"]): p for p in note_results}
+    identity_names = sorted(
+        name
+        for name in note_index.get((0, "dry"), {}).get("notes", {})
+        if name.endswith("_medium")
+    )
+
+    def mean_or_none(values):
+        return float(sum(values) / len(values)) if values else None
+
+    identity_pairs = []
+    space_order = ["Hall", "Room", "Plate"]
+    for i in range(3):
+        for j in range(i + 1, 3):
+            spec_tv_values = []
+            centroid_log2_values = []
+            t60_rel_values = []
+            stereo_values = []
+            for note_name in identity_names:
+                dry_a = note_index.get((i, "dry"), {}).get("notes", {}).get(note_name, {})
+                dry_b = note_index.get((j, "dry"), {}).get("notes", {}).get(note_name, {})
+                shares_a = dry_a.get("bandShares") or {}
+                shares_b = dry_b.get("bandShares") or {}
+                common_bands = [band for band in shares_a if band in shares_b]
+                if common_bands:
+                    tv = 0.5 * sum(
+                        abs(float(shares_a[band] or 0.0) - float(shares_b[band] or 0.0))
+                        for band in common_bands
+                    )
+                    spec_tv_values.append(tv)
+                cent_a = dry_a.get("centroidHz")
+                cent_b = dry_b.get("centroidHz")
+                if cent_a and cent_b and cent_a > 0.0 and cent_b > 0.0:
+                    centroid_log2_values.append(abs(math.log2(cent_a / cent_b)))
+                t60_a = dry_a.get("t60Early")
+                t60_b = dry_b.get("t60Early")
+                if t60_a and t60_b and max(t60_a, t60_b) > 1.0e-9:
+                    t60_rel_values.append(abs(t60_a - t60_b) / max(t60_a, t60_b))
+                for mode in ("dry", "wet"):
+                    sa = note_index.get((i, mode), {}).get("notes", {}).get(note_name, {})
+                    sb = note_index.get((j, mode), {}).get("notes", {}).get(note_name, {})
+                    corr_a = sa.get("correlation")
+                    corr_b = sb.get("correlation")
+                    if corr_a is not None and corr_b is not None:
+                        dc = abs(corr_a - corr_b)
+                        ds = abs((sa.get("sideMidRatio") or 0.0) - (sb.get("sideMidRatio") or 0.0))
+                        stereo_values.append(0.5 * (dc + ds))
+            space_a = result["spaces"].get(space_order[i], {}).get("both") or {}
+            space_b = result["spaces"].get(space_order[j], {}).get("both") or {}
+            space_parts = []
+            t60a = space_a.get("t60Mid_500_2000Hz")
+            t60b = space_b.get("t60Mid_500_2000Hz")
+            if t60a and t60b and max(t60a, t60b) > 1.0e-9:
+                space_parts.append(abs(t60a - t60b) / max(t60a, t60b))
+            arra = space_a.get("firstArrivalMs")
+            arrb = space_b.get("firstArrivalMs")
+            if arra and arrb and max(arra, arrb) > 1.0e-9:
+                space_parts.append(abs(arra - arrb) / max(arra, arrb))
+            early_a = space_a.get("earlyEnergyFraction0to30ms")
+            early_b = space_b.get("earlyEnergyFraction0to30ms")
+            if early_a is not None and early_b is not None:
+                space_parts.append(abs(early_a - early_b) * 10.0)
+            echo_a = space_a.get("echoDensity")
+            echo_b = space_b.get("echoDensity")
+            if echo_a is not None and echo_b is not None:
+                space_parts.append(abs(echo_a - echo_b))
+            spec_tv = mean_or_none(spec_tv_values)
+            centroid_log2 = mean_or_none(centroid_log2_values)
+            t60_rel = mean_or_none(t60_rel_values)
+            stereo_distance = mean_or_none(stereo_values)
+            space_distance = max(space_parts) if space_parts else None
+            differs = {
+                "spectrum": bool(
+                    spec_tv is not None
+                    and centroid_log2 is not None
+                    and spec_tv >= 0.03
+                    and centroid_log2 >= 0.10
+                ),
+                "t60": bool(t60_rel is not None and t60_rel >= 0.05),
+                "stereo": bool(stereo_distance is not None and stereo_distance >= 0.01),
+                "space": bool(space_distance is not None and space_distance >= 0.10),
+            }
+            differing_dimensions = sum(1 for value in differs.values() if value)
+            identity_pairs.append(
+                {
+                    "presets": [i, j],
+                    "names": [
+                        note_index.get((i, "dry"), {}).get("presetName"),
+                        note_index.get((j, "dry"), {}).get("presetName"),
+                    ],
+                    "spectrumBandShareTv": spec_tv,
+                    "spectrumCentroidLog2": centroid_log2,
+                    "t60RelativeDifference": t60_rel,
+                    "stereoDistance": stereo_distance,
+                    "spaceDistance": space_distance,
+                    "differs": differs,
+                    "differingDimensions": differing_dimensions,
+                    "pass": differing_dimensions >= 2,
+                }
+            )
+    identity_ok = len(identity_pairs) == 3 and all(pair["pass"] for pair in identity_pairs)
+
+    result["stageBChecks"] = {
+        "dynamicsTopEnd": {
+            "pass": bool(dynamics_top_end_ok),
+            "requiredRmsGainDb": 0.5,
+            "requiredCentroidGainPct": 2.0,
+            "allDynamicsMonotonic": {
+                "pass": bool(velocity_monotonic_all_ok),
+                "sweeps": velocity_rows,
+            },
+            "sweeps": dynamics_top_end,
+        },
+        "macroCoverage": {
+            "pass": bool(macro_coverage_ok),
+            "expectedMacros": sorted(expected_macros),
+            "presets": macro_presets,
+        },
+        "presetIdentity": {
+            "pass": bool(identity_ok),
+            "requiredDimensions": 2,
+            "thresholds": {
+                "spectrumBandShareTv": 0.03,
+                "spectrumCentroidLog2": 0.10,
+                "t60RelativeDifference": 0.05,
+                "stereoDistance": 0.01,
+                "spaceDistance": 0.10,
+            },
+            "pairs": identity_pairs,
+        },
+    }
+
     output = clean_for_json(result)
     checks = output["selfChecks"]
     required_checks = (
@@ -973,6 +1182,10 @@ def analyze_directory(probe_dir: Path, out_path: Path):
     failed = [name for name in required_checks if not checks.get(name)]
     if failed:
         raise SystemExit("Metric self-check failed: " + ", ".join(failed))
+    stage_b = output["stageBChecks"]
+    failed_stage_b = [name for name, row in stage_b.items() if not row.get("pass")]
+    if failed_stage_b:
+        raise SystemExit("Stage B check failed: " + ", ".join(failed_stage_b))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # allow_nan=False makes strict JSON a hard requirement.
     text = json.dumps(output, indent=2, allow_nan=False) + "\n"
@@ -987,6 +1200,14 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         checks["syntheticDecayWithinTolerance"],
         "impulse",
         checks["syntheticImpulseWithinResolution"],
+    )
+    print(
+        "Stage B checks: dynamics top end",
+        stage_b["dynamicsTopEnd"]["pass"],
+        "macro coverage",
+        stage_b["macroCoverage"]["pass"],
+        "preset identity",
+        stage_b["presetIdentity"]["pass"],
     )
     return output
 

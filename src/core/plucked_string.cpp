@@ -97,6 +97,8 @@ void PluckedStringVoice::prepare(double sampleRate) {
     excGain_ = 0.0f;
     excNoiseLpState_ = 0.0f;
     excNoiseLpCoeff_ = 1.0f;
+    excNoiseMix_ = 1.0f;
+    excPulseSamples_ = 1;
     t60_ = 4.0;
     pitchRatio_ = 1.0;
     targetPitchRatio_ = 1.0;
@@ -251,7 +253,14 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     midi_ = std::clamp(midi, 0, 127);
     ageSamples_ = 0;
     releaseGain_ = 1.0f;
-    body_.reset();
+    BodyResonanceSpec bodySpecs[4];
+    const float bodyMix = std::isfinite(params.bodyMix) ? clampf(params.bodyMix, 0.0f, 1.0f) : 0.17f;
+    const float bodyScale = std::isfinite(params.bodyScale) ? clampf(params.bodyScale, 0.25f, 4.0f) : 1.0f;
+    for (int i = 0; i < 4; ++i) {
+        bodySpecs[i] = kPluckBody[i];
+        bodySpecs[i].gain *= bodyScale;
+    }
+    body_.configure(bodySpecs, 4, bodyMix);
 
     const double sr = sampleRate_;
     const double baseHz = midiToHz(static_cast<double>(midi_));
@@ -263,6 +272,10 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     const double velGain = std::pow(vel, 1.25);
     const double out = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0) * velGain;
     const double period = sr / f0;
+    const double noiseMix = clampd(static_cast<double>(params.pickNoiseMix), 0.0, 1.0);
+    const double toneScale = clampd(static_cast<double>(params.pickToneScale), 0.05, 4.0);
+    const double pickWidth = clampd(params.pickWidth, 0.005, 0.5);
+    const double pickWidthTone = 0.015 / pickWidth;
 
     // Harder plucks sound brighter: the string's high modes see less damping.
     dampingParam_ = clampd(static_cast<double>(params.damping) - 0.20 * (vel - 0.50), 0.0, 1.0);
@@ -305,9 +318,11 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     // Pick/finger softness band-limits the excitation noise instead of feeding
     // full-band white noise into the loop.
     const double excCutoff =
-        clampd(500.0 + 6200.0 * vel * (1.0 - 0.60 * dampingParam_), 350.0, 0.42 * sr);
+        clampd((500.0 + 6200.0 * vel * (1.0 - 0.60 * dampingParam_)) * toneScale, 350.0, 0.42 * sr);
     excNoiseLpCoeff_ = static_cast<float>(1.0 - std::exp(-kTwoPi * excCutoff / sr));
     excNoiseLpState_ = 0.0f;
+    excNoiseMix_ = static_cast<float>(noiseMix);
+    excPulseSamples_ = std::max(1, std::min(M, static_cast<int>(std::lround(pickWidth * period))));
 
     excGain_ = static_cast<float>(out);
     rng_ = SplitMix64(mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL + 41ULL));
@@ -316,22 +331,26 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     pickNoiseActive_ = true;
     pickEnv_ = 1.0f;
     pickGain_ = static_cast<float>(out * (0.07 + 0.17 * vel) *
-                                   (0.65 + 0.35 * (1.0 - dampingParam_)));
+                                   (0.65 + 0.35 * (1.0 - dampingParam_)) * noiseMix);
     pickDecay_ = static_cast<float>(std::exp(-1.0 / ((0.0028 + 0.0010 * vel) * sr)));
     pickLp1_ = pickLp2_ = 0.0f;
-    const double pickHighHz = 3800.0 + 5200.0 * vel * (1.0 - 0.50 * dampingParam_);
+    const double pickHighHz =
+        (3800.0 + 5200.0 * vel * (1.0 - 0.50 * dampingParam_)) * toneScale * pickWidthTone;
     const double pickLowHz = 450.0 + 700.0 * vel;
     pickA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * pickHighHz / sr));
     pickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * pickLowHz / sr));
     pickAttackTotal_ = std::max(1, static_cast<int>(std::lround(0.00035 * sr)));
     pickAttackRemaining_ = pickAttackTotal_;
 
-    const double pan = clampd((static_cast<double>(midi_) - 55.0) / 42.0, -1.0, 1.0) * 0.24;
+    const double spread = clampd(static_cast<double>(params.stereoSpread), 0.0, 1.0);
+    const double pan = clampd((static_cast<double>(midi_) - 55.0) / 42.0, -1.0, 1.0) * 0.24 *
+                       (1.0 + 2.0 * spread);
     const double angle = (pan + 1.0) * kPi * 0.25;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
 
-    releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.035 * sr)));
+    releaseCoeff_ = static_cast<float>(
+        std::exp(-1.0 / (clampd(params.releaseSeconds, 0.005, 2.0) * sr)));
     levelDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (t60_ * sr)));
     levelEstimate_ = 1.0f;
     levelVelocityScale_ = static_cast<float>(0.05 + vel);
@@ -682,6 +701,14 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
                     env = 0.5f + 0.5f * static_cast<float>(std::cos(kPi * static_cast<double>(p)));
                 }
                 u = shaped * env;
+                if (excNoiseMix_ < 1.0f) {
+                    u *= excNoiseMix_;
+                    if (excPos_ < excPulseSamples_) {
+                        const double p = (static_cast<double>(excPos_) + 0.5) /
+                                         static_cast<double>(excPulseSamples_);
+                        u += static_cast<float>(std::sin(kPi * p)) * (1.0f - excNoiseMix_) * 2.0f;
+                    }
+                }
             }
             excBuffer_[static_cast<size_t>(excNear_)] = u;
             const float delayed = excBuffer_[static_cast<size_t>(excFar_)];

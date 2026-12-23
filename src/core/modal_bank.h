@@ -41,6 +41,10 @@ public:
     // Sets the resonator states to their phase-zero decaying-sine initial conditions.
     void trigger(double amplitude = 1.0);
 
+    // Trigger with deterministic per-mode phase offsets. spread = 0 delegates
+    // to trigger() exactly; spread = 1 uses the full [0, 2pi) phase range.
+    void triggerWithPhaseSpread(double spread, uint64_t seed, double amplitude = 1.0);
+
     // Clears state without changing coefficients.
     void reset();
 

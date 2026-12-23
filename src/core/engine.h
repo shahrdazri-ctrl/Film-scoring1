@@ -2,6 +2,7 @@
 
 #include "core/fdn16.h"
 #include "core/felt_piano.h"
+#include "core/lane.h"
 #include "core/percussion.h"
 #include "core/plucked_string.h"
 #include "core/preset.h"
@@ -14,14 +15,6 @@
 #include <vector>
 
 namespace proto {
-
-enum Lane : int {
-    kLanePiano = 0,
-    kLaneMallet = 1,
-    kLaneMembrane = 2,
-    kLanePluck = 3,
-    kLaneCount = 4,
-};
 
 // Optional diagnostic tone lane for harness probes. Disabled by default so
 // normal engine renders, hashes and footprints are unaffected. When enabled the
@@ -53,8 +46,9 @@ struct EngineConfig {
     TuningTable tuning = TuningTable::TwelveTet;
     float outputGain = 1.0f;
     float width = 1.0f;
-    float velocityScale = 1.0f;
+    VelocityCurve velocityCurve{};
     float motionDepth = 0.0f;
+    std::array<LaneOptions, kLaneCount> lanes{};
     DiagnosticToneConfig diagnosticTone{};
 };
 
@@ -76,6 +70,10 @@ public:
     // Control-thread parameter update for timbre / reverb without rebuilding.
     void setTimbres(const FeltPianoParams& piano, const MalletParams& mallet,
                     const MembraneParams& membrane, const PluckedStringParams& pluck);
+    // Control-thread lane trim/send/enable update. With fadeSeconds > 0 (default
+    // 10 ms) the lane trim and send targets move with raised-cosine ramps;
+    // fadeSeconds = 0 snaps them.
+    void setLaneOptions(const std::array<LaneOptions, kLaneCount>& lanes, double fadeSeconds = 0.010);
     void setReverb(const ReverbConfig& reverb, bool enabled, float wet);
     void setReverbWet(float wet, bool enabled = true);
 
@@ -228,6 +226,7 @@ private:
     void applyBasePreset(double fadeSeconds);
     void applyResolvedPreset(const EnginePreset& preset, double fadeSeconds);
     void retuneActiveVoices();
+    bool laneRampsActive() const;
 
     EngineConfig config_{};
     EnginePreset basePreset_{};
@@ -255,6 +254,9 @@ private:
     Ramp wetRamp_{};
     Ramp widthRamp_{};
     Ramp motionRamp_{};
+    std::array<Ramp, kLaneCount> laneTrimRamps_{};
+    std::array<Ramp, kLaneCount> laneSendRamps_{};
+    bool lanesNeutral_ = true;
     bool swapPending_ = false;
     ReverbConfig swapConfig_{};
     float postSwapWetTarget_ = 0.0f;
@@ -265,6 +267,10 @@ private:
     std::array<float, 256> dryR_{};
     std::array<float, 256> wetL_{};
     std::array<float, 256> wetR_{};
+    std::array<float, 256> laneL_{};
+    std::array<float, 256> laneR_{};
+    std::array<float, 256> sendL_{};
+    std::array<float, 256> sendR_{};
 };
 
 } // namespace proto

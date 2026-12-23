@@ -497,7 +497,7 @@ int main(int argc, char** argv) {
     }
 
     std::vector<MacroSweepFile> macroSweeps;
-    const double macroValues[3] = {0.0, 0.5, 1.0};
+    const double macroValues[5] = {0.0, 0.25, 0.5, 0.75, 1.0};
     for (int presetIndex = 0; presetIndex < kPresetCount; ++presetIndex) {
         const EnginePreset preset = makePreset(presetIndex);
         MacroSweepFile sweep;
@@ -618,15 +618,28 @@ int main(int argc, char** argv) {
     meta << "  \"presets\": [\n";
     for (int i = 0; i < kPresetCount; ++i) {
         const EnginePreset p = makePreset(i);
+        const PresetInfo info = presetInfo(i);
         meta << "    {\"index\": " << i << ", \"name\": " << harness::jsonString(presetName(i))
              << ", \"slug\": " << harness::jsonString(spaceSlug(i))
+             << ", \"role\": " << harness::jsonString(info.role)
+             << ", \"description\": " << harness::jsonString(info.description)
+             << ", \"spaceSubtitle\": " << harness::jsonString(info.spaceSubtitle)
+             << ", \"tuningCaveat\": " << harness::jsonString(info.tuningCaveat)
+             << ", \"keyGuidance\": " << harness::jsonString(info.keyGuidance)
              << ", \"tuning\": " << harness::jsonString(tuningTableName(p.tuning))
              << ", \"space\": " << harness::jsonString(spaceName(i))
              << ", \"reverbWet\": " << harness::jsonNumber(p.reverbWet)
              << ", \"outputGain\": " << harness::jsonNumber(p.outputGain)
              << ", \"width\": " << harness::jsonNumber(p.width)
-             << ", \"velocityScale\": " << harness::jsonNumber(p.velocityScale)
-             << ", \"reverb\": ";
+             << ", \"velocityCurve\": {\"exponent\": " << harness::jsonNumber(p.velocityCurve.exponent)
+             << "}, \"lanes\": [";
+        for (int lane = 0; lane < kLaneCount; ++lane) {
+            const LaneOptions& opt = p.lanes[static_cast<size_t>(lane)];
+            meta << (lane ? ", " : "") << "{\"enabled\": " << (opt.enabled ? "true" : "false")
+                 << ", \"trimGain\": " << harness::jsonNumber(opt.trimGain)
+                 << ", \"reverbSend\": " << harness::jsonNumber(opt.reverbSend) << "}";
+        }
+        meta << "], \"reverb\": ";
         writeReverbJson(meta, p.reverb);
         meta << "}" << (i + 1 < kPresetCount ? "," : "") << "\n";
     }

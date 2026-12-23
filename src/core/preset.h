@@ -2,6 +2,7 @@
 
 #include "core/fdn16.h"
 #include "core/felt_piano.h"
+#include "core/lane.h"
 #include "core/percussion.h"
 #include "core/plucked_string.h"
 #include "core/tuning.h"
@@ -12,7 +13,8 @@
 namespace proto {
 
 // Seven fixed performance macros. Each moves a small, deterministic set of
-// parameters; 0.5 leaves the base preset values unchanged.
+// parameters from the preset's own base values; 0.5 leaves the base preset
+// values unchanged.
 enum class MacroId : int {
     Dynamics = 0,
     Timbre = 1,
@@ -26,11 +28,29 @@ enum class MacroId : int {
 inline constexpr int kMacroCount = 7;
 inline constexpr int kPresetCount = 3;
 
+constexpr float kMinVelocityExponent = 0.25f;
+constexpr float kMaxVelocityExponent = 4.0f;
+
+// Normalized note-on velocity response: effective = raw^exponent. Raw
+// velocity 1.0 always maps to exactly 1.0, so no note can saturate above the
+// top of the range. Exponents above 1 widen dynamics (softer low velocities);
+// exponents below 1 compress them.
+struct VelocityCurve {
+    float exponent = 1.0f;
+};
+
+// Applies the curve to a raw velocity. Non-finite input maps to 0; raw values
+// are clamped to [0, 1]; the result never exceeds 1.0.
+float applyVelocityCurve(const VelocityCurve& curve, float rawVelocity);
+// Pure clamp for the curve exponent; non-finite values fall back to 1.0.
+VelocityCurve normalizeVelocityCurve(const VelocityCurve& curve);
+
 const char* macroName(MacroId id);
 
 // Minimal prototype preset snapshot: tuning table, space, master controls,
-// four lane timbre parameter sets, and seven macro values. The engine applies
-// it with smoothed gain/wet/width/motion transitions.
+// four per-lane mix options, four lane timbre parameter sets, velocity curve,
+// and seven macro values. The engine applies it with smoothed gain/wet/width/
+// motion and lane trim/send transitions.
 struct EnginePreset {
     int id = 0;
     TuningTable tuning = TuningTable::TwelveTet;
@@ -39,8 +59,9 @@ struct EnginePreset {
     float reverbWet = 0.26f;
     float outputGain = 1.0f;
     float width = 1.0f;
-    float velocityScale = 1.0f;
+    VelocityCurve velocityCurve{};
     float motionDepth = 0.0f;
+    std::array<LaneOptions, kLaneCount> lanes{};
     FeltPianoParams piano{};
     MalletParams mallet{};
     MembraneParams membrane{};
@@ -48,21 +69,40 @@ struct EnginePreset {
     std::array<float, kMacroCount> macros{0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f}; // 0..1; 0.5 = neutral
 };
 
+// Read-only preset description view. Display strings and tuning guidance live
+// here, not in the audio-state EnginePreset struct.
+struct PresetInfo {
+    int id = 0;
+    const char* name = "";
+    const char* role = "";
+    const char* description = "";
+    const char* space = "";
+    const char* spaceSubtitle = "";
+    const char* tuningCaveat = "";
+    const char* keyGuidance = "";
+};
+
 // Human-readable preset name. presetIndex is clamped to [0, kPresetCount-1].
 const char* presetName(int presetIndex);
+
+// Read-only preset description. presetIndex is clamped to [0, kPresetCount-1].
+PresetInfo presetInfo(int presetIndex);
 
 // Returns one of the built prototype presets with all macros at 0.5.
 // presetIndex is clamped to [0, kPresetCount-1].
 EnginePreset makePreset(int presetIndex);
 
 // Applies macro values (each clamped to 0..1; non-finite -> 0.5) to base.
-// The mapping is deterministic and pure: 0.5 returns the base anchored fields
-// unchanged, 0 and 1 move each field to its low/high anchor.
+// Every route is base-relative and deterministic: 0.5 returns every base
+// field bit-exactly, 0 and 1 move each routed field to a relative low/high
+// span around the base value. Distinct bases stay ordered at every macro value
+// for order-preserving routes (Timbre, Air, Dynamics exponent and Space wet);
+// Width is 0 at 0 and about 1.4x base at 1.0.
 EnginePreset presetWithMacros(const EnginePreset& base, const std::array<float, kMacroCount>& macroValues);
 
-// Pure, idempotent sanitizer for preset state. It clamps every scalar, voice
-// parameter and reverb parameter (including base delays) to safe ranges, and
-// replaces non-finite values with defaults or neutral macro values.
+// Pure, idempotent sanitizer for preset state. It clamps every scalar, lane
+// option, voice parameter and reverb parameter (including base delays) to safe
+// ranges, and replaces non-finite values with defaults or neutral macro values.
 EnginePreset normalizePreset(const EnginePreset& preset);
 
 // True when two reverb configurations have the same parameters.

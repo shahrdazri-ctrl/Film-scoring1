@@ -84,10 +84,14 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     ageSamples_ = 0;
     velocity_ = std::clamp(velocity, 0.001f, 1.0f);
     releaseGain_ = 1.0f;
-    body_.reset();
+    body_.configure(kPianoBody, static_cast<int>(sizeof(kPianoBody) / sizeof(kPianoBody[0])),
+                    clampf(params.bodyMix, 0.0f, 1.0f));
 
     const double sr = sampleRate_;
-    const double f0 = midiToHz(static_cast<double>(midi_));
+    const double octaveStretchCents = clampd(static_cast<double>(params.octaveStretchCents), -50.0, 50.0);
+    const double stretchRatio =
+        std::exp2(octaveStretchCents * ((static_cast<double>(midi_) - 69.0) / 12.0) / 1200.0);
+    const double f0 = midiToHz(static_cast<double>(midi_)) * stretchRatio;
     const double appliedPitchRatio = (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0;
     const double vel = static_cast<double>(velocity_);
     const double velGain = std::pow(vel, 1.3);
@@ -128,6 +132,8 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     // fraction of a hertz at the fundamental, up to a few hertz in the upper
     // partials. This is what gives a real piano its slow chorus and double decay.
     const double registerPos = clampd((static_cast<double>(midi_) - 36.0) / 60.0, 0.0, 1.0);
+    const double unisonLevelScale = clampd(static_cast<double>(params.unisonLevelScale), 0.0, 4.0);
+    const double unisonDetuneScale = clampd(static_cast<double>(params.unisonDetuneScale), 0.0, 4.0);
 
     for (int k = 1; k <= requested && n < kMaxModalModes; ++k) {
         const double dk = static_cast<double>(k);
@@ -154,7 +160,8 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
         // lower amplitude. Only the first eight partials get a twin, keeping
         // the extra modal work bounded (8 extra resonators at the default 32).
         if (k <= twinCount && tn < kPianoTwinCount) {
-            const double detuneCents = (0.85 + 1.35 * registerPos) * (0.90 + 0.05 * dk);
+            const double detuneCents =
+                (0.85 + 1.35 * registerPos) * (0.90 + 0.05 * dk) * unisonDetuneScale;
             const double twinFn = fn * std::exp2(detuneCents / 1200.0);
             if (twinFn < 0.45 * sr) {
                 weights[n - 1] = 0.64 * weight;
@@ -163,7 +170,7 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
                 twinSpecs[tn].amplitude = 0.0;
                 // Small deterministic imbalance between the two strings.
                 const double imbalance = 0.92 + 0.16 * std::fabs(std::sin(static_cast<double>(midi_) * 0.37 + dk));
-                twinWeights[tn] = 0.42 * weight * imbalance;
+                twinWeights[tn] = 0.42 * weight * imbalance * unisonLevelScale;
                 ++tn;
             }
         }
@@ -207,42 +214,50 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     } else {
         pitchRatio_ = 1.0;
     }
+    const uint64_t seed = mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL);
     bank_.trigger(1.0);
     if (tn > 0) {
-        twinBank_.trigger(1.0);
+        twinBank_.triggerWithPhaseSpread(
+            clampd(static_cast<double>(params.twinPhaseRandom), 0.0, 1.0), seed, 1.0);
     }
     twinActive_ = tn > 0;
 
     // Soft hammer-contact rise: real felt hammers compress the string over a
     // few milliseconds; an instant modal step sounds synthetic and clicky.
     const double attackSeconds =
-        (0.0009 + 0.0029 * felt * felt + 0.0006 * felt) * (1.15 - 0.35 * vel);
+        (0.0009 + 0.0029 * felt * felt + 0.0006 * felt) * (1.15 - 0.35 * vel) *
+        clampd(static_cast<double>(params.attackScale), 0.25, 4.0);
     attackTotal_ = std::max(1, static_cast<int>(std::lround(clampd(attackSeconds, 0.0003, 0.006) * sr)));
     attackRemaining_ = attackTotal_;
 
     // Slight constant-power pan based on register: low notes left, high notes
     // right. The detuned twin string is offset to the other side, so its
     // beating is heard as natural stereo movement instead of a mono wobble.
-    const double pan = clampd((static_cast<double>(midi_) - 60.0) / 42.0, -1.0, 1.0) * 0.22;
+    const double spread = clampd(static_cast<double>(params.stereoSpread), 0.0, 4.0);
+    const double pan = clampd((static_cast<double>(midi_) - 60.0) / 42.0, -1.0, 1.0) * 0.22 * spread;
     const double angle = (pan + 1.0) * kPi * 0.25;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
     const double spreadSign = (midi_ % 2 == 0) ? -1.0 : 1.0;
-    const double twinPan = clampd(pan + spreadSign * 0.24, -0.65, 0.65);
+    const double twinPan = clampd(pan + spreadSign * 0.24 * spread, -0.65, 0.65);
     const double twinAngle = (twinPan + 1.0) * kPi * 0.25;
     twinPanL_ = static_cast<float>(std::cos(twinAngle));
     twinPanR_ = static_cast<float>(std::sin(twinAngle));
 
-    releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.035 * sr)));
+    releaseCoeff_ = static_cast<float>(
+        std::exp(-1.0 / (clampd(static_cast<double>(params.releaseSeconds), 0.005, 2.0) * sr)));
     levelDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (t60Fund_ * sr)));
     levelEstimate_ = 1.0f;
     levelVelocityScale_ = static_cast<float>(0.05 + vel);
     const bool noiseEnabled = params.hammerNoise && params.outputLevel > 0.0f;
-    releaseNoiseLevel_ = noiseEnabled ? static_cast<float>(0.050 * velGain * (0.45 + 0.55 * felt)) : 0.0f;
+    const double damperNoiseScale = clampd(static_cast<double>(params.damperNoiseScale), 0.0, 4.0);
+    releaseNoiseLevel_ = noiseEnabled
+        ? static_cast<float>(0.050 * velGain * (0.45 + 0.55 * felt) * damperNoiseScale)
+        : 0.0f;
     releaseNoiseActive_ = false;
 
     // Hammer/damper RNG is always seeded so either noise layer is deterministic.
-    rng_ = SplitMix64(mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL));
+    rng_ = SplitMix64(seed);
     if (noiseEnabled) {
         hammerActive_ = true;
         noiseEnv_ = 1.0f;

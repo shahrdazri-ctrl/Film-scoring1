@@ -16,6 +16,14 @@ struct PluckedStringParams {
     float pluckPosition = 0.21f; // 0.05..0.5 of speaking length
     float decayScale = 1.0f;    // multiplier on pitch-dependent T60 design
     float outputLevel = 0.55f;
+    // P1 voicing (neutral defaults preserve the original sound):
+    float pickNoiseMix = 1.0f;   // 1 = original noise excitation; <1 blends a pluck pulse
+    float pickToneScale = 1.0f;  // pick/excitation brightness scale, independent of damping
+    double pickWidth = 0.015;    // pick width as a fraction of the string period
+    float bodyMix = 0.17f;
+    float bodyScale = 1.0f;
+    float stereoSpread = 0.0f;   // 0 = original pan; >0 widens pan spread
+    double releaseSeconds = 0.035;
 };
 
 // Small float buffer whose copy assignment keeps an already-reserved capacity,
@@ -124,6 +132,8 @@ private:
     int excTotalSamples_ = 0;
     float excNoiseLpState_ = 0.0f;
     float excNoiseLpCoeff_ = 1.0f;
+    float excNoiseMix_ = 1.0f;
+    int excPulseSamples_ = 1;
 
     uint64_t noteId_ = 0;
     uint64_t ageSamples_ = 0;
