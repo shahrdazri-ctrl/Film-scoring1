@@ -217,6 +217,9 @@ void testModalBank() {
     check(clearedSide == 0.0f, "configure clears modal side gains");
 }
 
+double measureToneHz(const std::vector<float>& x, double sampleRate, double expectedHz,
+                     double startSeconds, double endSeconds);
+
 void testFeltPiano() {
     std::cout << "FeltPiano\n";
     FeltPianoInstrument instrument(48000.0, 8, FeltPianoParams{});
@@ -254,6 +257,70 @@ void testFeltPiano() {
     const double c4T60 = FeltPianoVoice::fundamentalT60Design(60);
     const double c7T60 = FeltPianoVoice::fundamentalT60Design(96);
     check(c1T60 > c4T60 && c4T60 > c7T60 && c1T60 <= 8.0 && c7T60 >= 1.0, "piano T60 falls with pitch");
+    {
+        auto renderVoice = [](const FeltPianoParams& params, uint64_t noteId, int midi, int chunk,
+                              int totalFrames, std::vector<float>& l, std::vector<float>& r) {
+            FeltPianoVoice voice;
+            voice.prepare(48000.0);
+            voice.start(noteId, midi, 0.8f, params);
+            l.assign(static_cast<size_t>(totalFrames), 0.0f);
+            r.assign(static_cast<size_t>(totalFrames), 0.0f);
+            for (int pos = 0; pos < totalFrames; pos += chunk) {
+                voice.addSamples(l.data() + pos, r.data() + pos, std::min(chunk, totalFrames - pos));
+            }
+        };
+        FeltPianoParams deterministic{};
+        deterministic.twinPhaseRandom = 0.5f;
+        const int frames = static_cast<int>(framesAt(48000.0, 0.5));
+        std::vector<float> aL, aR, bL, bR, zeroL, zeroR, otherL, otherR;
+        renderVoice(deterministic, 7, 60, 37, frames, aL, aR);
+        renderVoice(deterministic, 7, 60, 128, frames, bL, bR);
+        FeltPianoParams aligned{};
+        renderVoice(aligned, 7, 60, 128, frames, zeroL, zeroR);
+        renderVoice(deterministic, 8, 60, 128, frames, otherL, otherR);
+        const bool bufferExact =
+            std::memcmp(aL.data(), bL.data(), aL.size() * sizeof(float)) == 0 &&
+            std::memcmp(aR.data(), bR.data(), aR.size() * sizeof(float)) == 0;
+        const bool phaseDiffers =
+            std::memcmp(aL.data(), zeroL.data(), aL.size() * sizeof(float)) != 0 ||
+            std::memcmp(aR.data(), zeroR.data(), aR.size() * sizeof(float)) != 0;
+        const bool seedDiffers =
+            std::memcmp(aL.data(), otherL.data(), aL.size() * sizeof(float)) != 0 ||
+            std::memcmp(aR.data(), otherR.data(), aR.size() * sizeof(float)) != 0;
+        check(countNonFinite(aL, aR) == 0 && bufferExact && phaseDiffers && seedDiffers,
+              "piano twin phase spread is deterministic, seeded, and level-neutral across buffers");
+    }
+    {
+        FeltPianoParams base{};
+        base.modes = 1;
+        base.hammerNoise = false;
+        base.bodyMix = 0.0f;
+        check(base.octaveStretchCents == 0.0f && makePreset(0).piano.octaveStretchCents == 0.0f &&
+                  makePreset(1).piano.octaveStretchCents == 0.0f && makePreset(2).piano.octaveStretchCents == 0.0f,
+              "piano octave stretch defaults to zero");
+        auto renderTone = [](const FeltPianoParams& params, int midi, std::vector<float>& l) {
+            FeltPianoVoice voice;
+            voice.prepare(48000.0);
+            voice.start(1, midi, 0.8f, params);
+            const int n = static_cast<int>(framesAt(48000.0, 1.4));
+            l.assign(static_cast<size_t>(n), 0.0f);
+            std::vector<float> r(static_cast<size_t>(n), 0.0f);
+            for (int pos = 0; pos < n; pos += 256) {
+                voice.addSamples(l.data() + pos, r.data() + pos, std::min(256, n - pos));
+            }
+        };
+        FeltPianoParams stretched = base;
+        stretched.octaveStretchCents = 12.0f;
+        std::vector<float> flatL, stretchL;
+        renderTone(base, 84, flatL);
+        renderTone(stretched, 84, stretchL);
+        const double flatHz = measureToneHz(flatL, 48000.0, midiToHz(84.0), 0.2, 1.2);
+        const double expectedStretch = midiToHz(84.0) * std::exp2(12.0 * ((84.0 - 69.0) / 12.0) / 1200.0);
+        const double stretchHz = measureToneHz(stretchL, 48000.0, expectedStretch, 0.2, 1.2);
+        check(std::fabs(centsBetween(flatHz, midiToHz(84.0))) < 0.5 &&
+                  std::fabs(centsBetween(stretchHz, expectedStretch)) < 2.0,
+              "piano optional octave stretch moves the fundamental by the design cents");
+    }
 }
 
 void testPercussionAndPluckBasics() {
@@ -912,6 +979,159 @@ void testReverb() {
         check(gainsOkExtreme && reverb.isStateFinite() && countNonFinite(outL, outR) == 0 &&
                   peakBoth(outL, outR) < 10.0,
               "extreme FDN config stays finite and bounded");
+    }
+
+    // Stage C: early reflections, stereo input, and distinct per-space tables.
+    {
+        auto isPrime = [](int value) {
+            if (value < 2) {
+                return false;
+            }
+            for (int d = 2; d * d <= value; ++d) {
+                if (value % d == 0) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const ReverbConfig room = makeRoomConfig();
+        const ReverbConfig hall = makeHallConfig();
+        const ReverbConfig plate = makePlateConfig();
+        bool tablesPrime = true;
+        bool tablesDistinct = true;
+        const ReverbConfig* sets[3] = {&room, &hall, &plate};
+        for (const ReverbConfig* cfg : sets) {
+            int maxDelay = 0;
+            for (int delay : cfg->baseDelays) {
+                tablesPrime = tablesPrime && isPrime(delay);
+                maxDelay = std::max(maxDelay, delay);
+            }
+            tablesPrime = tablesPrime && maxDelay <= 4519;
+        }
+        for (int a = 0; a < 3; ++a) {
+            for (int b = a + 1; b < 3; ++b) {
+                tablesDistinct = tablesDistinct && !(sets[a]->baseDelays == sets[b]->baseDelays);
+            }
+        }
+        check(tablesPrime && tablesDistinct, "Room, Hall, and Plate use distinct prime delay tables within 4519");
+        check(room.earlyLevel > 0.0f && room.earlyPattern == 1 && room.stereoInput &&
+                  hall.earlyLevel > 0.0f && hall.earlyPattern == 2 && hall.stereoInput &&
+                  plate.earlyLevel > 0.0f && plate.earlyPattern == 3 && plate.stereoInput,
+              "preset spaces configure early reflections and stereo input");
+
+        ReverbConfig clampedEarly = makeHallConfig();
+        clampedEarly.earlyLevel = 99.0f;
+        clampedEarly.earlyPattern = 99;
+        clampedEarly.stereoInput = false;
+        const ReverbConfig clampedResult = clampReverbConfig(clampedEarly);
+        check(clampedResult.earlyLevel == 2.0f && clampedResult.earlyPattern == 3 && !clampedResult.stereoInput,
+              "clampReverbConfig clamps early fields and keeps stereoInput");
+        ReverbConfig diffLevel = hall;
+        diffLevel.earlyLevel += 0.1f;
+        ReverbConfig diffPattern = hall;
+        diffPattern.earlyPattern = 1;
+        ReverbConfig diffStereo = hall;
+        diffStereo.stereoInput = false;
+        check(!reverbConfigsEqual(hall, diffLevel) && !reverbConfigsEqual(hall, diffPattern) &&
+                  !reverbConfigsEqual(hall, diffStereo),
+              "reverbConfigsEqual covers earlyLevel, earlyPattern, and stereoInput");
+
+        auto renderIr = [](const ReverbConfig& cfg, float leftImpulse, float rightImpulse,
+                           std::vector<float>& outL, std::vector<float>& outR) {
+            const int frames = 24000;
+            std::vector<float> inL(static_cast<size_t>(frames), 0.0f);
+            std::vector<float> inR(static_cast<size_t>(frames), 0.0f);
+            outL.assign(static_cast<size_t>(frames), 0.0f);
+            outR.assign(static_cast<size_t>(frames), 0.0f);
+            inL[0] = leftImpulse;
+            inR[0] = rightImpulse;
+            FdnReverb16 reverb;
+            reverb.prepare(48000.0);
+            reverb.setConfig(cfg);
+            reverb.addSamples(inL.data(), inR.data(), outL.data(), outR.data(), frames);
+        };
+        auto firstArrivalMs = [](const std::vector<float>& l, const std::vector<float>& r) {
+            float peak = 0.0f;
+            for (size_t i = 0; i < l.size(); ++i) {
+                peak = std::max(peak, std::fabs(l[i]));
+                peak = std::max(peak, std::fabs(r[i]));
+            }
+            if (!(peak > 0.0f)) {
+                return 1.0e9;
+            }
+            for (size_t i = 0; i < l.size(); ++i) {
+                if (std::fabs(l[i]) >= peak * 1.0e-3f || std::fabs(r[i]) >= peak * 1.0e-3f) {
+                    return static_cast<double>(i) * 1000.0 / 48000.0;
+                }
+            }
+            return 1.0e9;
+        };
+        auto earlyEnergy = [](const std::vector<float>& l, const std::vector<float>& r) {
+            double energy = 0.0;
+            for (size_t i = 0; i < static_cast<size_t>(framesAt(48000.0, 0.030)) && i < l.size(); ++i) {
+                energy += static_cast<double>(l[i]) * l[i] + static_cast<double>(r[i]) * r[i];
+            }
+            return energy;
+        };
+        std::vector<float> roomL, roomR, plateL, plateR, hallL, hallR;
+        renderIr(room, 1.0f, 1.0f, roomL, roomR);
+        renderIr(plate, 1.0f, 1.0f, plateL, plateR);
+        renderIr(hall, 1.0f, 1.0f, hallL, hallR);
+        ReverbConfig hallLegacy = hall;
+        hallLegacy.earlyLevel = 0.0f;
+        std::vector<float> legacyAL, legacyAR, legacyBL, legacyBR;
+        renderIr(hallLegacy, 1.0f, 1.0f, legacyAL, legacyAR);
+        hallLegacy.earlyPattern = 0;
+        hallLegacy.stereoInput = false;
+        renderIr(hallLegacy, 1.0f, 1.0f, legacyBL, legacyBR);
+        const bool legacyExact = std::memcmp(legacyAL.data(), legacyBL.data(), legacyAL.size() * sizeof(float)) == 0 &&
+                                 std::memcmp(legacyAR.data(), legacyBR.data(), legacyAR.size() * sizeof(float)) == 0;
+        const double roomArrival = firstArrivalMs(roomL, roomR);
+        const double plateArrival = firstArrivalMs(plateL, plateR);
+        const double hallArrival = firstArrivalMs(hallL, hallR);
+        const double legacyArrival = firstArrivalMs(legacyAL, legacyAR);
+        check(legacyExact && legacyArrival > 20.0, "earlyLevel 0 reproduces the legacy FDN path");
+        check(roomArrival < 10.0 && plateArrival < 10.0 && hallArrival < legacyArrival - 5.0,
+              "Room and Plate early reflections arrive in single-digit ms");
+        const double roomEarly = earlyEnergy(roomL, roomR);
+        const double plateEarly = earlyEnergy(plateL, plateR);
+        const double hallEarly = earlyEnergy(hallL, hallR);
+        check(roomEarly > plateEarly && plateEarly > hallEarly, "early energy fraction differs by space");
+
+        ReverbConfig roomNoStereo = room;
+        roomNoStereo.stereoInput = false;
+        std::vector<float> leftOnlyL, leftOnlyR, rightOnlyL, rightOnlyR, monoL, monoR;
+        renderIr(room, 1.0f, 0.0f, leftOnlyL, leftOnlyR);
+        renderIr(room, 0.0f, 1.0f, rightOnlyL, rightOnlyR);
+        double diffEnergy = 0.0;
+        double refEnergy = 0.0;
+        for (size_t i = 0; i < leftOnlyL.size(); ++i) {
+            const double dl = static_cast<double>(leftOnlyL[i]) - rightOnlyL[i];
+            const double dr = static_cast<double>(leftOnlyR[i]) - rightOnlyR[i];
+            diffEnergy += dl * dl + dr * dr;
+            refEnergy += static_cast<double>(leftOnlyL[i]) * leftOnlyL[i] +
+                         static_cast<double>(leftOnlyR[i]) * leftOnlyR[i];
+        }
+        const double stereoDirectionRatio = std::sqrt(diffEnergy / std::max(refEnergy, 1.0e-30));
+        renderIr(roomNoStereo, 1.0f, 0.0f, leftOnlyL, leftOnlyR);
+        renderIr(roomNoStereo, 0.0f, 1.0f, rightOnlyL, rightOnlyR);
+        double monoDiff = 0.0;
+        for (size_t i = 0; i < leftOnlyL.size(); ++i) {
+            monoDiff = std::max(monoDiff, std::fabs(static_cast<double>(leftOnlyL[i]) - rightOnlyL[i]));
+            monoDiff = std::max(monoDiff, std::fabs(static_cast<double>(leftOnlyR[i]) - rightOnlyR[i]));
+        }
+        check(stereoDirectionRatio > 0.1 && monoDiff == 0.0,
+              "stereo input keeps L-only and R-only wet fields different while mono input stays legacy");
+        renderIr(hall, 1.0f, 1.0f, monoL, monoR);
+        renderIr(diffStereo, 1.0f, 1.0f, leftOnlyL, leftOnlyR);
+        double midDiff = 0.0;
+        double midRef = 0.0;
+        for (size_t i = 0; i < monoL.size(); ++i) {
+            midDiff = std::max(midDiff, std::fabs(static_cast<double>(monoL[i]) - leftOnlyL[i]));
+            midDiff = std::max(midDiff, std::fabs(static_cast<double>(monoR[i]) - leftOnlyR[i]));
+            midRef = std::max(midRef, std::fabs(static_cast<double>(monoL[i])));
+        }
+        check(midDiff <= midRef * 1.0e-5 + 1.0e-7, "stereo input leaves a centred mono source unchanged");
     }
 }
 

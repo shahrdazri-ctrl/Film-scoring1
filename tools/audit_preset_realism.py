@@ -315,6 +315,7 @@ def stereo_metrics(left: np.ndarray, right: np.ndarray, sr: int, start: float, e
             "decorrelation": None,
             "sideMidRatio": None,
             "monoFoldLossDb": None,
+            "monoFoldCorrelation": None,
             "lowFreqSideMidRatio": None,
         }
     el = float(np.dot(l, l))
@@ -325,6 +326,7 @@ def stereo_metrics(left: np.ndarray, right: np.ndarray, sr: int, start: float, e
             "decorrelation": None,
             "sideMidRatio": None,
             "monoFoldLossDb": None,
+            "monoFoldCorrelation": None,
             "lowFreqSideMidRatio": None,
         }
     corr = float(np.dot(l, r) / math.sqrt(el * er))
@@ -335,6 +337,13 @@ def stereo_metrics(left: np.ndarray, right: np.ndarray, sr: int, start: float, e
     side_mid = rms(side) / mid_rms if mid_rms > 1.0e-12 else None
     average_rms = math.sqrt(0.5 * (el + er) / len(l))
     mono_loss = db(mid_rms / average_rms) if average_rms > 1.0e-12 else None
+    em = float(np.dot(mid, mid))
+    if em > 1.0e-24:
+        corr_ml = max(-1.0, min(1.0, float(np.dot(mid, l) / math.sqrt(em * el))))
+        corr_mr = max(-1.0, min(1.0, float(np.dot(mid, r) / math.sqrt(em * er))))
+        mono_fold_corr = min(corr_ml, corr_mr)
+    else:
+        mono_fold_corr = None
     l_low = lowpass_fft(l, sr, 200.0)
     r_low = lowpass_fft(r, sr, 200.0)
     mid_low = 0.5 * (l_low + r_low)
@@ -346,6 +355,7 @@ def stereo_metrics(left: np.ndarray, right: np.ndarray, sr: int, start: float, e
         "decorrelation": 1.0 - corr,
         "sideMidRatio": finite_or_none(side_mid),
         "monoFoldLossDb": finite_or_none(mono_loss),
+        "monoFoldCorrelation": finite_or_none(mono_fold_corr),
         "lowFreqSideMidRatio": finite_or_none(low_side_mid),
     }
 
@@ -1171,6 +1181,136 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         },
     }
 
+    # Stage C acceptance checks: dry stereo radiation, early reflections,
+    # stereo input direction, distinct delay topology, and tuning calibration.
+    dry_stereo_rows = []
+    for preset_index in range(3):
+        probe = note_index.get((preset_index, "dry"), {})
+        notes = probe.get("notes", {})
+        for lane in ("mallet", "membrane", "pluck"):
+            entries = [(name, data) for name, data in notes.items() if name.startswith(lane + "_")]
+            correlations = [data.get("correlation") for _, data in entries]
+            mono_corrs = [data.get("monoFoldCorrelation") for _, data in entries]
+            corr_ok = bool(entries) and all(c is not None and c < 0.99 for c in correlations)
+            mono_ok = bool(entries) and all(c is not None and c >= 0.5 for c in mono_corrs)
+            numeric_corrs = [c for c in correlations if c is not None]
+            numeric_mono = [c for c in mono_corrs if c is not None]
+            dry_stereo_rows.append(
+                {
+                    "presetIndex": preset_index,
+                    "presetName": probe.get("presetName"),
+                    "lane": lane,
+                    "notes": len(entries),
+                    "maxCorrelation": finite_or_none(max(numeric_corrs)) if numeric_corrs else None,
+                    "minCorrelation": finite_or_none(min(numeric_corrs)) if numeric_corrs else None,
+                    "minMonoFoldCorrelation": finite_or_none(min(numeric_mono)) if numeric_mono else None,
+                    "pass": bool(corr_ok and mono_ok),
+                }
+            )
+    dry_stereo_ok = all(row["pass"] for row in dry_stereo_rows)
+
+    space_rows = {}
+    expected_patterns = {"Room": 1, "Plate": 3, "Hall": 2}
+    for space in ("Room", "Plate", "Hall"):
+        space_data = result["spaces"].get(space) or {}
+        both = space_data.get("both") or {}
+        stereo_input = space_data.get("stereoInput") or {}
+        config = space_data.get("config") or {}
+        stereo = both.get("stereo") or {}
+        first_arrival = both.get("firstArrivalMs")
+        early_fraction = both.get("earlyEnergyFraction0to30ms")
+        mono_corr = stereo.get("monoFoldCorrelation")
+        ratio = stereo_input.get("leftRightDifferenceRatio")
+        arrival_ok = bool(
+            first_arrival is not None
+            and (
+                (space in ("Room", "Plate") and first_arrival < 10.0)
+                or (space == "Hall" and first_arrival > 10.0)
+            )
+        )
+        config_ok = bool(
+            config.get("earlyLevel") is not None
+            and config.get("earlyLevel") > 0.0
+            and config.get("earlyPattern") == expected_patterns[space]
+            and config.get("stereoInput") is True
+            and isinstance(config.get("baseDelays"), list)
+            and len(config.get("baseDelays", [])) == 16
+        )
+        direction_ok = bool(
+            not stereo_input.get("leftRightIdentical", True)
+            and ratio is not None
+            and ratio > 0.1
+        )
+        mono_ok = bool(mono_corr is not None and mono_corr >= 0.5)
+        space_rows[space] = {
+            "firstArrivalMs": first_arrival,
+            "earlyEnergyFraction0to30ms": early_fraction,
+            "leftRightDifferenceRatio": ratio,
+            "monoFoldCorrelation": mono_corr,
+            "earlyLevel": config.get("earlyLevel"),
+            "earlyPattern": config.get("earlyPattern"),
+            "stereoInput": config.get("stereoInput"),
+            "firstArrivalPass": bool(arrival_ok),
+            "configPass": bool(config_ok),
+            "directionPass": bool(direction_ok),
+            "monoFoldPass": bool(mono_ok),
+            "pass": bool(arrival_ok and config_ok and direction_ok and mono_ok),
+        }
+    tables = {
+        space: tuple((result["spaces"].get(space) or {}).get("config", {}).get("baseDelays") or [])
+        for space in ("Room", "Plate", "Hall")
+    }
+    tables_distinct = len({tables[space] for space in tables}) == 3 and all(
+        len(tables[space]) == 16 for space in tables
+    )
+    room_early = space_rows["Room"]["earlyEnergyFraction0to30ms"]
+    plate_early = space_rows["Plate"]["earlyEnergyFraction0to30ms"]
+    hall_early = space_rows["Hall"]["earlyEnergyFraction0to30ms"]
+    early_distinct = bool(
+        room_early is not None
+        and plate_early is not None
+        and hall_early is not None
+        and room_early > plate_early + 1.0e-4
+        and plate_early > hall_early + 1.0e-4
+    )
+    spaces_ok = all(row["pass"] for row in space_rows.values()) and tables_distinct and early_distinct
+
+    tuning_rows = []
+    for probe in result["tuningProbes"]:
+        err = probe.get("errorCents")
+        tuning_rows.append(
+            {
+                "presetIndex": probe.get("presetIndex"),
+                "midi": probe.get("midi"),
+                "measuredHz": probe.get("measuredHz"),
+                "expectedHz": probe.get("expectedHz"),
+                "errorCents": err,
+                "pass": bool(err is not None and abs(err) <= 0.5),
+            }
+        )
+    tuning_ok = len(tuning_rows) == 3 and all(row["pass"] for row in tuning_rows)
+
+    result["stageCChecks"] = {
+        "dryStereo": {
+            "pass": bool(dry_stereo_ok),
+            "requiredMaxCorrelation": 0.99,
+            "requiredMinMonoFoldCorrelation": 0.5,
+            "rows": dry_stereo_rows,
+        },
+        "spaces": {
+            "pass": bool(spaces_ok),
+            "requiredFirstArrivalBelowMs": {"Room": 10.0, "Plate": 10.0},
+            "earlyFractionOrderedRoomPlateHall": bool(early_distinct),
+            "tablesDistinct": bool(tables_distinct),
+            "spaces": space_rows,
+        },
+        "tuning": {
+            "pass": bool(tuning_ok),
+            "requiredMaxAbsErrorCents": 0.5,
+            "probes": tuning_rows,
+        },
+    }
+
     output = clean_for_json(result)
     checks = output["selfChecks"]
     required_checks = (
@@ -1186,6 +1326,10 @@ def analyze_directory(probe_dir: Path, out_path: Path):
     failed_stage_b = [name for name, row in stage_b.items() if not row.get("pass")]
     if failed_stage_b:
         raise SystemExit("Stage B check failed: " + ", ".join(failed_stage_b))
+    stage_c = output["stageCChecks"]
+    failed_stage_c = [name for name, row in stage_c.items() if not row.get("pass")]
+    if failed_stage_c:
+        raise SystemExit("Stage C check failed: " + ", ".join(failed_stage_c))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # allow_nan=False makes strict JSON a hard requirement.
     text = json.dumps(output, indent=2, allow_nan=False) + "\n"
@@ -1208,6 +1352,14 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         stage_b["macroCoverage"]["pass"],
         "preset identity",
         stage_b["presetIdentity"]["pass"],
+    )
+    print(
+        "Stage C checks: dry stereo",
+        stage_c["dryStereo"]["pass"],
+        "spaces",
+        stage_c["spaces"]["pass"],
+        "tuning",
+        stage_c["tuning"]["pass"],
     )
     return output
 

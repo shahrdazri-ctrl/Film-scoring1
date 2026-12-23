@@ -31,6 +31,8 @@ void FeltPianoVoice::prepare(double sampleRate) {
     twinBank_ = ModalBank{};
     body_.prepare(sampleRate_);
     body_.configure(kPianoBody, static_cast<int>(sizeof(kPianoBody) / sizeof(kPianoBody[0])), 0.125f);
+    twinBody_.prepare(sampleRate_);
+    twinBody_.configure(kPianoBody, static_cast<int>(sizeof(kPianoBody) / sizeof(kPianoBody[0])), 0.125f);
     active_ = false;
     releasing_ = false;
     hammerActive_ = false;
@@ -84,8 +86,10 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     ageSamples_ = 0;
     velocity_ = std::clamp(velocity, 0.001f, 1.0f);
     releaseGain_ = 1.0f;
-    body_.configure(kPianoBody, static_cast<int>(sizeof(kPianoBody) / sizeof(kPianoBody[0])),
-                    clampf(params.bodyMix, 0.0f, 1.0f));
+    const float bodyMix = clampf(params.bodyMix, 0.0f, 1.0f);
+    const int bodyCount = static_cast<int>(sizeof(kPianoBody) / sizeof(kPianoBody[0]));
+    body_.configure(kPianoBody, bodyCount, bodyMix);
+    twinBody_.configure(kPianoBody, bodyCount, bodyMix);
 
     const double sr = sampleRate_;
     const double octaveStretchCents = clampd(static_cast<double>(params.octaveStretchCents), -50.0, 50.0);
@@ -350,6 +354,9 @@ void FeltPianoVoice::addSamples(float* left, float* right, int frames) {
             }
             if (twin) {
                 twinBank_.renderBlock(twinTmp, n);
+                for (int i = 0; i < n; ++i) {
+                    twinTmp[i] = twinBody_.process(twinTmp[i]);
+                }
             }
             for (int i = 0; i < n; ++i) {
                 // The explicit +0.0f keeps the general path's signed-zero
@@ -385,7 +392,7 @@ void FeltPianoVoice::addSamples(float* left, float* right, int frames) {
     for (int i = 0; i < frames; ++i) {
             // Main string group first, through the driven soundboard resonances.
             float mainSample = body_.process(bank_.processSample());
-            float twinSample = twinActive_ ? twinBank_.processSample() : 0.0f;
+            float twinSample = twinActive_ ? twinBody_.process(twinBank_.processSample()) : 0.0f;
 
             float attackGain = 1.0f;
             if (attackRemaining_ > 0) {

@@ -72,6 +72,7 @@ private:
     ModalBank bank_{};
     ModalBank twinBank_{};
     BodyResonator body_{};
+    BodyResonator twinBody_{};
     double sampleRate_ = 48000.0;
     double pitchRatio_ = 1.0;
 

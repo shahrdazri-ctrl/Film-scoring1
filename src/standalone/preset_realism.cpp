@@ -288,7 +288,11 @@ void writeReverbJson(std::ostream& out, const ReverbConfig& config) {
         << ", \"modulationRateHz\": " << harness::jsonNumber(config.modulationRateHz)
         << ", \"lowCutHz\": " << harness::jsonNumber(config.lowCutHz)
         << ", \"inputGain\": " << harness::jsonNumber(config.inputGain)
-        << ", \"outputGain\": " << harness::jsonNumber(config.outputGain) << ", \"baseDelays\": [";
+        << ", \"outputGain\": " << harness::jsonNumber(config.outputGain)
+        << ", \"earlyLevel\": " << harness::jsonNumber(config.earlyLevel)
+        << ", \"earlyPattern\": " << config.earlyPattern
+        << ", \"stereoInput\": " << (config.stereoInput ? "true" : "false")
+        << ", \"baseDelays\": [";
     for (size_t i = 0; i < config.baseDelays.size(); ++i) {
         out << (i ? ", " : "") << config.baseDelays[i];
     }
@@ -450,7 +454,13 @@ int main(int argc, char** argv) {
         probe.tailSeconds = 0.2;
         probe.expectedHz = tuningFrequencyHz(preset.tuning, 69);
         probe.expectedCentsOffset = tuningCentsOffset(preset.tuning, 69);
-        engine.applyPreset(probePreset(presetIndex, false), 0.0);
+        // Calibration probe isolates the tuned fundamental: unison twins and
+        // hammer noise are disabled so beating cannot bias the pitch estimate.
+        EnginePreset tuningPreset = probePreset(presetIndex, false);
+        tuningPreset.piano.unisonLevelScale = 0.0f;
+        tuningPreset.piano.hammerNoise = false;
+        tuningPreset.piano.twinPhaseRandom = 0.0f;
+        engine.applyPreset(tuningPreset, 0.0);
         engine.reset();
         std::vector<float> outL;
         std::vector<float> outR;
