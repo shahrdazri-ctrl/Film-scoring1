@@ -587,7 +587,9 @@ bool reverbConfigsEqual(const ReverbConfig& a, const ReverbConfig& b) {
            nearlyEqual(a.preDelaySeconds, b.preDelaySeconds) && nearlyEqual(a.diffusion, b.diffusion) &&
            nearlyEqual(a.modulationDepthMs, b.modulationDepthMs) &&
            nearlyEqual(a.modulationRateHz, b.modulationRateHz) && nearlyEqual(a.lowCutHz, b.lowCutHz) &&
-           nearlyEqual(a.inputGain, b.inputGain) && nearlyEqual(a.outputGain, b.outputGain);
+           nearlyEqual(a.inputGain, b.inputGain) && nearlyEqual(a.outputGain, b.outputGain) &&
+           nearlyEqual(a.earlyLevel, b.earlyLevel) && a.earlyPattern == b.earlyPattern &&
+           a.stereoInput == b.stereoInput;
 }
 
 } // namespace proto

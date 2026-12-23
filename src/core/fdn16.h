@@ -24,6 +24,11 @@ struct ReverbConfig {
     float lowCutHz = 110.0f;          // input high-pass corner
     float inputGain = 0.25f;
     float outputGain = 1.0f;
+    // Procedural early reflections and stereo input. The neutral defaults
+    // (0 / 0 / false) select the bit-exact legacy FDN path for A/B tests.
+    float earlyLevel = 0.0f;   // 0 disables the early-reflection path
+    int earlyPattern = 0;      // 0 = none, 1 = short room, 2 = sparse hall, 3 = dense plate
+    bool stereoInput = false;  // inject mid/side rows to keep source direction
     // Note: custom baseDelays are clamped in prepare()/configureDerived() so
     // the effective delay (base plus LFO swing) stays in [2, stride-2] for the
     // current sample rate, size, and modulation depth.
@@ -77,8 +82,16 @@ public:
     std::size_t memoryBytes() const;
 
 private:
+    struct EarlyTap {
+        int delaySamples = 0;
+        float gainL = 0.0f;
+        float gainR = 0.0f;
+        float sideL = 0.0f;
+        float sideR = 0.0f;
+    };
     void configureDerived();
     void clearState();
+    void addSamplesLegacy(const float* inL, const float* inR, float* wetL, float* wetR, int frames);
 
     double sampleRate_ = 48000.0;
     ReverbConfig config_{};
@@ -113,6 +126,22 @@ private:
     std::array<float, 2048> sineTable_{};
     int inputFadeRemaining_ = 0;
     int inputFadeTotal_ = 1;
+
+    // Stereo pre-delay / high-pass side state (used when stereoInput is true).
+    std::vector<float> preSideRing_{};
+    int preSideSize_ = 1;
+    int preSidePos_ = 0;
+    int preSideDelaySamples_ = 0;
+    float hpSideState_ = 0.0f;
+
+    // Procedural early reflections.
+    std::vector<float> earlyMid_{};
+    std::vector<float> earlySide_{};
+    int earlySize_ = 1;
+    int earlyPos_ = 0;
+    std::array<EarlyTap, 16> earlyTaps_{};
+    int earlyTapCount_ = 0;
+    float earlyLevel_ = 0.0f;
 };
 
 } // namespace proto
