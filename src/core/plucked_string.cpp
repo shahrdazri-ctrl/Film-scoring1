@@ -351,7 +351,7 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     const double angle = (pan + 1.0) * kPi * 0.25;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
-    radSideGain_ = static_cast<float>(0.90 * spread);
+    radSideGain_ = static_cast<float>(1.60 * spread);
     radHpCoeff_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 280.0 / sr));
     radHpState_ = 0.0f;
 

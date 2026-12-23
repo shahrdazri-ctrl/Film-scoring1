@@ -626,8 +626,13 @@ void testRealismFeatures() {
         const double neutralCorr = correlation(nl, nr);
         const double wideCorr = correlation(wl, wr);
         const double monoRatio = monoEnergy(wl, wr) / std::max(monoEnergy(nl, nr), 1.0e-30);
+        PluckedStringParams hall{};
+        hall.stereoSpread = 0.15f;
+        std::vector<float> hl, hr;
+        renderPluck(hall, hl, hr);
+        const double hallCorr = correlation(hl, hr);
         check(countNonFinite(wl, wr) == 0 && neutralCorr > 0.9999 && wideCorr < 0.99 &&
-                  monoRatio > 0.5 && monoRatio < 2.0,
+                  hallCorr < 0.99 && monoRatio > 0.5 && monoRatio < 2.0,
               "pluck stereoSpread adds dry radiation while mono sum stays close");
         PluckedStringVoice probe;
         probe.prepare(48000.0);
