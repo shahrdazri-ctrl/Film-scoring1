@@ -223,6 +223,10 @@ public:
 
     // Frequency that configure() used, or 0 if the mode was rejected.
     double modeFrequency(int index) const;
+    // Per-mode stereo side weight set through setSideGains().
+    double sideWeight(int index) const {
+        return (index >= 0 && index < modeCount_) ? sideGain_[static_cast<size_t>(index)] : 0.0;
+    }
 
     // Live pitch retune. Scales every mode frequency by ratio relative to the
     // frequencies passed to configure(). The resonator state (y1_, y2_) is

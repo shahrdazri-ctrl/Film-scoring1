@@ -321,6 +321,50 @@ void testFeltPiano() {
                   std::fabs(centsBetween(stretchHz, expectedStretch)) < 2.0,
               "piano optional octave stretch moves the fundamental by the design cents");
     }
+    {
+        // Twin-bearing piano voices pass through the twin soundboard body; the
+        // body mix must change the rendered twin colour without breaking
+        // determinism or finiteness.
+        auto renderVoice = [](const FeltPianoParams& params, std::vector<float>& l,
+                              std::vector<float>& r) {
+            FeltPianoVoice voice;
+            voice.prepare(48000.0);
+            voice.start(11, 60, 0.8f, params);
+            const int totalFrames = static_cast<int>(framesAt(48000.0, 0.4));
+            l.assign(static_cast<size_t>(totalFrames), 0.0f);
+            r.assign(static_cast<size_t>(totalFrames), 0.0f);
+            for (int pos = 0; pos < totalFrames; pos += 128) {
+                voice.addSamples(l.data() + pos, r.data() + pos,
+                                 std::min(128, totalFrames - pos));
+            }
+            check(voice.twinModeCount() == 8, "default piano carries 8 twin modes");
+        };
+        FeltPianoParams dryBody{};
+        dryBody.hammerNoise = false;
+        dryBody.bodyMix = 0.0f;
+        dryBody.twinPhaseRandom = 0.5f;
+        FeltPianoParams coloured = dryBody;
+        coloured.bodyMix = 0.6f;
+        std::vector<float> dryL, dryR, bodyL, bodyR, repeatL, repeatR;
+        renderVoice(dryBody, dryL, dryR);
+        renderVoice(coloured, bodyL, bodyR);
+        renderVoice(coloured, repeatL, repeatR);
+        double diffEnergy = 0.0;
+        double refEnergy = 0.0;
+        for (size_t i = 0; i < dryL.size(); ++i) {
+            const double dl = static_cast<double>(bodyL[i]) - static_cast<double>(dryL[i]);
+            const double dr = static_cast<double>(bodyR[i]) - static_cast<double>(dryR[i]);
+            diffEnergy += dl * dl + dr * dr;
+            refEnergy += static_cast<double>(bodyL[i]) * bodyL[i] +
+                         static_cast<double>(bodyR[i]) * bodyR[i];
+        }
+        const bool bodyExact =
+            std::memcmp(bodyL.data(), repeatL.data(), bodyL.size() * sizeof(float)) == 0 &&
+            std::memcmp(bodyR.data(), repeatR.data(), bodyR.size() * sizeof(float)) == 0;
+        const double relativeDiff = std::sqrt(diffEnergy / std::max(refEnergy, 1.0e-30));
+        check(countNonFinite(bodyL, bodyR) == 0 && bodyExact && relativeDiff > 0.01 && relativeDiff < 2.0,
+              "piano twin body colour changes the output deterministically");
+    }
 }
 
 void testPercussionAndPluckBasics() {
@@ -498,6 +542,55 @@ void testRealismFeatures() {
               "membrane live retune updates modal bank and target");
     }
     {
+        // Verified circular-membrane Bessel-zero ratios, with only the eight
+        // non-radial doublets split. Radial m = 0 modes stay single and unsplit.
+        struct ExpectedMembraneMode {
+            double ratio;
+            double split;
+            bool radial;
+        };
+        const ExpectedMembraneMode expected[16] = {
+            {1.000000, 0.0000, true},  {1.593341, 0.0045, false}, {2.135549, 0.0060, false},
+            {2.295417, 0.0000, true},  {2.653066, 0.0035, false}, {2.917295, 0.0050, false},
+            {3.155465, 0.0070, false}, {3.500147, 0.0040, false}, {3.598485, 0.0000, true},
+            {3.647451, 0.0055, false}, {4.058932, 0.0042, false}, {4.131738, 0.0000, false},
+            {4.230439, 0.0000, false}, {4.601045, 0.0000, false}, {4.610052, 0.0000, false},
+            {4.831885, 0.0000, false}};
+        MembraneVoice probe;
+        probe.prepare(48000.0);
+        MembraneParams probeParams{};
+        probe.start(1, 48, 0.75f, probeParams);
+        int expectedIndex = 0;
+        int splitCount = 0;
+        bool ratiosMatch = true;
+        bool splitFlagsMatch = true;
+        bool radialUnsplit = true;
+        for (int k = 0; k < 16; ++k) {
+            const ExpectedMembraneMode& mode = expected[k];
+            ratiosMatch = ratiosMatch &&
+                          std::fabs(probe.modalModeRatio(expectedIndex) - mode.ratio) < 1.0e-5;
+            splitFlagsMatch = splitFlagsMatch && !probe.modalModeIsSide(expectedIndex);
+            if (mode.radial) {
+                // A radial mode must be followed by the next base mode, never
+                // by a split partner.
+                radialUnsplit = radialUnsplit &&
+                                (k == 15 || std::fabs(probe.modalModeRatio(expectedIndex + 1) -
+                                                      expected[k + 1].ratio) < 1.0e-5);
+            } else if (mode.split > 0.0) {
+                ++expectedIndex;
+                const double twinRatio = mode.ratio * (1.0 + mode.split);
+                ratiosMatch = ratiosMatch &&
+                              std::fabs(probe.modalModeRatio(expectedIndex) - twinRatio) < 1.0e-5;
+                splitFlagsMatch = splitFlagsMatch && probe.modalModeIsSide(expectedIndex);
+                ++splitCount;
+            }
+            ++expectedIndex;
+        }
+        check(probe.modalModeCount() == 24 && expectedIndex == 24 && splitCount == 8 &&
+                  ratiosMatch && splitFlagsMatch && radialUnsplit,
+              "membrane uses Bessel-zero ratios and splits only non-radial doublets");
+    }
+    {
         auto correlation = [](const std::vector<float>& l, const std::vector<float>& r) {
             const size_t a = static_cast<size_t>(framesAt(48000.0, 0.03));
             double dot = 0.0, el = 0.0, er = 0.0;
@@ -550,11 +643,11 @@ void testRealismFeatures() {
         const double malletMonoRatio = monoEnergy(m1l, m1r) / std::max(monoEnergy(m0l, m0r), 1.0e-30);
         const double membraneMonoRatio = monoEnergy(n1l, n1r) / std::max(monoEnergy(n0l, n0r), 1.0e-30);
         check(countNonFinite(m1l, m1r) == 0 && correlation(m0l, m0r) > 0.9999 &&
-                  correlation(m1l, m1r) < 0.99 && malletMonoRatio > 0.5 && malletMonoRatio < 2.0,
-              "mallet doublet routing widens the dry image with neutral mono");
+                  correlation(m1l, m1r) < 0.99 && malletMonoRatio > 0.98 && malletMonoRatio < 1.02,
+              "mallet doublet routing widens the dry image with mono-neutral level");
         check(countNonFinite(n1l, n1r) == 0 && correlation(n0l, n0r) > 0.9999 &&
-                  correlation(n1l, n1r) < 0.99 && membraneMonoRatio > 0.5 && membraneMonoRatio < 2.0,
-              "membrane doublet routing widens the dry image with neutral mono");
+                  correlation(n1l, n1r) < 0.99 && membraneMonoRatio > 0.98 && membraneMonoRatio < 1.02,
+              "membrane doublet routing widens the dry image with mono-neutral level");
     }
     {
         PluckedStringVoice voice;
@@ -1026,6 +1119,16 @@ void testReverb() {
         const ReverbConfig clampedResult = clampReverbConfig(clampedEarly);
         check(clampedResult.earlyLevel == 2.0f && clampedResult.earlyPattern == 3 && !clampedResult.stereoInput,
               "clampReverbConfig clamps early fields and keeps stereoInput");
+        ReverbConfig longStereo = room;
+        longStereo.stereoInput = true;
+        longStereo.preDelaySeconds = 0.12f;
+        const ReverbConfig clampedLongStereo = clampReverbConfig(longStereo);
+        ReverbConfig longMono = longStereo;
+        longMono.stereoInput = false;
+        const ReverbConfig clampedLongMono = clampReverbConfig(longMono);
+        check(std::fabs(clampedLongStereo.preDelaySeconds - 0.040f) < 1.0e-7f &&
+                  std::fabs(clampedLongMono.preDelaySeconds - 0.12f) < 1.0e-7f,
+              "stereo input clamps pre-delay to the 40 ms side ring while mono keeps 190 ms");
         ReverbConfig diffLevel = hall;
         diffLevel.earlyLevel += 0.1f;
         ReverbConfig diffPattern = hall;

@@ -197,6 +197,7 @@ struct ChordProbeFile {
 
 struct TuningProbe {
     std::string file;
+    std::string fullFile;
     std::string presetName;
     std::string tuning;
     int presetIndex = 0;
@@ -467,6 +468,19 @@ int main(int argc, char** argv) {
         renderSingleNote(engine, kLanePiano, probe.midi, probe.velocity, probe.holdSeconds,
                          probe.tailSeconds, outL, outR, probe.startSeconds);
         writeFile(probe.file, outL, outR);
+
+        // Diagnostic only: the full shipped preset sound (twins and hammer
+        // noise enabled) so the analyzer can report beating-induced bias
+        // separately from the isolated calibration probe above.
+        probe.fullFile = "preset" + std::to_string(presetIndex) + "_tuning_full.wav";
+        engine.applyPreset(probePreset(presetIndex, false), 0.0);
+        engine.reset();
+        std::vector<float> fullL;
+        std::vector<float> fullR;
+        double fullStart = 0.0;
+        renderSingleNote(engine, kLanePiano, probe.midi, probe.velocity, probe.holdSeconds,
+                         probe.tailSeconds, fullL, fullR, fullStart);
+        writeFile(probe.fullFile, fullL, fullR);
         tuningProbes.push_back(probe);
     }
 
@@ -711,6 +725,7 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < tuningProbes.size(); ++i) {
         const TuningProbe& p = tuningProbes[i];
         meta << "    {\"file\": " << harness::jsonString(p.file)
+             << ", \"fullFile\": " << harness::jsonString(p.fullFile)
              << ", \"presetIndex\": " << p.presetIndex
              << ", \"presetName\": " << harness::jsonString(p.presetName)
              << ", \"tuning\": " << harness::jsonString(p.tuning) << ", \"lane\": \"piano\""

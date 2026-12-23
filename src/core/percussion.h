@@ -143,6 +143,15 @@ public:
 
     void addSamples(float* left, float* right, int frames);
     int modalModeCount() const { return bank_.modeCount(); }
+    // Diagnostics for the gate harness: base configured frequency ratio to f0
+    // and whether the mode is a split doublet partner routed to the side sum.
+    double modalModeRatio(int index) const {
+        if (!active_ || index < 0 || index >= bank_.modeCount()) {
+            return 0.0;
+        }
+        return bank_.modeFrequency(index) / midiToHz(static_cast<double>(midi_));
+    }
+    bool modalModeIsSide(int index) const { return bank_.sideWeight(index) > 0.5; }
     // Heap bytes outside this object; inline storage is counted by PolyInstrument.
     std::size_t memoryBytes() const { return 0; }
 

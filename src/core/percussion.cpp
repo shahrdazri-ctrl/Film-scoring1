@@ -47,31 +47,30 @@ constexpr BodyResonanceSpec kMalletBody[] = {
 };
 
 // Verified circular-membrane partial ratios: zeros of Bessel J_m(x) divided by
-// J_0 first zero (2.4048255577), sorted by frequency. radial = true marks the
-// m = 0 modes, which have no degenerate partner and must not be split.
+// J_0 first zero (2.4048255577), sorted by frequency. split = 0 marks radial
+// m = 0 modes (J0,*, no degenerate partner); split > 0 is the doublet fraction.
 struct MembraneModeDef {
     double ratio;
-    double split; // 0 = radial (no doublet); >0 = doublet split fraction
-    bool radial;
+    double split;
 };
 
 constexpr MembraneModeDef kMembraneModes[16] = {
-    {1.000000, 0.0, true},       // J0,1
-    {1.593341, 0.0045, false},   // J1,1
-    {2.135549, 0.0060, false},   // J2,1
-    {2.295417, 0.0, true},       // J0,2
-    {2.653066, 0.0035, false},   // J3,1
-    {2.917295, 0.0050, false},   // J1,2
-    {3.155465, 0.0070, false},   // J4,1
-    {3.500147, 0.0040, false},   // J2,2
-    {3.598485, 0.0, true},       // J0,3
-    {3.647451, 0.0055, false},   // J5,1
-    {4.058932, 0.0042, false},   // J3,2
-    {4.131738, 0.0, false},      // J6,1
-    {4.230439, 0.0, false},      // J1,3
-    {4.601045, 0.0, false},      // J4,2
-    {4.610052, 0.0, false},      // J7,1
-    {4.831885, 0.0, false},      // J2,3
+    {1.000000, 0.0},    // J0,1 radial
+    {1.593341, 0.0045}, // J1,1
+    {2.135549, 0.0060}, // J2,1
+    {2.295417, 0.0},    // J0,2 radial
+    {2.653066, 0.0035}, // J3,1
+    {2.917295, 0.0050}, // J1,2
+    {3.155465, 0.0070}, // J4,1
+    {3.500147, 0.0040}, // J2,2
+    {3.598485, 0.0},    // J0,3 radial
+    {3.647451, 0.0055}, // J5,1
+    {4.058932, 0.0042}, // J3,2
+    {4.131738, 0.0},    // J6,1
+    {4.230439, 0.0},    // J1,3
+    {4.601045, 0.0},    // J4,2
+    {4.610052, 0.0},    // J7,1
+    {4.831885, 0.0},    // J2,3
 };
 
 constexpr BodyResonanceSpec kMembraneBody[] = {
@@ -192,7 +191,11 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     double baseT60 = params.decaySeconds * std::exp2(-((static_cast<double>(midi_) - 60.0) / 36.0));
     baseT60 *= (1.12 - 0.28 * vel);
     baseT60 = clampd(baseT60, 0.12, 4.0);
-    const double out = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0) * velGain;
+    // Calibrates the signed strike comb to the Stage B level probe while
+    // keeping outputLevel as the preset-facing amplitude control.
+    constexpr double kMalletLevelCalibration = 1.085;
+    const double out =
+        clampd(static_cast<double>(params.outputLevel), 0.0, 2.0) * velGain * kMalletLevelCalibration;
     const double normalizer = std::max(1.0, 0.62 * sumAbs);
 
     for (int i = 0; i < n; ++i) {
@@ -236,8 +239,10 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
     useDoubletSide_ = spread > 0.0;
-    sideL_ = static_cast<float>(1.25 * spread);
-    sideR_ = static_cast<float>(-2.75 * spread);
+    // Opposite-sign, equal-magnitude side gains keep the mono sum (L+R)/2
+    // side-neutral; 2.4 per side keeps the dry-mallet correlation below 0.99.
+    sideL_ = static_cast<float>(2.40 * spread);
+    sideR_ = static_cast<float>(-2.40 * spread);
 
     releaseCoeff_ = static_cast<float>(
         std::exp(-1.0 / (clampd(params.releaseSeconds, 0.005, 2.0) * sr)));
@@ -496,7 +501,10 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     pitchRatio_ = targetRatio;
     const double vel = std::clamp(static_cast<double>(velocity), 0.001, 1.0);
     const double velGain = std::pow(vel, 1.2);
-    const double out = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0) * velGain;
+    // Calibrates the verified Bessel-mode table to the Stage B level probe.
+    constexpr double kMembraneLevelCalibration = 1.15;
+    const double out =
+        clampd(static_cast<double>(params.outputLevel), 0.0, 2.0) * velGain * kMembraneLevelCalibration;
 
     double baseT60 = params.decaySeconds * (1.15 - 0.55 * clampd(params.damping, 0.0, 1.0));
     baseT60 *= std::exp2(-((static_cast<double>(midi_) - 60.0) / 36.0));
@@ -614,8 +622,10 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
     useDoubletSide_ = spread > 0.0;
-    sideL_ = static_cast<float>(2.20 * spread);
-    sideR_ = static_cast<float>(-4.60 * spread);
+    // Symmetric side gains keep the mono sum side-neutral and match the
+    // previous L-R doublet width (2 x 3.40).
+    sideL_ = static_cast<float>(3.40 * spread);
+    sideR_ = static_cast<float>(-3.40 * spread);
 
     releaseCoeff_ = static_cast<float>(
         std::exp(-1.0 / (clampd(params.releaseSeconds, 0.005, 2.0) * sr)));

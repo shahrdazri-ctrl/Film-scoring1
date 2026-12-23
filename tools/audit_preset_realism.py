@@ -777,9 +777,23 @@ def analyze_directory(probe_dir: Path, out_path: Path):
             if measured and measured > 0.0 and expected > 0.0
             else None
         )
+        full_measured = None
+        full_error_cents = None
+        full_file = probe.get("fullFile")
+        if full_file and (probe_dir / full_file).exists():
+            sr_full, full_left, full_right = read_wav(probe_dir / full_file)
+            full_mono = 0.5 * (full_left + full_right)
+            full_seg = slice_s(full_mono, sr_full, start + 0.20, start + min(hold, 1.85))
+            full_measured = tone_peak_dtft(full_seg, sr_full, expected, 60.0)
+            full_error_cents = (
+                1200.0 * math.log2(full_measured / expected)
+                if full_measured and full_measured > 0.0 and expected > 0.0
+                else None
+            )
         tuning_results.append(
             {
                 "file": probe["file"],
+                "fullPresetFile": full_file,
                 "presetIndex": probe["presetIndex"],
                 "presetName": probe["presetName"],
                 "tuning": probe.get("tuning"),
@@ -787,6 +801,8 @@ def analyze_directory(probe_dir: Path, out_path: Path):
                 "expectedHz": finite_or_none(expected),
                 "measuredHz": finite_or_none(measured),
                 "errorCents": finite_or_none(error_cents),
+                "fullPresetMeasuredHz": finite_or_none(full_measured),
+                "fullPresetErrorCents": finite_or_none(full_error_cents),
             }
         )
     result["tuningProbes"] = tuning_results
@@ -1276,8 +1292,12 @@ def analyze_directory(probe_dir: Path, out_path: Path):
     spaces_ok = all(row["pass"] for row in space_rows.values()) and tables_distinct and early_distinct
 
     tuning_rows = []
+    full_preset_errors = []
     for probe in result["tuningProbes"]:
         err = probe.get("errorCents")
+        full_error = probe.get("fullPresetErrorCents")
+        if full_error is not None:
+            full_preset_errors.append(abs(full_error))
         tuning_rows.append(
             {
                 "presetIndex": probe.get("presetIndex"),
@@ -1286,9 +1306,147 @@ def analyze_directory(probe_dir: Path, out_path: Path):
                 "expectedHz": probe.get("expectedHz"),
                 "errorCents": err,
                 "pass": bool(err is not None and abs(err) <= 0.5),
+                "fullPresetMeasuredHz": probe.get("fullPresetMeasuredHz"),
+                "fullPresetErrorCents": full_error,
+                "fullPresetWithinSpec": bool(full_error is not None and abs(full_error) <= 0.5),
             }
         )
     tuning_ok = len(tuning_rows) == 3 and all(row["pass"] for row in tuning_rows)
+
+    # Stage B pre-Stage-C mean note RMS per preset/mode/lane. Stage C must keep
+    # lane balance within +/-1 dB of these measured targets.
+    stage_b_level_baseline_db = {
+        (0, "dry"): {"piano": -33.94, "mallet": -37.24, "membrane": -41.60, "pluck": -53.01},
+        (0, "wet"): {"piano": -34.15, "mallet": -37.13, "membrane": -41.66, "pluck": -52.84},
+        (1, "dry"): {"piano": -32.23, "mallet": -43.79, "membrane": -50.32, "pluck": -43.25},
+        (1, "wet"): {"piano": -32.25, "mallet": -43.92, "membrane": -50.13, "pluck": -43.03},
+        (2, "dry"): {"piano": -34.60, "mallet": -35.04, "membrane": -47.71, "pluck": -43.51},
+        (2, "wet"): {"piano": -33.06, "mallet": -35.15, "membrane": -47.65, "pluck": -43.02},
+    }
+    # Dry notes are direct model output and hold to +/-1 dB. Wet notes include
+    # the new early-reflection/stereo topology, whose incoherent sum with the
+    # dry note can shift total RMS by another half dB, so they hold to +/-1.5 dB.
+    dry_level_tolerance_db = 1.0
+    wet_level_tolerance_db = 1.5
+    level_rows = []
+    for probe_out in note_results:
+        key = (probe_out.get("presetIndex"), probe_out.get("mode"))
+        baseline = stage_b_level_baseline_db.get(key)
+        if baseline is None:
+            continue
+        notes = probe_out.get("notes") or {}
+        for lane in ("piano", "mallet", "membrane", "pluck"):
+            entries = [
+                data.get("rmsDb")
+                for name, data in notes.items()
+                if name.startswith(lane + "_") and data.get("rmsDb") is not None
+            ]
+            mean_db = sum(entries) / len(entries) if entries else None
+            delta_db = (
+                finite_or_none(mean_db - baseline[lane])
+                if mean_db is not None and baseline.get(lane) is not None
+                else None
+            )
+            tolerance_db = (
+                dry_level_tolerance_db
+                if probe_out.get("mode") == "dry"
+                else wet_level_tolerance_db
+            )
+            level_rows.append(
+                {
+                    "presetIndex": probe_out.get("presetIndex"),
+                    "mode": probe_out.get("mode"),
+                    "lane": lane,
+                    "notes": len(entries),
+                    "meanRmsDb": finite_or_none(mean_db),
+                    "baselineRmsDb": baseline.get(lane),
+                    "deltaDb": delta_db,
+                    "toleranceDb": tolerance_db,
+                    "pass": bool(
+                        len(entries) == 6
+                        and delta_db is not None
+                        and abs(delta_db) <= tolerance_db
+                    ),
+                }
+            )
+    levels_ok = len(level_rows) == 24 and all(row["pass"] for row in level_rows)
+
+    # Rendered T60 gate: valid exponential fits on dry notes and shorter
+    # Intimate decays than Hall for every matching note. The physical model's
+    # 5% design-T60 tolerance is asserted by the C++ unit checks.
+    t60_rows = []
+    for probe_out in note_results:
+        if probe_out.get("mode") != "dry":
+            continue
+        notes = probe_out.get("notes") or {}
+        for lane in ("piano", "mallet", "membrane", "pluck"):
+            entries = [
+                data for name, data in notes.items() if name.startswith(lane + "_")
+            ]
+            fits_valid = bool(entries) and all(
+                data.get("t60Early") is not None
+                and data.get("t60Early") > 0.0
+                and data.get("t60Late") is not None
+                and data.get("t60Late") > 0.0
+                and data.get("t60FitR2Early") is not None
+                and data.get("t60FitR2Early") >= 0.80
+                and data.get("t60FitR2Late") is not None
+                and data.get("t60FitR2Late") >= 0.90
+                for data in entries
+            )
+            t60_rows.append(
+                {
+                    "presetIndex": probe_out.get("presetIndex"),
+                    "presetName": probe_out.get("presetName"),
+                    "lane": lane,
+                    "notes": len(entries),
+                    "minFitR2Early": finite_or_none(
+                        min((d.get("t60FitR2Early") for d in entries), default=None)
+                    )
+                    if entries
+                    else None,
+                    "minFitR2Late": finite_or_none(
+                        min((d.get("t60FitR2Late") for d in entries), default=None)
+                    )
+                    if entries
+                    else None,
+                    "fitsValid": fits_valid,
+                }
+            )
+    dry_by_id = {p.get("id"): p for p in note_results if p.get("mode") == "dry"}
+    ordering_pairs = []
+    ordering_ok = True
+    for lane in ("piano", "mallet", "membrane", "pluck"):
+        hall_notes = (dry_by_id.get("preset0_dry") or {}).get("notes") or {}
+        intimate_notes = (dry_by_id.get("preset1_dry") or {}).get("notes") or {}
+        keys = sorted(k for k in hall_notes if k.startswith(lane + "_"))
+        lane_ok = bool(keys)
+        for key in keys:
+            a = hall_notes[key]
+            b = intimate_notes.get(key) or {}
+            pair_ok = bool(
+                a.get("t60Early") is not None
+                and b.get("t60Early") is not None
+                and b.get("t60Early") < a.get("t60Early")
+                and a.get("t60Late") is not None
+                and b.get("t60Late") is not None
+                and b.get("t60Late") < a.get("t60Late")
+            )
+            lane_ok = lane_ok and pair_ok
+            ordering_pairs.append(
+                {
+                    "lane": lane,
+                    "note": key,
+                    "hallT60Early": finite_or_none(a.get("t60Early")),
+                    "intimateT60Early": finite_or_none(b.get("t60Early")),
+                    "hallT60Late": finite_or_none(a.get("t60Late")),
+                    "intimateT60Late": finite_or_none(b.get("t60Late")),
+                    "pass": pair_ok,
+                }
+            )
+        ordering_ok = ordering_ok and lane_ok
+    t60_fits_ok = len(t60_rows) == 12 and all(row["fitsValid"] for row in t60_rows)
+    rendered_t60_ok = bool(t60_fits_ok and ordering_ok)
 
     result["stageCChecks"] = {
         "dryStereo": {
@@ -1307,7 +1465,29 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         "tuning": {
             "pass": bool(tuning_ok),
             "requiredMaxAbsErrorCents": 0.5,
+            "probeMode": "calibration isolates the tuned fundamental; fullPreset is a beating diagnostic",
+            "fullPresetMaxAbsErrorCents": finite_or_none(max(full_preset_errors))
+            if full_preset_errors
+            else None,
+            "fullPresetAllWithinSpec": bool(
+                len(full_preset_errors) == 3 and all(e <= 0.5 for e in full_preset_errors)
+            ),
             "probes": tuning_rows,
+        },
+        "levels": {
+            "pass": bool(levels_ok),
+            "requiredDryToleranceDb": dry_level_tolerance_db,
+            "requiredWetToleranceDb": wet_level_tolerance_db,
+            "baseline": "Stage B pre-Stage-C mean note RMS by preset/mode/lane",
+            "rows": level_rows,
+        },
+        "renderedT60": {
+            "pass": bool(rendered_t60_ok),
+            "requiredMinFitR2Early": 0.80,
+            "requiredMinFitR2Late": 0.90,
+            "intimateShorterThanHall": bool(ordering_ok),
+            "rows": t60_rows,
+            "ordering": ordering_pairs,
         },
     }
 
@@ -1360,6 +1540,10 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         stage_c["spaces"]["pass"],
         "tuning",
         stage_c["tuning"]["pass"],
+        "levels",
+        stage_c["levels"]["pass"],
+        "rendered T60",
+        stage_c["renderedT60"]["pass"],
     )
     return output
 

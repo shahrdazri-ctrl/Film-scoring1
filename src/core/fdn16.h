@@ -29,6 +29,9 @@ struct ReverbConfig {
     float earlyLevel = 0.0f;   // 0 disables the early-reflection path
     int earlyPattern = 0;      // 0 = none, 1 = short room, 2 = sparse hall, 3 = dense plate
     bool stereoInput = false;  // inject mid/side rows to keep source direction
+    // Stereo input uses a bounded side pre-delay ring: preDelaySeconds is
+    // clamped to 0.04 s when stereoInput is true so mid and side stay aligned.
+    // Mono input (stereoInput false) keeps the full 0..0.19 s pre-delay range.
     // Note: custom baseDelays are clamped in prepare()/configureDerived() so
     // the effective delay (base plus LFO swing) stays in [2, stride-2] for the
     // current sample rate, size, and modulation depth.
@@ -127,7 +130,8 @@ private:
     int inputFadeRemaining_ = 0;
     int inputFadeTotal_ = 1;
 
-    // Stereo pre-delay / high-pass side state (used when stereoInput is true).
+    // Stereo pre-delay / high-pass side state (used when stereoInput is true;
+    // sized for the 0.04 s stereo pre-delay limit, see ReverbConfig).
     std::vector<float> preSideRing_{};
     int preSideSize_ = 1;
     int preSidePos_ = 0;

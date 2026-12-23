@@ -31,8 +31,8 @@ constexpr std::array<int, 16> kHallBaseDelays = {
     1553, 1789, 1999, 2153, 2339, 2503, 2711, 2861,
     3067, 3253, 3469, 3659, 3863, 4091, 4327, 4519};
 constexpr std::array<int, 16> kPlateBaseDelays = {
-    3001, 3089, 3203, 3307, 3373, 3469, 3557, 3637,
-    3733, 3833, 3919, 4013, 4099, 4217, 4283, 4397};
+    1213, 1289, 1373, 1459, 1549, 1621, 1699, 1783,
+    1861, 1949, 2039, 2131, 2237, 2333, 2437, 2543};
 
 struct EarlyTapDef {
     float delayMs;
@@ -116,7 +116,12 @@ ReverbConfig clampReverbConfig(const ReverbConfig& input, double sampleRate, int
     config.rt60 = clampReverbScalar(input.rt60, 0.1, 20.0, fallback.rt60);
     config.damping = clampReverbScalar(input.damping, 0.0, 1.0, fallback.damping);
     config.diffusion = clampReverbScalar(input.diffusion, 0.0, 0.9, fallback.diffusion);
-    config.preDelaySeconds = clampReverbScalar(input.preDelaySeconds, 0.0, 0.19, fallback.preDelaySeconds);
+    // Stereo input buffers its side channel in a fixed 40 ms ring, so clamp
+    // stereo pre-delay to that limit and keep mid/side aligned. Mono input
+    // keeps the full 190 ms range.
+    const float maxPreDelay = config.stereoInput ? 0.040f : 0.19f;
+    config.preDelaySeconds =
+        clampReverbScalar(input.preDelaySeconds, 0.0, maxPreDelay, fallback.preDelaySeconds);
     config.modulationDepthMs = clampReverbScalar(input.modulationDepthMs, 0.0, 1.0, fallback.modulationDepthMs);
     config.modulationRateHz = clampReverbScalar(input.modulationRateHz, 0.01, 2.0, fallback.modulationRateHz);
     config.lowCutHz = clampReverbScalar(input.lowCutHz, 20.0, 1000.0, fallback.lowCutHz);
@@ -209,7 +214,8 @@ void FdnReverb16::prepare(double sampleRate) {
 
     preSize_ = static_cast<int>(std::ceil(0.2 * sampleRate_)) + 2;
     preRing_.assign(static_cast<size_t>(preSize_), 0.0f);
-    // The side pre-delay only needs to cover the preset pre-delays (24 ms max).
+    // Side pre-delay ring. clampReverbConfig() limits stereo pre-delay to
+    // 0.04 s, so this ring covers every allowed stereoInput configuration.
     preSideSize_ = static_cast<int>(std::ceil(0.040 * sampleRate_)) + 2;
     preSideRing_.assign(static_cast<size_t>(preSideSize_), 0.0f);
     preSidePos_ = 0;
@@ -298,7 +304,7 @@ void FdnReverb16::configureDerived() {
 
     preDelaySamples_ = std::clamp(static_cast<int>(std::lround(config_.preDelaySeconds * sr)), 0,
                                   std::max(0, preSize_ - 2));
-    preSideDelaySamples_ = std::min(preDelaySamples_, std::max(0, preSideSize_ - 2));
+    preSideDelaySamples_ = preDelaySamples_;
     hpCoeff_ = static_cast<float>(1.0 - std::exp(-kTwoPi * config_.lowCutHz / sr));
 
     const float g = static_cast<float>(clampd(config_.diffusion, 0.0, 0.9) * 0.75);
