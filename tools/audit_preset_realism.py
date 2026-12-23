@@ -1,0 +1,1003 @@
+#!/usr/bin/env python3
+"""Measure corrected realism metrics on Suite B preset probes.
+
+Usage:
+  python tools/audit_preset_realism.py --dir artifacts/prototype/preset_realism \
+      --out artifacts/prototype/preset_realism_audit.json
+
+The probe directory must contain preset_realism_probe.json and the float32 WAV
+files written by film_preset_probe. The legacy isolated-lane probe and its
+tools/audit_realism.py analyzer are unchanged. This analyzer uses corrected
+metrics for stereo image, attack timing, decay, brightness, tuning, dynamics
+and space, validates the metric code on synthetic signals, and writes strict
+JSON (no bare NaN values).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import struct
+from pathlib import Path
+
+import numpy as np
+
+
+# ---------------------------------------------------------------------------
+# WAV and numeric helpers
+# ---------------------------------------------------------------------------
+
+
+def read_wav(path: Path):
+    blob = path.read_bytes()
+    if blob[:4] != b"RIFF" or blob[8:12] != b"WAVE":
+        raise ValueError(f"{path}: not a RIFF/WAVE file")
+    pos = 12
+    fmt = None
+    data_chunk = None
+    while pos + 8 <= len(blob):
+        chunk_id = blob[pos : pos + 4]
+        size = struct.unpack_from("<I", blob, pos + 4)[0]
+        body = blob[pos + 8 : pos + 8 + size]
+        if chunk_id == b"fmt ":
+            fmt = struct.unpack_from("<HHIIHH", body, 0)
+        elif chunk_id == b"data":
+            data_chunk = body
+        pos += 8 + size + (size & 1)
+    if fmt is None or data_chunk is None:
+        raise ValueError(f"{path}: missing fmt or data chunk")
+    tag, channels, sr, _, _, bits = fmt
+    if channels != 2:
+        raise ValueError(f"{path}: expected stereo")
+    if tag == 1 and bits == 16:
+        data = np.frombuffer(data_chunk, dtype="<i2").reshape(-1, 2).astype(np.float64) / 32767.0
+    elif tag == 3 and bits == 32:
+        data = np.frombuffer(data_chunk, dtype="<f4").reshape(-1, 2).astype(np.float64)
+    else:
+        raise ValueError(f"{path}: unsupported WAV format {tag}/{bits}")
+    return sr, data[:, 0], data[:, 1]
+
+
+def rms(x: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(x * x))) if x.size else 0.0
+
+
+def db(value: float, floor: float = 1.0e-12) -> float:
+    return 20.0 * math.log10(max(float(value), floor))
+
+
+def slice_s(x: np.ndarray, sr: int, start: float, end: float) -> np.ndarray:
+    a = max(0, min(len(x), int(round(start * sr))))
+    b = max(a, min(len(x), int(round(end * sr))))
+    return x[a:b]
+
+
+def finite_or_none(value):
+    if value is None:
+        return None
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+# ---------------------------------------------------------------------------
+# Envelope, attack, decay and modulation metrics
+# ---------------------------------------------------------------------------
+
+
+def analytic_envelope(x: np.ndarray) -> np.ndarray:
+    """Analytic-signal magnitude (FFT Hilbert transform), per sample.
+
+    The signal is zero-padded on both sides so the circular FFT Hilbert
+    transform does not wrap edge discontinuities into the envelope.
+    """
+    n = len(x)
+    if n < 4:
+        return np.zeros(max(n, 0), dtype=np.float64)
+    pad = max(n, 64)
+    centered = x - np.mean(x)
+    padded = np.concatenate([np.zeros(pad, dtype=np.float64), centered, np.zeros(pad, dtype=np.float64)])
+    total = len(padded)
+    spectrum = np.fft.fft(padded)
+    h = np.zeros(total, dtype=np.float64)
+    h[0] = 1.0
+    if total % 2 == 0:
+        h[total // 2] = 1.0
+        h[1 : total // 2] = 2.0
+    else:
+        h[1 : (total + 1) // 2] = 2.0
+    envelope = np.abs(np.fft.ifft(spectrum * h))
+    return envelope[pad : pad + n]
+
+
+def attack_metrics(mono: np.ndarray, sr: int, start: float, available_s: float):
+    search = min(0.35, max(0.05, available_s))
+    seg = slice_s(mono, sr, start, start + search)
+    if len(seg) < 16:
+        return {
+            "onsetMs": None,
+            "attackMs": None,
+            "attackPeakTimeMs": None,
+        }
+    # Taper the far end of the analysis segment so a sustained tone that is
+    # cut by the search window cannot create a Hilbert edge peak.
+    fade = min(int(round(0.010 * sr)), len(seg) // 4)
+    if fade >= 4:
+        seg = seg.copy()
+        seg[-fade:] *= 0.5 * (1.0 + np.cos(np.linspace(0.0, math.pi, fade)))
+    env = analytic_envelope(seg)
+    peak_i = int(np.argmax(env))
+    peak = float(env[peak_i])
+    if peak <= 1.0e-12:
+        return {
+            "onsetMs": None,
+            "attackMs": None,
+            "attackPeakTimeMs": None,
+        }
+    above10 = np.where(env[: peak_i + 1] >= 0.10 * peak)[0]
+    above90 = np.where(env[: peak_i + 1] >= 0.90 * peak)[0]
+    onset_ms = float(above10[0] / sr * 1000.0) if len(above10) else None
+    attack_ms = (
+        float((above90[0] - above10[0]) / sr * 1000.0)
+        if len(above10) and len(above90)
+        else None
+    )
+    return {
+        "onsetMs": onset_ms,
+        "attackMs": attack_ms,
+        "attackPeakTimeMs": float(peak_i / sr * 1000.0),
+    }
+
+
+def rms_envelope(x: np.ndarray, sr: int, win_s: float = 0.020, hop_s: float = 0.005):
+    win = max(4, int(round(win_s * sr)))
+    hop = max(1, int(round(hop_s * sr)))
+    if len(x) < win:
+        return np.array([]), np.array([])
+    n = (len(x) - win) // hop + 1
+    env = np.empty(n, dtype=np.float64)
+    for i in range(n):
+        frame = x[i * hop : i * hop + win]
+        env[i] = math.sqrt(float(np.mean(frame * frame)))
+    times = (np.arange(n, dtype=np.float64) * hop + 0.5 * win) / sr
+    return times, env
+
+
+def fit_t60_segment(seg: np.ndarray, sr: int):
+    times, env = rms_envelope(seg, sr, 0.020, 0.005)
+    if len(env) < 8:
+        return None, None
+    keep = env > 1.0e-9
+    if int(np.sum(keep)) < 6:
+        return None, None
+    t = times[keep]
+    y = 20.0 * np.log10(env[keep])
+    if float(t[-1] - t[0]) < 0.12:
+        return None, None
+    slope, intercept = np.polyfit(t, y, 1)
+    residual = y - (slope * t + intercept)
+    ss_res = float(np.sum(residual * residual))
+    ss_tot = float(np.sum((y - np.mean(y)) ** 2))
+    r2 = 1.0 - ss_res / ss_tot if ss_tot > 1.0e-18 else 1.0
+    t60 = float(-60.0 / slope) if slope < -1.0e-8 else None
+    return t60, float(r2)
+
+
+def decay_metrics(mono: np.ndarray, sr: int, start: float, hold: float):
+    t0 = start + 0.06
+    t1 = start + hold * 0.98
+    if t1 - t0 < 0.30:
+        return {
+            "t60Early": None,
+            "t60Late": None,
+            "t60FitR2Early": None,
+            "t60FitR2Late": None,
+            "modulationRateHz": None,
+            "modulationDepthDb": None,
+        }
+    split = t0 + 0.55 * (t1 - t0)
+    early = slice_s(mono, sr, t0, split)
+    late = slice_s(mono, sr, split, t1)
+    t60_early, r2_early = fit_t60_segment(early, sr)
+    t60_late, r2_late = fit_t60_segment(late, sr)
+
+    sustain = slice_s(mono, sr, t0, t1)
+    times, env = rms_envelope(sustain, sr, 0.030, 0.008)
+    mod_rate = None
+    mod_depth = None
+    if len(env) >= 16:
+        keep = env > 1.0e-9
+        if int(np.sum(keep)) >= 12:
+            t = times[keep]
+            y = 20.0 * np.log10(env[keep])
+            slope, intercept = np.polyfit(t, y, 1)
+            residual = y - (slope * t + intercept)
+            window = np.hanning(len(residual))
+            mag = np.abs(np.fft.rfft(residual * window))
+            freqs = np.fft.rfftfreq(len(residual), d=0.008)
+            mask = (freqs >= 0.3) & (freqs <= 20.0)
+            if np.any(mask):
+                indices = np.where(mask)[0]
+                k = int(indices[int(np.argmax(mag[indices]))])
+                window_sum = float(np.sum(window))
+                if window_sum > 1.0e-12:
+                    amplitude_db = 2.0 * float(mag[k]) / window_sum
+                    mod_rate = float(freqs[k])
+                    mod_depth = float(2.0 * amplitude_db)
+    return {
+        "t60Early": finite_or_none(t60_early),
+        "t60Late": finite_or_none(t60_late),
+        "t60FitR2Early": finite_or_none(r2_early),
+        "t60FitR2Late": finite_or_none(r2_late),
+        "modulationRateHz": finite_or_none(mod_rate),
+        "modulationDepthDb": finite_or_none(mod_depth),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Spectral, stereo and pitch metrics
+# ---------------------------------------------------------------------------
+
+
+def spectral_metrics(mono: np.ndarray, sr: int, start: float, hold: float):
+    end = start + min(0.50, max(0.18, hold * 0.85))
+    seg = slice_s(mono, sr, start + 0.03, end)
+    if len(seg) < 64:
+        return {
+            "centroidHz": None,
+            "spectralSlopeDbPerOctave": None,
+            "bandShares": None,
+        }
+    x = seg - np.mean(seg)
+    window = np.hanning(len(x))
+    nfft = 1
+    while nfft < max(len(x) * 2, 2048):
+        nfft <<= 1
+    mag = np.abs(np.fft.rfft(x * window, nfft))
+    freqs = np.fft.rfftfreq(nfft, 1.0 / sr)
+    power = mag * mag
+    total_mask = freqs >= 40.0
+    total = float(np.sum(power[total_mask]))
+    if total <= 1.0e-30:
+        return {
+            "centroidHz": None,
+            "spectralSlopeDbPerOctave": None,
+            "bandShares": None,
+        }
+    slope_mask = (freqs >= 50.0) & (freqs <= 12000.0)
+    if int(np.sum(slope_mask)) > 8:
+        f = freqs[slope_mask]
+        pdb = 10.0 * np.log10(power[slope_mask] + 1.0e-30)
+        slope = float(np.polyfit(np.log2(f), pdb, 1)[0])
+    else:
+        slope = None
+    bands = {
+        "low_40_250": (40.0, 250.0),
+        "lowMid_250_1000": (250.0, 1000.0),
+        "mid_1000_4000": (1000.0, 4000.0),
+        "high_4000_12000": (4000.0, 12000.0),
+        "air_12000_20000": (12000.0, min(20000.0, 0.5 * sr)),
+    }
+    shares = {}
+    for name, (lo, hi) in bands.items():
+        if hi <= lo:
+            shares[name] = None
+        else:
+            band = float(np.sum(power[(freqs >= lo) & (freqs < hi)]))
+            shares[name] = finite_or_none(band / total)
+    centroid_mask = freqs >= 40.0
+    centroid = float(np.sum(freqs[centroid_mask] * power[centroid_mask]) / total)
+    return {
+        "centroidHz": finite_or_none(centroid),
+        "spectralSlopeDbPerOctave": finite_or_none(slope),
+        "bandShares": shares,
+    }
+
+
+def lowpass_fft(x: np.ndarray, sr: int, cutoff_hz: float) -> np.ndarray:
+    if len(x) < 8:
+        return x
+    spec = np.fft.rfft(x)
+    freqs = np.fft.rfftfreq(len(x), 1.0 / sr)
+    spec[freqs > cutoff_hz] = 0.0
+    return np.fft.irfft(spec, len(x))
+
+
+def stereo_metrics(left: np.ndarray, right: np.ndarray, sr: int, start: float, end: float):
+    l = slice_s(left, sr, start, end)
+    r = slice_s(right, sr, start, end)
+    if len(l) < 64:
+        return {
+            "correlation": None,
+            "decorrelation": None,
+            "sideMidRatio": None,
+            "monoFoldLossDb": None,
+            "lowFreqSideMidRatio": None,
+        }
+    el = float(np.dot(l, l))
+    er = float(np.dot(r, r))
+    if el <= 1.0e-24 or er <= 1.0e-24:
+        return {
+            "correlation": None,
+            "decorrelation": None,
+            "sideMidRatio": None,
+            "monoFoldLossDb": None,
+            "lowFreqSideMidRatio": None,
+        }
+    corr = float(np.dot(l, r) / math.sqrt(el * er))
+    corr = max(-1.0, min(1.0, corr))
+    mid = 0.5 * (l + r)
+    side = 0.5 * (l - r)
+    mid_rms = rms(mid)
+    side_mid = rms(side) / mid_rms if mid_rms > 1.0e-12 else None
+    average_rms = math.sqrt(0.5 * (el + er) / len(l))
+    mono_loss = db(mid_rms / average_rms) if average_rms > 1.0e-12 else None
+    l_low = lowpass_fft(l, sr, 200.0)
+    r_low = lowpass_fft(r, sr, 200.0)
+    mid_low = 0.5 * (l_low + r_low)
+    side_low = 0.5 * (l_low - r_low)
+    low_mid_rms = rms(mid_low)
+    low_side_mid = rms(side_low) / low_mid_rms if low_mid_rms > 1.0e-12 else None
+    return {
+        "correlation": corr,
+        "decorrelation": 1.0 - corr,
+        "sideMidRatio": finite_or_none(side_mid),
+        "monoFoldLossDb": finite_or_none(mono_loss),
+        "lowFreqSideMidRatio": finite_or_none(low_side_mid),
+    }
+
+
+def tone_magnitude(seg: np.ndarray, sr: int, frequency_hz: float, window: np.ndarray) -> float:
+    n = len(seg)
+    t = np.arange(n, dtype=np.float64) / sr
+    phase = 2.0 * math.pi * frequency_hz * t
+    re = float(np.dot(seg * window, np.cos(phase)))
+    im = float(-np.dot(seg * window, np.sin(phase)))
+    return math.hypot(re, im)
+
+
+def tone_peak_dtft(
+    seg: np.ndarray, sr: int, expected_hz: float, cents_range: float = 60.0, iterations: int = 44
+):
+    if len(seg) < 128 or not (expected_hz > 0.0):
+        return None
+    x = seg - np.mean(seg)
+    window = np.hanning(len(x))
+    factor = math.log(2.0) / 1200.0
+    a = math.log(expected_hz) - cents_range * factor
+    b = math.log(expected_hz) + cents_range * factor
+    golden = 0.6180339887498949
+    c = b - golden * (b - a)
+    d = a + golden * (b - a)
+    fc = tone_magnitude(x, sr, math.exp(c), window)
+    fd = tone_magnitude(x, sr, math.exp(d), window)
+    for _ in range(iterations):
+        if fc > fd:
+            b = d
+            d = c
+            fd = fc
+            c = b - golden * (b - a)
+            fc = tone_magnitude(x, sr, math.exp(c), window)
+        else:
+            a = c
+            c = d
+            fc = fd
+            d = a + golden * (b - a)
+            fd = tone_magnitude(x, sr, math.exp(d), window)
+    return math.exp(0.5 * (a + b))
+
+
+def band_limited_fft_peak(seg: np.ndarray, sr: int, expected_hz: float, cents_range: float = 300.0):
+    if len(seg) < 16 or not (expected_hz > 0.0):
+        return None
+    x = seg - np.mean(seg)
+    window = np.hanning(len(x))
+    nfft = 1
+    while nfft < max(len(x) * 8, 1 << 16):
+        nfft <<= 1
+    mag = np.abs(np.fft.rfft(x * window, nfft))
+    freqs = np.fft.rfftfreq(nfft, 1.0 / sr)
+    factor = math.log(2.0) / 1200.0
+    lo = expected_hz * math.exp(-cents_range * factor)
+    hi = expected_hz * math.exp(cents_range * factor)
+    indices = np.where((freqs >= lo) & (freqs <= hi))[0]
+    if len(indices) < 3:
+        return None
+    idx = int(indices[int(np.argmax(mag[indices]))])
+    if idx <= 0 or idx >= len(mag) - 1:
+        return float(freqs[idx])
+    y0, y1, y2 = (math.log(float(mag[idx + delta]) + 1.0e-30) for delta in (-1, 0, 1))
+    denom = y0 - 2.0 * y1 + y2
+    delta = 0.5 * (y0 - y2) / denom if abs(denom) > 1.0e-18 else 0.0
+    delta = max(-0.5, min(0.5, delta))
+    return float((idx + delta) * sr / nfft)
+
+
+def band_limited_glide_cents(mono: np.ndarray, sr: int, start: float, expected_hz: float, hold: float):
+    early = slice_s(mono, sr, start + 0.020, start + 0.120)
+    late_end = min(0.650, hold * 0.90)
+    if late_end - 0.350 < 0.080:
+        return None
+    late = slice_s(mono, sr, start + 0.350, start + late_end)
+    f_early = band_limited_fft_peak(early, sr, expected_hz, 300.0)
+    f_late = band_limited_fft_peak(late, sr, expected_hz, 300.0)
+    if not (f_early and f_late and f_early > 0.0 and f_late > 0.0):
+        return None
+    return float(1200.0 * math.log2(f_early / f_late))
+
+
+def note_metrics(lane, note, left, right, sr, measure_glide=True):
+    mono = 0.5 * (left + right)
+    start = float(note["startSeconds"])
+    hold = float(note["holdSeconds"])
+    tail = float(note.get("tailSeconds", 0.0))
+    expected = float(note.get("expectedHz", 0.0))
+    out = {}
+    out.update(attack_metrics(mono, sr, start, hold + tail))
+    out.update(decay_metrics(mono, sr, start, hold))
+    out.update(
+        stereo_metrics(
+            left,
+            right,
+            sr,
+            start + 0.03,
+            start + min(0.80, max(0.15, hold * 0.95)),
+        )
+    )
+    out.update(spectral_metrics(mono, sr, start, hold))
+    out["glideCents"] = finite_or_none(
+        band_limited_glide_cents(mono, sr, start, expected, hold) if measure_glide else None
+    )
+    out["rmsDb"] = finite_or_none(
+        db(rms(slice_s(mono, sr, start + 0.03, start + min(0.80, hold * 0.95))))
+    )
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Impulse-response metrics
+# ---------------------------------------------------------------------------
+
+
+def bandpass_filter(x: np.ndarray, sr: int, lo_hz: float, hi_hz: float) -> np.ndarray:
+    """Second-order RBJ bandpass (time-domain, causal, avoids FFT wrap)."""
+    f0 = math.sqrt(lo_hz * hi_hz)
+    q = f0 / max(hi_hz - lo_hz, 1.0)
+    w0 = 2.0 * math.pi * f0 / sr
+    alpha = math.sin(w0) / (2.0 * q)
+    b0 = alpha
+    b1 = 0.0
+    b2 = -alpha
+    a0 = 1.0 + alpha
+    a1 = -2.0 * math.cos(w0)
+    a2 = 1.0 - alpha
+    b0 /= a0
+    b1 /= a0
+    b2 /= a0
+    a1 /= a0
+    a2 /= a0
+    y = np.empty_like(x)
+    x1 = x2 = y1 = y2 = 0.0
+    for i in range(len(x)):
+        v = float(x[i])
+        out = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        x2 = x1
+        x1 = v
+        y2 = y1
+        y1 = out
+        y[i] = out
+    return y
+
+
+def fit_band_t60(left: np.ndarray, right: np.ndarray, sr: int, lo_hz: float, hi_hz: float):
+    n = len(left)
+    if n < 512:
+        return None
+    band_l = bandpass_filter(left, sr, lo_hz, hi_hz)
+    band_r = bandpass_filter(right, sr, lo_hz, hi_hz)
+    energy = band_l * band_l + band_r * band_r
+    edc = np.cumsum(energy[::-1])[::-1]
+    if edc[0] <= 1.0e-30:
+        return None
+    edc_db = 10.0 * np.log10(edc / edc[0] + 1.0e-30)
+    indices = np.where((edc_db <= -5.0) & (edc_db >= -35.0))[0]
+    if len(indices) < 100:
+        return None
+    t = indices.astype(np.float64) / sr
+    y = edc_db[indices]
+    slope, _ = np.polyfit(t, y, 1)
+    if slope >= -1.0e-8:
+        return None
+    return float(-60.0 / slope)
+
+
+def ir_metrics(left: np.ndarray, right: np.ndarray, sr: int):
+    peak_series = np.maximum(np.abs(left), np.abs(right))
+    peak = float(np.max(peak_series)) if len(peak_series) else 0.0
+    out = {
+        "firstArrivalMs": None,
+        "peakTimeMs": None,
+        "earlyEnergyFraction0to30ms": None,
+        "echoDensity": None,
+        "t60Low_250_500Hz": None,
+        "t60Mid_500_2000Hz": None,
+        "t60High_2000_8000Hz": None,
+        "stereo": None,
+    }
+    if peak <= 1.0e-20:
+        return out
+    first = np.where(peak_series >= 0.001 * peak)[0]
+    if len(first):
+        out["firstArrivalMs"] = float(first[0] / sr * 1000.0)
+    out["peakTimeMs"] = float(int(np.argmax(peak_series)) / sr * 1000.0)
+    total_energy = float(np.sum(left * left + right * right))
+    early_frames = min(len(left), int(round(0.030 * sr)))
+    early_energy = float(np.sum(left[:early_frames] ** 2 + right[:early_frames] ** 2))
+    out["earlyEnergyFraction0to30ms"] = finite_or_none(
+        early_energy / total_energy if total_energy > 1.0e-30 else None
+    )
+
+    mono = 0.5 * (left + right)
+    win = max(4, int(round(0.005 * sr)))
+    hop = win
+    limit = min(len(mono), int(round(0.250 * sr)))
+    env = []
+    for i in range(0, max(0, limit - win + 1), hop):
+        frame = mono[i : i + win]
+        env.append(math.sqrt(float(np.mean(frame * frame))))
+    if env:
+        arr = np.array(env)
+        max_env = float(np.max(arr))
+        if max_env > 1.0e-20:
+            out["echoDensity"] = float(np.mean(arr >= 0.10 * max_env))
+
+    out["t60Low_250_500Hz"] = finite_or_none(fit_band_t60(left, right, sr, 250.0, 500.0))
+    out["t60Mid_500_2000Hz"] = finite_or_none(fit_band_t60(left, right, sr, 500.0, 2000.0))
+    out["t60High_2000_8000Hz"] = finite_or_none(fit_band_t60(left, right, sr, 2000.0, 8000.0))
+    out["stereo"] = stereo_metrics(left, right, sr, 0.0, min(1.0, len(left) / sr))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Self-checks on synthetic signals
+# ---------------------------------------------------------------------------
+
+
+def self_checks(sr: int):
+    n = int(round(0.20 * sr))
+    t = np.arange(n, dtype=np.float64) / sr
+    # Raised-cosine ramp from 0 to 1 over 2 ms starting at 10 ms on a 1 kHz sine.
+    amp = np.zeros(n, dtype=np.float64)
+    rise = 0.002
+    start = 0.010
+    mask = (t >= start) & (t <= start + rise)
+    amp[mask] = 0.5 * (1.0 - np.cos(math.pi * (t[mask] - start) / rise))
+    amp[t > start + rise] = 1.0
+    ramp_signal = amp * np.sin(2.0 * math.pi * 1000.0 * t)
+    ramp_metrics = attack_metrics(ramp_signal, sr, 0.0, 0.20)
+    ramp_attack_ms = ramp_metrics["attackMs"]
+    expected_ramp_ms = 0.608 * rise * 1000.0
+    ramp_ok = ramp_attack_ms is not None and abs(ramp_attack_ms - expected_ramp_ms) < 0.15
+
+    # Pure tone DTFT peak accuracy.
+    tone = np.sin(2.0 * math.pi * 440.0 * t[: int(round(0.10 * sr))])
+    tone_hz = tone_peak_dtft(tone, sr, 440.0, 50.0)
+    tone_error_cents = (
+        1200.0 * math.log2(tone_hz / 440.0) if tone_hz and tone_hz > 0 else None
+    )
+    tone_ok = tone_error_cents is not None and abs(tone_error_cents) < 0.05
+
+    # Synthetic exponential decay with T60 = 1.0 s.
+    decay = (10.0 ** (-3.0 * t / 1.0)) * np.sin(2.0 * math.pi * 1000.0 * t)
+    t60, r2 = fit_t60_segment(decay, sr)
+    decay_ok = t60 is not None and abs(t60 - 1.0) < 0.10 and r2 is not None and r2 > 0.98
+
+    # Impulse onset resolution.
+    impulse = np.zeros(int(round(0.05 * sr)), dtype=np.float64)
+    impulse_idx = 100
+    impulse[impulse_idx] = 1.0
+    impulse_env = analytic_envelope(impulse)
+    impulse_onset_ms = float(int(np.argmax(impulse_env)) / sr * 1000.0)
+    expected_impulse_ms = impulse_idx / sr * 1000.0
+    impulse_ok = abs(impulse_onset_ms - expected_impulse_ms) < 0.25 / 1000.0 * 1000.0
+
+    return {
+        "envelopeResolutionMs": float(1000.0 / sr),
+        "syntheticRampAttackMs": finite_or_none(ramp_attack_ms),
+        "syntheticRampExpectedMs": float(expected_ramp_ms),
+        "syntheticRampWithinTolerance": bool(ramp_ok),
+        "syntheticToneErrorCents": finite_or_none(tone_error_cents),
+        "syntheticToneWithinTolerance": bool(tone_ok),
+        "syntheticDecayT60Seconds": finite_or_none(t60),
+        "syntheticDecayFitR2": finite_or_none(r2),
+        "syntheticDecayWithinTolerance": bool(decay_ok),
+        "syntheticImpulseOnsetMs": finite_or_none(impulse_onset_ms),
+        "syntheticImpulseExpectedMs": float(expected_impulse_ms),
+        "syntheticImpulseWithinResolution": bool(impulse_ok),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Suite analysis
+# ---------------------------------------------------------------------------
+
+
+def clean_for_json(value):
+    if isinstance(value, dict):
+        return {str(k): clean_for_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [clean_for_json(v) for v in value]
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    if isinstance(value, (float, np.floating)):
+        f = float(value)
+        return f if math.isfinite(f) else None
+    return value
+
+
+def analyze_directory(probe_dir: Path, out_path: Path):
+    meta_path = probe_dir / "preset_realism_probe.json"
+    meta = json.loads(meta_path.read_text())
+    sr_meta = int(meta.get("sampleRate", 48000))
+
+    result = {
+        "generatedBy": "tools/audit_preset_realism.py",
+        "method": (
+            "Suite B preset probes rendered through PrototypeEngine::applyPreset() and reset() "
+            "by film_preset_probe; corrected objective metrics only, not a listening test."
+        ),
+        "probeDirectory": str(probe_dir),
+        "metrics": {
+            "attack": "Analytic-signal (FFT Hilbert) magnitude envelope; onsetMs is the first 10% of peak, attackMs is the 10-90% crossing time, per-sample resolution.",
+            "t60": "Linear fit of 20 ms RMS envelope in dB over early and late sustain halves; T60 = -60/slope; fit quality is R^2.",
+            "modulation": "Dominant 0.3-20 Hz component of the detrended sustain envelope in dB; depth is peak-to-peak dB of the fitted sinusoid.",
+            "spectral": "Power spectrum over the early sustain; spectralSlopeDbPerOctave is 10*log10(power) regressed on log2(f) from 50 Hz to 12 kHz; band shares use power above 40 Hz.",
+            "stereo": "Inter-channel Pearson correlation, 1-correlation, side/mid RMS ratio, mono-fold loss dB, and side/mid ratio below 200 Hz; a panned mono source has correlation 1.0.",
+            "glide": "Band-limited interpolated FFT peak within +/-300 cents around the expected fundamental over the dry note; 1200*log2(early 20-120 ms / late 350-650 ms). Wet probes report null for glide to avoid reverb-tail bias.",
+            "tuning": "Hann-windowed DTFT peak within +/-60 cents of expected frequency over a long sustain window; interval cents are 1200*log2(f_high/f_low).",
+            "space": "IR first arrival at -60 dB of peak, early energy fraction 0-30 ms, echo density (fraction of 5 ms windows in 0-250 ms above 10% of max RMS), Schroeder band T60 fits on time-domain biquad bandpassed IR, and L-only vs R-only wet input direction check.",
+        },
+        "resolution": {"envelopeMs": float(1000.0 / sr_meta)},
+        "selfChecks": self_checks(sr_meta),
+    }
+
+    # Solo-lane note probes (dry and wet).
+    note_results = []
+    for probe in meta.get("noteProbes", []):
+        sr, left, right = read_wav(probe_dir / probe["file"])
+        notes = {}
+        for note in probe["notes"]:
+            notes[note["name"]] = note_metrics(
+                note.get("lane", ""), note, left, right, sr, measure_glide=(probe["mode"] == "dry")
+            )
+        note_results.append(
+            {
+                "id": probe["id"],
+                "file": probe["file"],
+                "mode": probe["mode"],
+                "presetIndex": probe["presetIndex"],
+                "presetName": probe["presetName"],
+                "tuning": probe.get("tuning"),
+                "notes": notes,
+            }
+        )
+    result["noteProbes"] = note_results
+
+    # Chords and tuning intervals.
+    chord_results = []
+    for probe in meta.get("chordProbes", []):
+        sr, left, right = read_wav(probe_dir / probe["file"])
+        mono = 0.5 * (left + right)
+        chords_out = []
+        for chord in probe["chords"]:
+            start = float(chord["startSeconds"])
+            hold = float(chord["holdSeconds"])
+            end = start + min(hold * 0.95, 1.65)
+            seg = slice_s(mono, sr, start + max(0.15, hold * 0.12), end)
+            measured_hz = []
+            for expected in chord["expectedHz"]:
+                measured_hz.append(finite_or_none(tone_peak_dtft(seg, sr, float(expected), 60.0)))
+            intervals_out = []
+            for interval in chord["intervals"]:
+                low = int(interval["lowMidi"])
+                high = int(interval["highMidi"])
+                low_i = None
+                high_i = None
+                for idx, midi in enumerate(chord["midis"]):
+                    if int(midi) == low:
+                        low_i = idx
+                    if int(midi) == high:
+                        high_i = idx
+                f_low = measured_hz[low_i] if low_i is not None else None
+                f_high = measured_hz[high_i] if high_i is not None else None
+                measured_cents = (
+                    1200.0 * math.log2(f_high / f_low)
+                    if f_low and f_high and f_low > 0.0 and f_high > 0.0
+                    else None
+                )
+                expected_cents = float(interval["expectedCents"])
+                intervals_out.append(
+                    {
+                        "name": interval["name"],
+                        "lowMidi": low,
+                        "highMidi": high,
+                        "expectedCents": finite_or_none(expected_cents),
+                        "measuredCents": finite_or_none(measured_cents),
+                        "errorCents": finite_or_none(
+                            measured_cents - expected_cents if measured_cents is not None else None
+                        ),
+                    }
+                )
+            chords_out.append(
+                {
+                    "name": chord["name"],
+                    "startSeconds": start,
+                    "measuredHz": measured_hz,
+                    "intervals": intervals_out,
+                }
+            )
+        chord_results.append(
+            {
+                "file": probe["file"],
+                "presetIndex": probe["presetIndex"],
+                "presetName": probe["presetName"],
+                "tuning": probe.get("tuning"),
+                "chords": chords_out,
+            }
+        )
+    result["chordProbes"] = chord_results
+
+    # A4 tuning reference probes.
+    tuning_results = []
+    for probe in meta.get("tuningProbes", []):
+        sr, left, right = read_wav(probe_dir / probe["file"])
+        mono = 0.5 * (left + right)
+        start = float(probe["startSeconds"])
+        hold = float(probe["holdSeconds"])
+        seg = slice_s(mono, sr, start + 0.20, start + min(hold, 1.85))
+        expected = float(probe["expectedHz"])
+        measured = tone_peak_dtft(seg, sr, expected, 60.0)
+        error_cents = (
+            1200.0 * math.log2(measured / expected)
+            if measured and measured > 0.0 and expected > 0.0
+            else None
+        )
+        tuning_results.append(
+            {
+                "file": probe["file"],
+                "presetIndex": probe["presetIndex"],
+                "presetName": probe["presetName"],
+                "tuning": probe.get("tuning"),
+                "midi": probe["midi"],
+                "expectedHz": finite_or_none(expected),
+                "measuredHz": finite_or_none(measured),
+                "errorCents": finite_or_none(error_cents),
+            }
+        )
+    result["tuningProbes"] = tuning_results
+
+    # Velocity sweeps at Dynamics 0/0.5/1.
+    velocity_results = []
+    for sweep in meta.get("velocitySweeps", []):
+        sr, left, right = read_wav(probe_dir / sweep["file"])
+        mono = 0.5 * (left + right)
+        hold = float(sweep["holdSeconds"])
+        note_rows = []
+        for note in sweep["notes"]:
+            start = float(note["startSeconds"])
+            seg = slice_s(mono, sr, start + 0.03, start + min(0.80, hold * 0.90))
+            spect = spectral_metrics(mono, sr, start, hold)
+            note_rows.append(
+                {
+                    "velocity": finite_or_none(note["velocity"]),
+                    "startSeconds": start,
+                    "rmsDb": finite_or_none(db(rms(seg))),
+                    "centroidHz": finite_or_none(spect["centroidHz"]),
+                }
+            )
+        rms_values = [row["rmsDb"] for row in note_rows if row["rmsDb"] is not None]
+        centroid_values = [
+            row["centroidHz"] for row in note_rows if row["centroidHz"] is not None
+        ]
+        result_sweep = {
+            "file": sweep["file"],
+            "presetIndex": sweep["presetIndex"],
+            "presetName": sweep["presetName"],
+            "tuning": sweep.get("tuning"),
+            "dynamics": finite_or_none(sweep["dynamics"]),
+            "notes": note_rows,
+        }
+        if len(rms_values) == len(note_rows) and len(rms_values) >= 2:
+            result_sweep["rmsStrictlyIncreasing"] = bool(
+                all(rms_values[i + 1] > rms_values[i] for i in range(len(rms_values) - 1))
+            )
+            result_sweep["topStepRmsGainDb"] = finite_or_none(rms_values[-1] - rms_values[-2])
+        if len(centroid_values) == len(note_rows) and len(centroid_values) >= 2:
+            result_sweep["centroidStrictlyIncreasing"] = bool(
+                all(
+                    centroid_values[i + 1] > centroid_values[i]
+                    for i in range(len(centroid_values) - 1)
+                )
+            )
+            denom = centroid_values[-2]
+            result_sweep["topStepCentroidGainPct"] = finite_or_none(
+                (centroid_values[-1] - denom) / denom * 100.0
+                if abs(denom) > 1.0e-9
+                else None
+            )
+        velocity_results.append(result_sweep)
+    result["velocitySweeps"] = velocity_results
+
+    # Macro sweeps at 0/0.5/1.
+    macro_results = []
+    for sweep in meta.get("macroSweeps", []):
+        sr, left, right = read_wav(probe_dir / sweep["file"])
+        mono = 0.5 * (left + right)
+        grouped = {}
+        macro_indices = {}
+        for note in sweep["notes"]:
+            macro = note["macro"]
+            macro_indices.setdefault(macro, note.get("macroIndex"))
+            value = float(note["value"])
+            start = float(note["startSeconds"])
+            hold = float(note["holdSeconds"])
+            end = start + min(0.70, hold * 0.90)
+            single_stereo = stereo_metrics(left, right, sr, start + 0.03, end)
+            spect = spectral_metrics(mono, sr, start, hold)
+            row = {
+                "value": finite_or_none(value),
+                "rmsDb": finite_or_none(db(rms(slice_s(mono, sr, start + 0.03, end)))),
+                "centroidHz": finite_or_none(spect["centroidHz"]),
+                "stereoCorrelation": finite_or_none(single_stereo["correlation"]),
+                "sideMidRatio": finite_or_none(single_stereo["sideMidRatio"]),
+                "monoFoldLossDb": finite_or_none(single_stereo["monoFoldLossDb"]),
+            }
+            grouped.setdefault(macro, []).append(row)
+        for macro, rows in grouped.items():
+            rows.sort(key=lambda item: item["value"] if item["value"] is not None else 0.0)
+            macro_results.append(
+                {
+                    "file": sweep["file"],
+                    "presetIndex": sweep["presetIndex"],
+                    "presetName": sweep["presetName"],
+                    "tuning": sweep.get("tuning"),
+                    "macro": macro,
+                    "macroIndex": macro_indices.get(macro),
+                    "values": rows,
+                }
+            )
+    result["macroSweeps"] = macro_results
+
+    # Repeated-note variation.
+    repeat_results = []
+    for probe in meta.get("repeatProbes", []):
+        sr, left, right = read_wav(probe_dir / probe["file"])
+        mono = 0.5 * (left + right)
+        hold = float(probe["holdSeconds"])
+        segments = []
+        for start in probe["startSeconds"]:
+            segments.append(slice_s(mono, sr, float(start), float(start) + hold * 0.90))
+        comparisons = []
+        for i in range(len(segments)):
+            for j in range(i + 1, len(segments)):
+                a = segments[i]
+                b = segments[j]
+                n = min(len(a), len(b))
+                if n < 64:
+                    continue
+                a = a[:n]
+                b = b[:n]
+                ea = float(np.dot(a, a))
+                eb = float(np.dot(b, b))
+                corr = float(np.dot(a, b) / math.sqrt(ea * eb)) if ea > 1e-24 and eb > 1e-24 else None
+                comparisons.append(
+                    {
+                        "pair": [i, j],
+                        "rmsDiffDb": finite_or_none(abs(db(rms(a)) - db(rms(b)))),
+                        "waveformCorrelation": finite_or_none(corr),
+                    }
+                )
+        repeat_results.append(
+            {
+                "file": probe["file"],
+                "presetIndex": probe["presetIndex"],
+                "presetName": probe["presetName"],
+                "tuning": probe.get("tuning"),
+                "startSeconds": probe["startSeconds"],
+                "comparisons": comparisons,
+            }
+        )
+    result["repeatProbes"] = repeat_results
+
+    # IR and space probes.
+    ir_entries = []
+    by_space = {}
+    for probe in meta.get("irProbes", []):
+        sr, left, right = read_wav(probe_dir / probe["file"])
+        metrics = ir_metrics(left, right, sr)
+        entry = {
+            "space": probe["space"],
+            "file": probe["file"],
+            "injection": probe["injection"],
+            "presetIndex": probe["presetIndex"],
+            "config": probe.get("config"),
+            "metrics": metrics,
+        }
+        ir_entries.append(entry)
+        by_space.setdefault(probe["space"], {})[probe["injection"]] = (probe["file"], left, right)
+    space_results = {}
+    for space, injections in by_space.items():
+        space_out = {
+            "config": None,
+            "both": None,
+            "stereoInput": None,
+        }
+        if "both" in injections:
+            space_out["both"] = next(
+                e["metrics"] for e in ir_entries if e["space"] == space and e["injection"] == "both"
+            )
+            space_out["config"] = next(
+                e["config"] for e in ir_entries if e["space"] == space and e["injection"] == "both"
+            )
+        if "left" in injections and "right" in injections:
+            _, ll, lr = injections["left"]
+            _, rl, rr = injections["right"]
+            energy_l = math.sqrt(rms(ll) ** 2 + rms(lr) ** 2)
+            energy_r = math.sqrt(rms(rl) ** 2 + rms(rr) ** 2)
+            diff = np.concatenate([ll - rl, lr - rr])
+            diff_rms = rms(diff)
+            norm = max(energy_l, energy_r)
+            space_out["stereoInput"] = {
+                "leftOnlyRms": finite_or_none(energy_l),
+                "rightOnlyRms": finite_or_none(energy_r),
+                "leftRightDifferenceRatio": finite_or_none(diff_rms / norm if norm > 1.0e-20 else None),
+                "leftRightIdentical": bool(diff_rms <= 1.0e-20),
+            }
+        space_results[space] = space_out
+    result["irProbes"] = ir_entries
+    result["spaces"] = space_results
+
+    output = clean_for_json(result)
+    checks = output["selfChecks"]
+    required_checks = (
+        "syntheticRampWithinTolerance",
+        "syntheticToneWithinTolerance",
+        "syntheticDecayWithinTolerance",
+        "syntheticImpulseWithinResolution",
+    )
+    failed = [name for name in required_checks if not checks.get(name)]
+    if failed:
+        raise SystemExit("Metric self-check failed: " + ", ".join(failed))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    # allow_nan=False makes strict JSON a hard requirement.
+    text = json.dumps(output, indent=2, allow_nan=False) + "\n"
+    out_path.write_text(text)
+    print(f"Wrote {out_path}")
+    print(
+        "Self-checks: ramp",
+        checks["syntheticRampWithinTolerance"],
+        "tone",
+        checks["syntheticToneWithinTolerance"],
+        "decay",
+        checks["syntheticDecayWithinTolerance"],
+        "impulse",
+        checks["syntheticImpulseWithinResolution"],
+    )
+    return output
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dir", type=Path, default=Path("artifacts/prototype/preset_realism"))
+    parser.add_argument("--out", type=Path, default=Path("artifacts/prototype/preset_realism_audit.json"))
+    args = parser.parse_args()
+    analyze_directory(args.dir, args.out)
+
+
+if __name__ == "__main__":
+    main()

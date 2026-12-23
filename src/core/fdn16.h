@@ -33,6 +33,11 @@ ReverbConfig makeRoomConfig();
 ReverbConfig makeHallConfig();
 ReverbConfig makePlateConfig();
 
+// Clamps every reverb parameter, including base delays for the given delay
+// geometry, to the ranges used by FdnReverb16::configureDerived(). Non-finite
+// scalar values fall back to ReverbConfig defaults. Pure and idempotent.
+ReverbConfig clampReverbConfig(const ReverbConfig& config, double sampleRate = 48000.0, int stride = 8192);
+
 // 16-line feedback-delay-network algorithmic reverb. No convolution and no
 // stored impulse responses.
 //
@@ -52,6 +57,10 @@ public:
     // line buffers start from zero). Default 0 keeps the raw clear behavior.
     void setConfig(const ReverbConfig& config, float restartFadeSeconds = 0.0f);
     const ReverbConfig& config() const { return config_; }
+    // Clamps a config for this reverb's prepared sample rate and stride.
+    ReverbConfig normalizedConfig(const ReverbConfig& config) const {
+        return clampReverbConfig(config, sampleRate_, stride_);
+    }
     void reset();
 
     // Adds wet reverb into wetL/wetR (caller zeroes them first). Inputs may be

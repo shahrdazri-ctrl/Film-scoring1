@@ -54,7 +54,39 @@ DelayBounds delayBounds(double sampleRate, float size, float modulationDepthMs, 
     return {minBase, maxBase};
 }
 
+float clampReverbScalar(float value, double lo, double hi, float fallback) {
+    return std::isfinite(value) ? static_cast<float>(clampd(static_cast<double>(value), lo, hi)) : fallback;
+}
+
 } // namespace
+
+ReverbConfig clampReverbConfig(const ReverbConfig& input, double sampleRate, int stride) {
+    const ReverbConfig fallback{};
+    ReverbConfig config = input;
+    if (!(sampleRate > 0.0) || !std::isfinite(sampleRate)) {
+        sampleRate = 48000.0;
+    }
+    if (stride < 16) {
+        stride = 8192;
+    }
+    config.size = clampReverbScalar(input.size, 0.2, 1.35, fallback.size);
+    config.rt60 = clampReverbScalar(input.rt60, 0.1, 20.0, fallback.rt60);
+    config.damping = clampReverbScalar(input.damping, 0.0, 1.0, fallback.damping);
+    config.diffusion = clampReverbScalar(input.diffusion, 0.0, 0.9, fallback.diffusion);
+    config.preDelaySeconds = clampReverbScalar(input.preDelaySeconds, 0.0, 0.19, fallback.preDelaySeconds);
+    config.modulationDepthMs = clampReverbScalar(input.modulationDepthMs, 0.0, 1.0, fallback.modulationDepthMs);
+    config.modulationRateHz = clampReverbScalar(input.modulationRateHz, 0.01, 2.0, fallback.modulationRateHz);
+    config.lowCutHz = clampReverbScalar(input.lowCutHz, 20.0, 1000.0, fallback.lowCutHz);
+    config.inputGain = clampReverbScalar(input.inputGain, 0.0, 4.0, fallback.inputGain);
+    config.outputGain = clampReverbScalar(input.outputGain, 0.0, 4.0, fallback.outputGain);
+
+    const DelayBounds bounds = delayBounds(sampleRate, config.size, config.modulationDepthMs, stride);
+    for (int i = 0; i < 16; ++i) {
+        const auto ui = static_cast<size_t>(i);
+        config.baseDelays[ui] = std::clamp(input.baseDelays[ui], bounds.minBase, bounds.maxBase);
+    }
+    return config;
+}
 
 ReverbConfig makeRoomConfig() {
     ReverbConfig c;
@@ -164,27 +196,12 @@ void FdnReverb16::clearState() {
 }
 
 void FdnReverb16::configureDerived() {
-    // Clamp user-facing values to safe ranges.
-    config_.size = static_cast<float>(clampd(config_.size, 0.2, 1.35));
-    config_.rt60 = static_cast<float>(clampd(config_.rt60, 0.1, 20.0));
-    config_.damping = static_cast<float>(clampd(config_.damping, 0.0, 1.0));
-    config_.diffusion = static_cast<float>(clampd(config_.diffusion, 0.0, 0.9));
-    config_.preDelaySeconds = static_cast<float>(clampd(config_.preDelaySeconds, 0.0, 0.19));
-    config_.modulationDepthMs = static_cast<float>(clampd(config_.modulationDepthMs, 0.0, 1.0));
-    config_.modulationRateHz = static_cast<float>(clampd(config_.modulationRateHz, 0.01, 2.0));
-    config_.lowCutHz = static_cast<float>(clampd(config_.lowCutHz, 20.0, 1000.0));
-    config_.inputGain = static_cast<float>(clampd(config_.inputGain, 0.0, 4.0));
-    config_.outputGain = static_cast<float>(clampd(config_.outputGain, 0.0, 4.0));
+    // Clamp user-facing values to safe ranges (including base delays for the
+    // prepared stride) through the same pure helper used by preset storage.
+    config_ = clampReverbConfig(config_, sampleRate_, stride_);
 
     const double sr = sampleRate_;
     const double srRatio = sr / 48000.0;
-    // Clamp custom base delays so the effective delay (base + LFO swing) stays
-    // between 2 samples and the prepared stride for every line.
-    const DelayBounds bounds = delayBounds(sr, config_.size, config_.modulationDepthMs, stride_);
-    for (int i = 0; i < 16; ++i) {
-        const auto ui = static_cast<size_t>(i);
-        config_.baseDelays[ui] = std::clamp(config_.baseDelays[ui], bounds.minBase, bounds.maxBase);
-    }
     const double dampCornerHz = 9000.0 * std::pow(0.35, static_cast<double>(config_.damping));
     const float dampCoef = static_cast<float>(1.0 - std::exp(-kTwoPi * dampCornerHz / sr));
 

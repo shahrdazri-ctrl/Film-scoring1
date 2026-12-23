@@ -43,6 +43,40 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     config_.tuning = sanitizeTuning(config_.tuning);
 
     const double sr = config_.sampleRate;
+
+    // The reverb is prepared first so its stride is known when the initial
+    // preset is normalized. The preset snapshot is normalized into one state
+    // owner before any instrument, ramp or reverb uses it.
+    reverb_.prepare(sr);
+    EnginePreset initial;
+    initial.id = 0;
+    initial.tuning = config_.tuning;
+    initial.reverbEnabled = config_.reverbEnabled;
+    initial.reverb = config_.reverb;
+    initial.reverbWet = config_.reverbWet;
+    initial.outputGain = config_.outputGain;
+    initial.width = config_.width;
+    initial.velocityScale = config_.velocityScale;
+    initial.motionDepth = config_.motionDepth;
+    initial.piano = config_.piano;
+    initial.mallet = config_.mallet;
+    initial.membrane = config_.membrane;
+    initial.pluck = config_.pluck;
+    initial.macros.fill(0.5f);
+    initial = normalizeEnginePreset(initial);
+    config_.tuning = initial.tuning;
+    config_.reverbEnabled = initial.reverbEnabled;
+    config_.reverb = initial.reverb;
+    config_.reverbWet = initial.reverbWet;
+    config_.outputGain = initial.outputGain;
+    config_.width = initial.width;
+    config_.velocityScale = initial.velocityScale;
+    config_.motionDepth = initial.motionDepth;
+    config_.piano = initial.piano;
+    config_.mallet = initial.mallet;
+    config_.membrane = initial.membrane;
+    config_.pluck = initial.pluck;
+
     piano_ = std::make_unique<FeltPianoInstrument>(sr, config_.pianoVoices, config_.piano);
     mallet_ = std::make_unique<MalletInstrument>(sr, config_.malletVoices, config_.mallet);
     membrane_ = std::make_unique<MembraneInstrument>(sr, config_.membraneVoices, config_.membrane);
@@ -71,33 +105,16 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     toneNoteId_ = 0;
     reverbConfigSwaps_ = 0;
 
-    reverb_.prepare(sr);
-    reverb_.setConfig(config_.reverb);
-
-    EnginePreset initial;
-    initial.id = 0;
-    initial.tuning = config_.tuning;
-    initial.reverbEnabled = config_.reverbEnabled;
-    initial.reverb = config_.reverb;
-    initial.reverbWet = config_.reverbWet;
-    initial.outputGain = config_.outputGain;
-    initial.width = config_.width;
-    initial.velocityScale = config_.velocityScale;
-    initial.motionDepth = config_.motionDepth;
-    initial.piano = config_.piano;
-    initial.mallet = config_.mallet;
-    initial.membrane = config_.membrane;
-    initial.pluck = config_.pluck;
-    initial.macros.fill(0.5f);
+    reverb_.setConfig(initial.reverb);
     basePreset_ = initial;
     activePreset_ = initial;
 
-    gainRamp_.snap(config_.outputGain);
-    wetRamp_.snap(config_.reverbEnabled ? config_.reverbWet : 0.0f);
-    widthRamp_.snap(config_.width);
-    motionRamp_.snap(config_.motionDepth);
+    gainRamp_.snap(initial.outputGain);
+    wetRamp_.snap(initial.reverbEnabled ? initial.reverbWet : 0.0f);
+    widthRamp_.snap(initial.width);
+    motionRamp_.snap(initial.motionDepth);
     swapPending_ = false;
-    swapConfig_ = config_.reverb;
+    swapConfig_ = initial.reverb;
     postSwapWetTarget_ = 0.0f;
     swapInSamples_ = 1;
     motionPhase_ = 0.0;
@@ -171,72 +188,54 @@ void PrototypeEngine::clearEvents() {
     }
 }
 
+EnginePreset PrototypeEngine::normalizeEnginePreset(const EnginePreset& preset) const {
+    EnginePreset out = normalizePreset(preset);
+    // Re-clamp the original reverb against the prepared stride; the pure
+    // normalizer's default-stride clamp can be narrower at high sample rates.
+    out.reverb = reverb_.normalizedConfig(preset.reverb);
+    return out;
+}
+
+void PrototypeEngine::applyBasePreset(double fadeSeconds) {
+    basePreset_ = normalizeEnginePreset(basePreset_);
+    const EnginePreset derived = presetWithMacros(basePreset_, basePreset_.macros);
+    activePreset_ = derived;
+    applyResolvedPreset(derived, fadeSeconds);
+}
+
 void PrototypeEngine::setTimbres(const FeltPianoParams& piano, const MalletParams& mallet,
                                  const MembraneParams& membrane, const PluckedStringParams& pluck) {
-    config_.piano = piano;
-    config_.mallet = mallet;
-    config_.membrane = membrane;
-    config_.pluck = pluck;
-    piano_->setParams(piano);
-    mallet_->setParams(mallet);
-    membrane_->setParams(membrane);
-    pluck_->setParams(pluck);
     basePreset_.piano = piano;
     basePreset_.mallet = mallet;
     basePreset_.membrane = membrane;
     basePreset_.pluck = pluck;
-    activePreset_.piano = piano;
-    activePreset_.mallet = mallet;
-    activePreset_.membrane = membrane;
-    activePreset_.pluck = pluck;
+    applyBasePreset(0.0);
 }
 
 void PrototypeEngine::setReverb(const ReverbConfig& reverb, bool enabled, float wet) {
-    config_.reverb = reverb;
-    config_.reverbEnabled = enabled;
-    config_.reverbWet = static_cast<float>(
-        clampd(std::isfinite(wet) ? static_cast<double>(wet) : 0.0, 0.0, 2.0));
-    reverb_.setConfig(reverb);
-    swapPending_ = false;
-    wetRamp_.snap(enabled ? config_.reverbWet : 0.0f);
     basePreset_.reverb = reverb;
     basePreset_.reverbEnabled = enabled;
-    basePreset_.reverbWet = config_.reverbWet;
-    activePreset_.reverb = reverb;
-    activePreset_.reverbEnabled = enabled;
-    activePreset_.reverbWet = config_.reverbWet;
+    basePreset_.reverbWet = std::isfinite(wet) ? clampf(wet, 0.0f, 2.0f) : 0.0f;
+    applyBasePreset(0.0);
 }
 
 void PrototypeEngine::setReverbWet(float wet, bool enabled) {
     if (swapPending_) {
         // An explicit wet change supersedes a pending preset reverb swap:
-        // load the pending config now so the old config cannot be stranded.
+        // load the pending config now with the same input restart fade so the
+        // swap cannot inject a broadband transient under a live wet signal.
         reverb_.setConfig(swapConfig_, static_cast<float>(swapInSamples_) / config_.sampleRate);
         swapPending_ = false;
         ++reverbConfigSwaps_;
     }
-    config_.reverbWet = static_cast<float>(
-        clampd(std::isfinite(wet) ? static_cast<double>(wet) : 0.0, 0.0, 2.0));
-    config_.reverbEnabled = enabled;
-    const float snappedWet = enabled ? config_.reverbWet : 0.0f;
-    wetRamp_.snap(snappedWet);
-    postSwapWetTarget_ = snappedWet;
     basePreset_.reverbEnabled = enabled;
-    basePreset_.reverbWet = config_.reverbWet;
-    activePreset_.reverbEnabled = enabled;
-    activePreset_.reverbWet = config_.reverbWet;
+    basePreset_.reverbWet = std::isfinite(wet) ? clampf(wet, 0.0f, 2.0f) : 0.0f;
+    applyBasePreset(0.0);
 }
 
 void PrototypeEngine::applyPreset(const EnginePreset& preset, double fadeSeconds) {
-    EnginePreset base = preset;
-    for (int i = 0; i < kMacroCount; ++i) {
-        const auto index = static_cast<size_t>(i);
-        base.macros[index] = sanitizeUnit(base.macros[index], 0.5f);
-    }
-    basePreset_ = base;
-    const EnginePreset derived = presetWithMacros(basePreset_, basePreset_.macros);
-    activePreset_ = derived;
-    applyResolvedPreset(derived, fadeSeconds);
+    basePreset_ = normalizeEnginePreset(preset);
+    applyBasePreset(fadeSeconds);
 }
 
 void PrototypeEngine::setMacro(MacroId id, float value) {
@@ -245,9 +244,7 @@ void PrototypeEngine::setMacro(MacroId id, float value) {
         return;
     }
     basePreset_.macros[static_cast<size_t>(index)] = sanitizeUnit(value, 0.5f);
-    const EnginePreset derived = presetWithMacros(basePreset_, basePreset_.macros);
-    activePreset_ = derived;
-    applyResolvedPreset(derived, 0.010);
+    applyBasePreset(0.010);
 }
 
 void PrototypeEngine::retuneActiveVoices() {
@@ -340,16 +337,17 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     activePreset_.mallet = preset.mallet;
     activePreset_.membrane = preset.membrane;
     activePreset_.pluck = preset.pluck;
+    const ReverbConfig reverbConfig = reverb_.normalizedConfig(preset.reverb);
     config_.reverbEnabled = preset.reverbEnabled;
     config_.reverbWet = wetTarget;
-    config_.reverb = preset.reverb;
+    config_.reverb = reverbConfig;
     config_.outputGain = gainTarget;
     config_.width = widthTarget;
     config_.velocityScale = velocityScale;
     config_.motionDepth = motionTarget;
     activePreset_.tuning = newTuning;
     activePreset_.reverbEnabled = preset.reverbEnabled;
-    activePreset_.reverb = preset.reverb;
+    activePreset_.reverb = reverbConfig;
     activePreset_.reverbWet = wetTarget;
     activePreset_.outputGain = gainTarget;
     activePreset_.width = widthTarget;
@@ -365,8 +363,8 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
 
     if (fadeSamples <= 1) {
         swapPending_ = false;
-        if (!reverbConfigsEqual(preset.reverb, reverb_.config())) {
-            reverb_.setConfig(preset.reverb);
+        if (!reverbConfigsEqual(reverbConfig, reverb_.config())) {
+            reverb_.setConfig(reverbConfig);
             ++reverbConfigSwaps_;
         }
         gainRamp_.snap(gainTarget);
@@ -380,19 +378,19 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     widthRamp_.begin(widthTarget, fadeSamples);
     motionRamp_.begin(motionTarget, fadeSamples);
 
-    const bool configDiffers = !reverbConfigsEqual(preset.reverb, reverb_.config());
+    const bool configDiffers = !reverbConfigsEqual(reverbConfig, reverb_.config());
     if (configDiffers) {
         if (wetRamp_.value == 0.0f && wetRamp_.remaining == 0 && wetTarget == 0.0f) {
             // Nothing audible depends on the reverb config, so swap now; the
             // input fade-in keeps any restart smooth if wet returns soon.
-            reverb_.setConfig(preset.reverb, static_cast<float>(fadeSamples) / config_.sampleRate);
+            reverb_.setConfig(reverbConfig, static_cast<float>(fadeSamples) / config_.sampleRate);
             ++reverbConfigSwaps_;
             swapPending_ = false;
             wetRamp_.snap(0.0f);
         } else {
             // Fade wet to zero, swap config at the zero point, fade back in.
             swapPending_ = true;
-            swapConfig_ = preset.reverb;
+            swapConfig_ = reverbConfig;
             postSwapWetTarget_ = wetTarget;
             const int half = std::max(1, fadeSamples / 2);
             swapInSamples_ = std::max(1, fadeSamples - half);

@@ -1609,6 +1609,132 @@ void testPresetsAndMacros() {
     }
 }
 
+void testPresetStateOwnership() {
+    std::cout << "Preset normalization and state ownership\n";
+    {
+        EnginePreset raw = makePreset(0);
+        raw.tuning = static_cast<TuningTable>(99);
+        raw.reverb.rt60 = 99.0f;
+        raw.reverb.size = -4.0f;
+        raw.reverb.inputGain = -2.0f;
+        raw.reverb.baseDelays[0] = 1000000;
+        raw.reverbWet = 9.0f;
+        raw.outputGain = -3.0f;
+        raw.width = 5.0f;
+        raw.velocityScale = 9.0f;
+        raw.motionDepth = -2.0f;
+        raw.piano.modes = 1000;
+        raw.piano.felt = 2.0f;
+        raw.mallet.hardness = -1.0f;
+        raw.membrane.pitchDrop = 99.0f;
+        raw.pluck.pluckPosition = -1.0f;
+        raw.macros[0] = std::numeric_limits<float>::quiet_NaN();
+        raw.macros[1] = 4.0f;
+        const EnginePreset norm = normalizePreset(raw);
+        check(norm.tuning == TuningTable::TwelveTet && norm.reverb.rt60 <= 20.0f &&
+                  norm.reverb.rt60 >= 0.1f && norm.reverb.size >= 0.2f && norm.reverb.inputGain >= 0.0f &&
+                  norm.reverb.baseDelays[0] >= 16 && norm.reverb.baseDelays[0] < 1000000 &&
+                  norm.reverbWet == 2.0f && norm.outputGain == 0.0f && norm.width == 2.0f &&
+                  norm.velocityScale == 2.0f && norm.motionDepth == 0.0f && norm.piano.modes == kMaxModalModes &&
+                  norm.piano.felt == 1.0f && norm.mallet.hardness == 0.0f &&
+                  norm.membrane.pitchDrop <= 0.15f && norm.pluck.pluckPosition >= 0.05f &&
+                  norm.macros[0] == 0.5f && norm.macros[1] == 1.0f,
+              "normalizePreset clamps out-of-range values and non-finite fallbacks");
+        const EnginePreset again = normalizePreset(norm);
+        check(again.tuning == norm.tuning && again.reverbWet == norm.reverbWet &&
+                  again.outputGain == norm.outputGain && again.width == norm.width &&
+                  again.piano.felt == norm.piano.felt && again.mallet.hardness == norm.mallet.hardness &&
+                  again.macros[0] == norm.macros[0] && reverbConfigsEqual(again.reverb, norm.reverb),
+              "normalizePreset is idempotent");
+    }
+    {
+        const double sr = 48000.0;
+        PrototypeEngine engine(smallEngineConfig(sr));
+        EnginePreset bad = makePreset(2);
+        bad.reverb.rt60 = 9999.0f;
+        bad.reverb.inputGain = -7.0f;
+        bad.reverb.baseDelays[0] = 1000000;
+        bad.reverbWet = 9.0f;
+        engine.applyPreset(bad, 0.0);
+        const uint64_t swapsAfterLoad = engine.reverbConfigSwaps();
+        const ReverbConfig expected = clampReverbConfig(bad.reverb, sr, engine.reverb().lineBufferStride());
+        check(reverbConfigsEqual(engine.currentPreset().reverb, engine.reverb().config()) &&
+                  reverbConfigsEqual(engine.basePreset().reverb, engine.reverb().config()) &&
+                  engine.currentPreset().reverbWet == 2.0f && swapsAfterLoad >= 1 &&
+                  reverbConfigsEqual(engine.reverb().config(), expected),
+              "engine stores clamped reverb in base and current preset state");
+        for (int m = 0; m < kMacroCount; ++m) {
+            engine.setMacro(static_cast<MacroId>(m), 0.15f);
+            engine.setMacro(static_cast<MacroId>(m), 0.85f);
+        }
+        engine.applyPreset(bad, 0.010);
+        engine.setMacro(MacroId::Space, 0.9f);
+        check(engine.reverbConfigSwaps() == swapsAfterLoad,
+              "macro moves and repeated clamped-reverb loads cause no extra reverb swaps");
+    }
+    {
+        const double sr = 48000.0;
+        PrototypeEngine engine(smallEngineConfig(sr));
+        engine.applyPreset(makePreset(0), 0.0);
+        engine.setMacro(MacroId::Timbre, 1.0f);
+        engine.setMacro(MacroId::Space, 0.9f);
+        const EnginePreset baseBefore = engine.basePreset();
+        EnginePreset edited = baseBefore;
+        edited.piano.felt = 0.50f;
+        edited.mallet.hardness = 0.40f;
+        engine.setTimbres(edited.piano, edited.mallet, edited.membrane, edited.pluck);
+        EnginePreset expected = presetWithMacros(engine.basePreset(), engine.basePreset().macros);
+        const bool timbreOk = engine.basePreset().piano.felt == 0.50f &&
+                              engine.currentPreset().macros[static_cast<size_t>(MacroId::Timbre)] == 1.0f &&
+                              engine.currentPreset().piano.felt == expected.piano.felt &&
+                              engine.currentPreset().mallet.hardness == expected.mallet.hardness &&
+                              engine.currentPreset().piano.felt != 0.50f;
+        engine.setReverbWet(0.30f, true);
+        expected = presetWithMacros(engine.basePreset(), engine.basePreset().macros);
+        const bool wetOk = engine.basePreset().reverbWet == 0.30f &&
+                           engine.currentPreset().reverbWet == expected.reverbWet &&
+                           engine.currentPreset().piano.felt == expected.piano.felt &&
+                           engine.currentPreset().macros[static_cast<size_t>(MacroId::Space)] == 0.9f;
+        ReverbConfig raw = makePlateConfig();
+        raw.rt60 = 500.0f;
+        raw.baseDelays[0] = 999999;
+        engine.setReverb(raw, true, 0.25f);
+        expected = presetWithMacros(engine.basePreset(), engine.basePreset().macros);
+        const bool reverbOk =
+            engine.basePreset().reverb.rt60 <= 20.0f &&
+            engine.currentPreset().reverb.rt60 == engine.basePreset().reverb.rt60 &&
+            reverbConfigsEqual(engine.currentPreset().reverb, expected.reverb) &&
+            reverbConfigsEqual(engine.reverb().config(), engine.currentPreset().reverb) &&
+            engine.currentPreset().reverbWet == expected.reverbWet && engine.basePreset().reverbWet == 0.25f;
+        check(timbreOk && wetOk && reverbOk,
+              "direct setters keep base preset and derived macro state consistent");
+        const uint64_t swapsAfterReverb = engine.reverbConfigSwaps();
+        engine.setMacro(MacroId::Space, 0.55f);
+        engine.setReverbWet(0.20f, true);
+        check(engine.reverbConfigSwaps() == swapsAfterReverb,
+              "macro and wet calls after a clamped setReverb cause no extra reverb swaps");
+    }
+    {
+        PrototypeEngine engine(smallEngineConfig(48000.0));
+        engine.applyPreset(makePreset(2), 0.0);
+        const uint64_t swapsAfterPlate = engine.reverbConfigSwaps();
+        engine.applyPreset(makePreset(0), 0.020); // pending Hall swap (wet is non-zero)
+        engine.setReverbWet(0.20f, true);
+        const ReverbConfig hall = clampReverbConfig(makePreset(0).reverb, 48000.0,
+                                                     engine.reverb().lineBufferStride());
+        check(engine.reverbConfigSwaps() == swapsAfterPlate + 1 &&
+                  reverbConfigsEqual(engine.reverb().config(), hall) &&
+                  engine.basePreset().reverbWet == 0.20f && engine.basePreset().reverbEnabled &&
+                  engine.currentPreset().reverbWet == 0.20f && engine.currentPreset().reverbEnabled &&
+                  engine.currentPreset().macros[static_cast<size_t>(MacroId::Space)] == 0.5f,
+              "setReverbWet commits a pending swap once and snaps wet without losing base state");
+        const uint64_t swapsAfterWet = engine.reverbConfigSwaps();
+        engine.setMacro(MacroId::Space, 0.8f);
+        check(engine.reverbConfigSwaps() == swapsAfterWet,
+              "macro move after setReverbWet causes no extra reverb swap");
+    }
+}
+
 void testEnginePresetRecall() {
     std::cout << "Engine preset and macro recall\n";
     const double sr = 48000.0;
@@ -2404,6 +2530,7 @@ int main(int argc, char** argv) {
     testVoicePitchRatio();
     testTestToneTransitions();
     testPresetsAndMacros();
+    testPresetStateOwnership();
     testEnginePresetRecall();
     testEngineLiveRetuneBendPresets();
     testEnginePresetTransitions();

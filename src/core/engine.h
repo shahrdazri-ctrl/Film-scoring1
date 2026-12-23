@@ -87,6 +87,9 @@ public:
     void applyPreset(const EnginePreset& preset, double fadeSeconds = 0.010);
     void setMacro(MacroId id, float value);
     const EnginePreset& currentPreset() const { return activePreset_; }
+    // Normalized preset before macro expansion. Edit and reapply this state
+    // when callers must not turn derived macro values into a new base preset.
+    const EnginePreset& basePreset() const { return basePreset_; }
 
     // Live microtuning table selection; active voices in every lane are retuned
     // in place (polyphonic retuning).
@@ -221,6 +224,8 @@ private:
     void ensureEventsSorted();
     void applyEvent(const Event& event);
     void renderChunk(int frames, float* outL, float* outR);
+    EnginePreset normalizeEnginePreset(const EnginePreset& preset) const;
+    void applyBasePreset(double fadeSeconds);
     void applyResolvedPreset(const EnginePreset& preset, double fadeSeconds);
     void retuneActiveVoices();
 

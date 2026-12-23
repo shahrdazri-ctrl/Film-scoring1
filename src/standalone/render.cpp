@@ -251,7 +251,7 @@ RenderReport renderCueWithEndFade(PrototypeEngine& engine, const std::string& pa
         }
     };
     renderRange(0, fadeStartFrame);
-    EnginePreset endPreset = engine.currentPreset();
+    EnginePreset endPreset = engine.basePreset();
     endPreset.outputGain = 0.0f;
     engine.applyPreset(endPreset, fadeSeconds);
     renderRange(fadeStartFrame, totalFrames);
@@ -1517,7 +1517,7 @@ TransitionsStreamResult renderTransitionsStream(const std::string& path, bool we
             case kSilencePresetAction: {
                 // Same reverb config as the current preset, master gain to zero:
                 // fades any remaining dry/reverb tail out without another swap.
-                EnginePreset endPreset = engine.currentPreset();
+                EnginePreset endPreset = engine.basePreset();
                 endPreset.outputGain = 0.0f;
                 engine.applyPreset(endPreset, 0.050);
                 break;

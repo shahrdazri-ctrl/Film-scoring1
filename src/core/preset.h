@@ -60,6 +60,11 @@ EnginePreset makePreset(int presetIndex);
 // unchanged, 0 and 1 move each field to its low/high anchor.
 EnginePreset presetWithMacros(const EnginePreset& base, const std::array<float, kMacroCount>& macroValues);
 
+// Pure, idempotent sanitizer for preset state. It clamps every scalar, voice
+// parameter and reverb parameter (including base delays) to safe ranges, and
+// replaces non-finite values with defaults or neutral macro values.
+EnginePreset normalizePreset(const EnginePreset& preset);
+
 // True when two reverb configurations have the same parameters.
 bool reverbConfigsEqual(const ReverbConfig& a, const ReverbConfig& b);
 

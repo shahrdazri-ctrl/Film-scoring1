@@ -73,6 +73,13 @@ if(FILM_PROTOTYPE_NATIVE)
   target_compile_options(film_realism_probe PRIVATE -march=native)
 endif()
 
+add_executable(film_preset_probe src/standalone/preset_realism.cpp)
+target_link_libraries(film_preset_probe PRIVATE filmcore)
+target_compile_options(film_preset_probe PRIVATE -Wall -Wextra -Wpedantic -Werror $<$<CONFIG:Release>:-O3>)
+if(FILM_PROTOTYPE_NATIVE)
+  target_compile_options(film_preset_probe PRIVATE -march=native)
+endif()
+
 add_executable(film_core_tests tests/core_tests.cpp)
 target_link_libraries(film_core_tests PRIVATE filmcore)
 target_compile_options(film_core_tests PRIVATE -Wall -Wextra -Wpedantic -Werror $<$<CONFIG:Release>:-O3>)

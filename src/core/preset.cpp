@@ -29,6 +29,15 @@ bool nearlyEqual(float a, float b) {
     return std::fabs(a - b) <= 1.0e-9f;
 }
 
+float finiteClamped(float value, float lo, float hi, float fallback) {
+    return std::isfinite(value) ? clamped(value, lo, hi) : fallback;
+}
+
+TuningTable sanitizeTuning(TuningTable table) {
+    const int value = static_cast<int>(table);
+    return (value >= 0 && value < kTuningTableCount) ? table : TuningTable::TwelveTet;
+}
+
 } // namespace
 
 const char* macroName(MacroId id) {
@@ -173,6 +182,52 @@ EnginePreset presetWithMacros(const EnginePreset& base, const std::array<float, 
     out.outputGain = clamped(anchorPoint(base.outputGain, m[6], 0.65f, 1.15f), 0.0f, 2.0f);
     out.membrane.outputLevel = clamped(anchorPoint(base.membrane.outputLevel, m[6], 0.40f, 0.80f), 0.0f, 2.0f);
 
+    return out;
+}
+
+EnginePreset normalizePreset(const EnginePreset& preset) {
+    const FeltPianoParams pianoDefaults{};
+    const MalletParams malletDefaults{};
+    const MembraneParams membraneDefaults{};
+    const PluckedStringParams pluckDefaults{};
+    const EnginePreset presetDefaults{};
+
+    EnginePreset out = preset;
+    out.tuning = sanitizeTuning(preset.tuning);
+    out.reverb = clampReverbConfig(preset.reverb);
+    out.reverbWet = finiteClamped(preset.reverbWet, 0.0f, 2.0f, 0.0f);
+    out.outputGain = finiteClamped(preset.outputGain, 0.0f, 4.0f, presetDefaults.outputGain);
+    out.width = finiteClamped(preset.width, 0.0f, 2.0f, presetDefaults.width);
+    out.velocityScale = finiteClamped(preset.velocityScale, 0.25f, 2.0f, presetDefaults.velocityScale);
+    out.motionDepth = finiteClamped(preset.motionDepth, 0.0f, 1.0f, presetDefaults.motionDepth);
+    for (int i = 0; i < kMacroCount; ++i) {
+        const auto index = static_cast<size_t>(i);
+        out.macros[index] = finiteClamped(preset.macros[index], 0.0f, 1.0f, 0.5f);
+    }
+
+    out.piano.modes = std::clamp(preset.piano.modes, 1, kMaxModalModes);
+    out.piano.felt = finiteClamped(preset.piano.felt, 0.0f, 1.0f, pianoDefaults.felt);
+    out.piano.hammerNoise = preset.piano.hammerNoise;
+    out.piano.hammerNoiseLevel =
+        finiteClamped(preset.piano.hammerNoiseLevel, 0.0f, 2.0f, pianoDefaults.hammerNoiseLevel);
+    out.piano.outputLevel = finiteClamped(preset.piano.outputLevel, 0.0f, 2.0f, pianoDefaults.outputLevel);
+    out.piano.decayScale = finiteClamped(preset.piano.decayScale, 0.25f, 4.0f, pianoDefaults.decayScale);
+
+    out.mallet.hardness = finiteClamped(preset.mallet.hardness, 0.0f, 1.0f, malletDefaults.hardness);
+    out.mallet.decaySeconds = finiteClamped(preset.mallet.decaySeconds, 0.05f, 20.0f, malletDefaults.decaySeconds);
+    out.mallet.outputLevel = finiteClamped(preset.mallet.outputLevel, 0.0f, 2.0f, malletDefaults.outputLevel);
+
+    out.membrane.decaySeconds =
+        finiteClamped(preset.membrane.decaySeconds, 0.05f, 20.0f, membraneDefaults.decaySeconds);
+    out.membrane.damping = finiteClamped(preset.membrane.damping, 0.0f, 1.0f, membraneDefaults.damping);
+    out.membrane.pitchDrop = finiteClamped(preset.membrane.pitchDrop, 0.0f, 0.15f, membraneDefaults.pitchDrop);
+    out.membrane.noiseLevel = finiteClamped(preset.membrane.noiseLevel, 0.0f, 2.0f, membraneDefaults.noiseLevel);
+    out.membrane.outputLevel = finiteClamped(preset.membrane.outputLevel, 0.0f, 2.0f, membraneDefaults.outputLevel);
+
+    out.pluck.damping = finiteClamped(preset.pluck.damping, 0.0f, 1.0f, pluckDefaults.damping);
+    out.pluck.pluckPosition = finiteClamped(preset.pluck.pluckPosition, 0.05f, 0.5f, pluckDefaults.pluckPosition);
+    out.pluck.decayScale = finiteClamped(preset.pluck.decayScale, 0.25f, 2.0f, pluckDefaults.decayScale);
+    out.pluck.outputLevel = finiteClamped(preset.pluck.outputLevel, 0.0f, 2.0f, pluckDefaults.outputLevel);
     return out;
 }
 
