@@ -45,6 +45,11 @@ public:
     // to trigger() exactly; spread = 1 uses the full [0, 2pi) phase range.
     void triggerWithPhaseSpread(double spread, uint64_t seed, double amplitude = 1.0);
 
+    // Optional per-mode side weights for stereo doublet routing. Side gains are
+    // zero by default; configure() clears them. processSampleSplit() returns
+    // the same mono sum as processSample() plus the gained side sum.
+    void setSideGains(const double* gains, int count);
+
     // Clears state without changing coefficients.
     void reset();
 
@@ -57,6 +62,85 @@ public:
     // samples and accumulates in the original per-lane order, so the result
     // is bit-identical while avoiding per-sample coefficient/state traffic.
     void renderBlock(float* out, int frames);
+
+    // Single-sample variant with a second weighted sum for stereo doublets.
+    // Returns the same total as processSample(); sideOut receives the weighted
+    // sum of the modes marked through setSideGains().
+    inline float processSampleSplit(float& sideOut) {
+        const int count = modeCount_;
+        sideOut = 0.0f;
+        if (count <= 0) {
+            return 0.0f;
+        }
+        double total = 0.0;
+        double side = 0.0;
+        int m = 0;
+#if defined(__AVX2__) && defined(__FMA__)
+        __m256d sumv = _mm256_setzero_pd();
+        __m256d sidev = _mm256_setzero_pd();
+        for (; m + 3 < count; m += 4) {
+            const __m256d c1 = _mm256_load_pd(&c1_[m]);
+            const __m256d c2 = _mm256_load_pd(&c2_[m]);
+            const __m256d y1 = _mm256_load_pd(&y1_[m]);
+            const __m256d y2 = _mm256_load_pd(&y2_[m]);
+            const __m256d y = _mm256_fmadd_pd(c1, y1, _mm256_mul_pd(c2, y2));
+            _mm256_store_pd(&y2_[m], y1);
+            _mm256_store_pd(&y1_[m], y);
+            sumv = _mm256_add_pd(sumv, y);
+            const __m256d sg = _mm256_load_pd(&sideGain_[m]);
+            sidev = _mm256_fmadd_pd(y, sg, sidev);
+        }
+        alignas(32) double lanes[4];
+        alignas(32) double sideLanes[4];
+        _mm256_store_pd(lanes, sumv);
+        _mm256_store_pd(sideLanes, sidev);
+        total = lanes[0] + lanes[1] + lanes[2] + lanes[3];
+        side = sideLanes[0] + sideLanes[1] + sideLanes[2] + sideLanes[3];
+        for (; m < count; ++m) {
+            const double y = c1_[m] * y1_[m] + c2_[m] * y2_[m];
+            y2_[m] = y1_[m];
+            y1_[m] = y;
+            total += y;
+            side += y * sideGain_[m];
+        }
+#else
+        double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+        double t0 = 0.0, t1 = 0.0, t2 = 0.0, t3 = 0.0;
+        for (; m + 3 < count; m += 4) {
+            const double y0 = c1_[m] * y1_[m] + c2_[m] * y2_[m];
+            y2_[m] = y1_[m];
+            y1_[m] = y0;
+            s0 += y0;
+            t0 += y0 * sideGain_[m];
+            const double y1 = c1_[m + 1] * y1_[m + 1] + c2_[m + 1] * y2_[m + 1];
+            y2_[m + 1] = y1_[m + 1];
+            y1_[m + 1] = y1;
+            s1 += y1;
+            t1 += y1 * sideGain_[m + 1];
+            const double y2 = c1_[m + 2] * y1_[m + 2] + c2_[m + 2] * y2_[m + 2];
+            y2_[m + 2] = y1_[m + 2];
+            y1_[m + 2] = y2;
+            s2 += y2;
+            t2 += y2 * sideGain_[m + 2];
+            const double y3 = c1_[m + 3] * y1_[m + 3] + c2_[m + 3] * y2_[m + 3];
+            y2_[m + 3] = y1_[m + 3];
+            y1_[m + 3] = y3;
+            s3 += y3;
+            t3 += y3 * sideGain_[m + 3];
+        }
+        for (; m < count; ++m) {
+            const double y = c1_[m] * y1_[m] + c2_[m] * y2_[m];
+            y2_[m] = y1_[m];
+            y1_[m] = y;
+            s0 += y;
+            t0 += y * sideGain_[m];
+        }
+        total = s0 + s1 + s2 + s3;
+        side = t0 + t1 + t2 + t3;
+#endif
+        sideOut = static_cast<float>(side * static_cast<double>(gain_));
+        return static_cast<float>(total * static_cast<double>(gain_));
+    }
 
     // Single-sample variant for integration inside a larger voice. Four
     // independent recurrence chains hide the per-mode dependency latency
@@ -163,6 +247,7 @@ private:
     alignas(32) std::array<double, kMaxModalModes> frequencyHz_{}; // base frequencies from configure()
     alignas(32) std::array<double, kMaxModalModes> decayR_{};
     alignas(32) std::array<double, kMaxModalModes> amplitude_{};
+    alignas(32) std::array<double, kMaxModalModes> sideGain_{};
 
     int modeCount_ = 0;
     int rejectedModes_ = 0;

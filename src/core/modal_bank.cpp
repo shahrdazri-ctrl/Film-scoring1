@@ -67,6 +67,7 @@ int ModalBank::configure(const ModeSpec* modes, int count, double sampleRate, fl
     frequencyHz_.fill(0.0);
     decayR_.fill(0.0);
     amplitude_.fill(0.0);
+    sideGain_.fill(0.0);
 
     if (modes == nullptr || count <= 0 || sampleRate <= 0.0) {
         return 0;
@@ -171,6 +172,17 @@ void ModalBank::triggerWithPhaseSpread(double spread, uint64_t seed, double ampl
         // General phase decay: y[n] = A * r^n * sin(w*n + phase).
         y1_[m] = a * std::sin(phase - w) / r;
         y2_[m] = a * std::sin(phase - 2.0 * w) / (r * r);
+    }
+}
+
+void ModalBank::setSideGains(const double* gains, int count) {
+    sideGain_.fill(0.0);
+    if (gains == nullptr || count <= 0) {
+        return;
+    }
+    const int limit = std::min(count, kMaxModalModes);
+    for (int m = 0; m < limit; ++m) {
+        sideGain_[m] = gains[m];
     }
 }
 

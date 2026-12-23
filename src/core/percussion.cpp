@@ -15,27 +15,28 @@ struct MalletModeDef {
     double ratio;
     double weight;
     double decayScale;
+    bool doubletPartner;
 };
 
 constexpr MalletModeDef kMalletModes[] = {
-    {1.0000, 1.00, 1.00},
-    {1.0032, 0.50, 0.90}, // second polarisation of the fundamental
-    {2.0000, 0.30, 0.93},
-    {2.7560, 0.72, 1.00},
-    {4.0000, 0.34, 0.90},
-    {4.0060, 0.17, 0.84}, // coupled split of the 4th partial
-    {5.4040, 0.38, 0.90},
-    {5.4120, 0.16, 0.82},
-    {6.0800, 0.20, 0.84},
-    {8.0000, 0.17, 0.78},
-    {8.9330, 0.30, 0.80},
-    {8.9410, 0.12, 0.74},
-    {10.0000, 0.13, 0.72},
-    {12.0000, 0.09, 0.68},
-    {13.3440, 0.12, 0.66},
-    {13.3520, 0.050, 0.60},
-    {18.6400, 0.040, 0.56},
-    {21.0000, 0.025, 0.52},
+    {1.0000, 1.00, 1.00, false},
+    {1.0032, 0.50, 0.90, true}, // second polarisation of the fundamental
+    {2.0000, 0.30, 0.93, false},
+    {2.7560, 0.72, 1.00, false},
+    {4.0000, 0.34, 0.90, false},
+    {4.0060, 0.17, 0.84, true}, // coupled split of the 4th partial
+    {5.4040, 0.38, 0.90, false},
+    {5.4120, 0.16, 0.82, true},
+    {6.0800, 0.20, 0.84, false},
+    {8.0000, 0.17, 0.78, false},
+    {8.9330, 0.30, 0.80, false},
+    {8.9410, 0.12, 0.74, true},
+    {10.0000, 0.13, 0.72, false},
+    {12.0000, 0.09, 0.68, false},
+    {13.3440, 0.12, 0.66, false},
+    {13.3520, 0.050, 0.60, true},
+    {18.6400, 0.040, 0.56, false},
+    {21.0000, 0.025, 0.52, false},
 };
 constexpr int kMalletModeCount = static_cast<int>(sizeof(kMalletModes) / sizeof(kMalletModes[0]));
 
@@ -45,15 +46,33 @@ constexpr BodyResonanceSpec kMalletBody[] = {
     {1150.0, 1.3, 0.24f},
 };
 
-// Approximate tuned membrane partial ratios (musically scaled set, not exact
-// Bessel zeros of an ideal circular membrane; scaled by the fundamental).
-constexpr double kMembraneRatios[16] = {
-    1.0, 1.593, 2.136, 2.296, 2.653, 2.918, 3.156, 3.501,
-    3.600, 3.652, 4.060, 4.154, 4.230, 4.480, 4.600, 4.830};
-// Small asymmetry splits for the first eight membrane modes. Real drumheads
-// are not perfectly uniform; each doublet beats slowly instead of ringing as
-// one sterile sine.
-constexpr double kMembraneSplits[8] = {0.0045, 0.0060, 0.0035, 0.0050, 0.0070, 0.0040, 0.0055, 0.0042};
+// Verified circular-membrane partial ratios: zeros of Bessel J_m(x) divided by
+// J_0 first zero (2.4048255577), sorted by frequency. radial = true marks the
+// m = 0 modes, which have no degenerate partner and must not be split.
+struct MembraneModeDef {
+    double ratio;
+    double split; // 0 = radial (no doublet); >0 = doublet split fraction
+    bool radial;
+};
+
+constexpr MembraneModeDef kMembraneModes[16] = {
+    {1.000000, 0.0, true},       // J0,1
+    {1.593341, 0.0045, false},   // J1,1
+    {2.135549, 0.0060, false},   // J2,1
+    {2.295417, 0.0, true},       // J0,2
+    {2.653066, 0.0035, false},   // J3,1
+    {2.917295, 0.0050, false},   // J1,2
+    {3.155465, 0.0070, false},   // J4,1
+    {3.500147, 0.0040, false},   // J2,2
+    {3.598485, 0.0, true},       // J0,3
+    {3.647451, 0.0055, false},   // J5,1
+    {4.058932, 0.0042, false},   // J3,2
+    {4.131738, 0.0, false},      // J6,1
+    {4.230439, 0.0, false},      // J1,3
+    {4.601045, 0.0, false},      // J4,2
+    {4.610052, 0.0, false},      // J7,1
+    {4.831885, 0.0, false},      // J2,3
+};
 
 constexpr BodyResonanceSpec kMembraneBody[] = {
     {78.0, 1.8, 0.48f},
@@ -80,6 +99,8 @@ void MalletVoice::prepare(double sampleRate) {
     midi_ = 60;
     pitchRatio_ = 1.0;
     panL_ = panR_ = kSqrtHalf;
+    sideL_ = sideR_ = 0.0f;
+    useDoubletSide_ = false;
     releaseGain_ = 1.0f;
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.045 * sampleRate_)));
     levelEstimate_ = 0.0f;
@@ -131,6 +152,7 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
 
     ModeSpec specs[kMalletModeCount];
     double weights[kMalletModeCount];
+    double sideGains[kMalletModeCount] = {};
     int n = 0;
     double sumAbs = 0.0;
 
@@ -142,14 +164,15 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
         if (fn >= 0.45 * sr) {
             continue;
         }
-        // Avoid exact strike-position zeros: a real mallet has finite width.
-        const double comb =
-            0.42 + 0.58 * std::fabs(std::sin(kPi * static_cast<double>(k + 1) * strikePosition));
+        // Signed strike-position comb: a real bar mallets mode nulls and phase
+        // inversions when a partial has a node at the strike point.
+        const double comb = std::sin(kPi * static_cast<double>(k + 1) * strikePosition);
         const double tilt = std::exp(-softness * 0.95 * (ratio - 1.0));
         const double contactArg = kTwoPi * fn * contactSeconds * 0.23;
         const double contact = 1.0 / std::sqrt(1.0 + contactArg * contactArg);
         const double weight = mode.weight * comb * tilt * contact;
         weights[n] = weight;
+        sideGains[n] = mode.doubletPartner ? 1.0 : 0.0;
         sumAbs += std::fabs(weight);
         specs[n].frequencyHz = fn;
         specs[n].amplitude = 0.0;
@@ -193,6 +216,7 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     }
 
     bank_.configure(specs, n, sr, 1.0f);
+    bank_.setSideGains(sideGains, n);
     if (appliedPitchRatio != 1.0) {
         pitchRatio_ = bank_.retune(appliedPitchRatio);
     } else {
@@ -211,6 +235,9 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     const double angle = (pan + 1.0) * kPi * 0.25;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
+    useDoubletSide_ = spread > 0.0;
+    sideL_ = static_cast<float>(1.25 * spread);
+    sideR_ = static_cast<float>(-2.75 * spread);
 
     releaseCoeff_ = static_cast<float>(
         std::exp(-1.0 / (clampd(params.releaseSeconds, 0.005, 2.0) * sr)));
@@ -270,26 +297,37 @@ void MalletVoice::addSamples(float* left, float* right, int frames) {
     // one tight pass with the body filter state in a local object so it stays
     // in registers. The arithmetic matches the general path, so output stays
     // bit-identical.
+    const bool useSide = useDoubletSide_;
     if (attackRemaining_ == 0 && clickEnv_ <= 1.0e-5f && ghostFadeRemaining_ == 0 && !releasing_) {
         BodyResonator::State bodyState = body_.captureState();
         const float panL = panL_;
         const float panR = panR_;
+        const float sideL = sideL_;
+        const float sideR = sideR_;
         const float releaseGain = releaseGain_;
         const float levelDecay = levelDecay_;
         float level = levelEstimate_;
         uint64_t age = ageSamples_;
         for (int i = 0; i < frames; ++i) {
-            float sample = BodyResonator::processWith(bodyState, bank_.processSample());
+            float partner = 0.0f;
+            const float bankOut = useSide ? bank_.processSampleSplit(partner) : bank_.processSample();
+            float sample = BodyResonator::processWith(bodyState, bankOut);
             sample *= releaseGain;
-            if (!std::isfinite(sample)) {
+            const float sideOut = useSide ? partner * releaseGain : 0.0f;
+            if (!std::isfinite(sample) || !std::isfinite(sideOut)) {
                 body_.restoreState(bodyState);
                 active_ = false;
                 levelEstimate_ = level;
                 ageSamples_ = age;
                 return;
             }
-            left[i] += sample * panL;
-            right[i] += sample * panR;
+            if (useSide) {
+                left[i] += std::fma(sideL, sideOut, sample * panL);
+                right[i] += std::fma(sideR, sideOut, sample * panR);
+            } else {
+                left[i] = std::fma(sample, panL, left[i]);
+                right[i] = std::fma(sample, panR, right[i]);
+            }
             ++age;
             level *= levelDecay;
             if (level < 1.0e-7f) {
@@ -307,12 +345,16 @@ void MalletVoice::addSamples(float* left, float* right, int frames) {
     }
 
     for (int i = 0; i < frames; ++i) {
-            float sample = body_.process(bank_.processSample());
+            float partner = 0.0f;
+            const float bankOut = useSide ? bank_.processSampleSplit(partner) : bank_.processSample();
+            float sample = body_.process(bankOut);
+            float sideOut = partner;
             if (attackRemaining_ > 0) {
                 const float p = 1.0f - static_cast<float>(attackRemaining_) /
                                           static_cast<float>(attackTotal_);
                 const float attack = 0.5f * (1.0f - static_cast<float>(std::cos(kPi * static_cast<double>(p))));
                 sample *= attack;
+                sideOut *= attack;
                 --attackRemaining_;
             }
 
@@ -332,19 +374,27 @@ void MalletVoice::addSamples(float* left, float* right, int frames) {
             }
 
             sample *= releaseGain_;
+            sideOut *= releaseGain_;
             bool ghostDone = false;
             if (ghostFadeRemaining_ > 0) {
-                sample *= ghostFadeGain(ghostFadeRemaining_, ghostFadeTotal_);
+                const float g = ghostFadeGain(ghostFadeRemaining_, ghostFadeTotal_);
+                sample *= g;
+                sideOut *= g;
                 --ghostFadeRemaining_;
                 ghostDone = (ghostFadeRemaining_ == 0);
             }
-            if (!std::isfinite(sample)) {
+            if (!std::isfinite(sample) || !std::isfinite(sideOut)) {
                 active_ = false;
                 return;
             }
 
-            left[i] += sample * panL_;
-            right[i] += sample * panR_;
+            if (useSide) {
+                left[i] += std::fma(sideL_, sideOut, sample * panL_);
+                right[i] += std::fma(sideR_, sideOut, sample * panR_);
+            } else {
+                left[i] = std::fma(sample, panL_, left[i]);
+                right[i] = std::fma(sample, panR_, right[i]);
+            }
             if (ghostDone) {
                 active_ = false;
                 return;
@@ -383,6 +433,8 @@ void MembraneVoice::prepare(double sampleRate) {
     ageSamples_ = 0;
     midi_ = 60;
     panL_ = panR_ = kSqrtHalf;
+    sideL_ = sideR_ = 0.0f;
+    useDoubletSide_ = false;
     releaseGain_ = 1.0f;
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.04 * sampleRate_)));
     levelEstimate_ = 0.0f;
@@ -459,8 +511,10 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     const double rolloff = 0.18 + 0.30 * (1.0 - vel);
     const double strikePosition = clampd(static_cast<double>(params.strikePosition), 0.0, 1.0);
     const bool useStrike = strikePosition > 0.0;
+    double sideGains[kMaxModalModes] = {};
     for (int k = 0; k < 16; ++k) {
-        const double ratio = kMembraneRatios[k];
+        const MembraneModeDef& mode = kMembraneModes[k];
+        const double ratio = mode.ratio;
         const double fn = f0 * ratio;
         if (fn >= 0.45 * sr) {
             continue;
@@ -477,12 +531,14 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
             specs[n].t60Seconds = 1.0;
             ++n;
         }
-        // Split doublet for the lower eight modes (drumhead/housing asymmetry).
-        if (k < 8) {
-            const double twinFn = fn * (1.0 + kMembraneSplits[k]);
+        // Non-radial modes carry a degenerate polarization partner; radial
+        // (m = 0) modes have no partner and are never split.
+        if (mode.split > 0.0) {
+            const double twinFn = fn * (1.0 + mode.split);
             if (twinFn < 0.45 * sr && n < kMaxModalModes) {
-                const double twinWeight = weight * 0.38;
+                const double twinWeight = weight * 0.85;
                 weights[n] = twinWeight;
+                sideGains[n] = 1.0;
                 sumAbs += twinWeight;
                 specs[n].frequencyHz = twinFn;
                 specs[n].amplitude = 0.0;
@@ -526,6 +582,7 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     }
 
     bank_.configure(specs, n, sr, 1.0f);
+    bank_.setSideGains(sideGains, n);
     bank_.retune(targetRatio * (1.0 + pitchGlideDrop_));
     bank_.trigger(1.0);
 
@@ -556,6 +613,9 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     const double angle = (pan + 1.0) * kPi * 0.25;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
+    useDoubletSide_ = spread > 0.0;
+    sideL_ = static_cast<float>(2.20 * spread);
+    sideR_ = static_cast<float>(-4.60 * spread);
 
     releaseCoeff_ = static_cast<float>(
         std::exp(-1.0 / (clampd(params.releaseSeconds, 0.005, 2.0) * sr)));
@@ -621,17 +681,21 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
     // one tight pass over the samples with the body filter state in a local
     // object so it stays in registers, and with the click/glide/ghost/release
     // branches removed. The arithmetic matches the general path below.
+    const bool useSide = useDoubletSide_;
     if (pitchGlideElapsed_ >= pitchGlideTotal_ && clickEnv_ <= 1.0e-5f && ghostFadeRemaining_ == 0 &&
         contactRemaining_ == 0 && !releasing_) {
         BodyResonator::State bodyState = body_.captureState();
         const float panL = panL_;
         const float panR = panR_;
+        const float sideL = sideL_;
+        const float sideR = sideR_;
         const float releaseGain = releaseGain_;
         const float levelDecay = levelDecay_;
         float level = levelEstimate_;
         uint64_t age = ageSamples_;
         for (int i = 0; i < frames; ++i) {
-            float sample = bank_.processSample();
+            float partner = 0.0f;
+            float sample = useSide ? bank_.processSampleSplit(partner) : bank_.processSample();
             if (thumpAmp_ > 0.0f && thumpEnv_ > 1.0e-6f) {
                 const double freqNow = thumpFrequencyHz_ *
                                        (1.0 + static_cast<double>(drop_) * static_cast<double>(dropEnv_));
@@ -653,15 +717,21 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
             }
             sample = BodyResonator::processWith(bodyState, sample);
             sample *= releaseGain;
-            if (!std::isfinite(sample)) {
+            const float sideOut = useSide ? partner * releaseGain : 0.0f;
+            if (!std::isfinite(sample) || !std::isfinite(sideOut)) {
                 body_.restoreState(bodyState);
                 active_ = false;
                 levelEstimate_ = level;
                 ageSamples_ = age;
                 return;
             }
-            left[i] += sample * panL;
-            right[i] += sample * panR;
+            if (useSide) {
+                left[i] += std::fma(sideL, sideOut, sample * panL);
+                right[i] += std::fma(sideR, sideOut, sample * panR);
+            } else {
+                left[i] = std::fma(sample, panL, left[i]);
+                right[i] = std::fma(sample, panR, right[i]);
+            }
             ++age;
             level *= levelDecay;
             if (level < 1.0e-7f) {
@@ -690,7 +760,9 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
             }
         }
 
-        float sample = bank_.processSample();
+        float partner = 0.0f;
+        float sample = useSide ? bank_.processSampleSplit(partner) : bank_.processSample();
+        float sideOut = partner;
         if (thumpAmp_ > 0.0f && thumpEnv_ > 1.0e-6f) {
             const double freqNow = thumpFrequencyHz_ *
                                    (1.0 + static_cast<double>(drop_) * static_cast<double>(dropEnv_));
@@ -716,6 +788,7 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
             const float contactGain =
                 0.5f * (1.0f - static_cast<float>(std::cos(kPi * static_cast<double>(p))));
             sample *= contactGain;
+            sideOut *= contactGain;
             --contactRemaining_;
         }
         sample = body_.process(sample);
@@ -736,19 +809,27 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
         }
 
         sample *= releaseGain_;
+        sideOut *= releaseGain_;
         bool ghostDone = false;
         if (ghostFadeRemaining_ > 0) {
-            sample *= ghostFadeGain(ghostFadeRemaining_, ghostFadeTotal_);
+            const float g = ghostFadeGain(ghostFadeRemaining_, ghostFadeTotal_);
+            sample *= g;
+            sideOut *= g;
             --ghostFadeRemaining_;
             ghostDone = (ghostFadeRemaining_ == 0);
         }
-        if (!std::isfinite(sample)) {
+        if (!std::isfinite(sample) || !std::isfinite(sideOut)) {
             active_ = false;
             return;
         }
 
-        left[i] += sample * panL_;
-        right[i] += sample * panR_;
+        if (useSide) {
+            left[i] += std::fma(sideL_, sideOut, sample * panL_);
+            right[i] += std::fma(sideR_, sideOut, sample * panR_);
+        } else {
+            left[i] = std::fma(sample, panL_, left[i]);
+            right[i] = std::fma(sample, panR_, right[i]);
+        }
         if (ghostDone) {
             active_ = false;
             return;

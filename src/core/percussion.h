@@ -66,6 +66,9 @@ private:
     bool releasing_ = false;
     float panL_ = 0.70710678f;
     float panR_ = 0.70710678f;
+    float sideL_ = 0.0f;
+    float sideR_ = 0.0f;
+    bool useDoubletSide_ = false;
     float releaseGain_ = 1.0f;
     float releaseCoeff_ = 1.0f;
     float levelEstimate_ = 0.0f;
@@ -160,6 +163,9 @@ private:
     bool releasing_ = false;
     float panL_ = 0.70710678f;
     float panR_ = 0.70710678f;
+    float sideL_ = 0.0f;
+    float sideR_ = 0.0f;
+    bool useDoubletSide_ = false;
     float releaseGain_ = 1.0f;
     float releaseCoeff_ = 1.0f;
     float levelEstimate_ = 0.0f;

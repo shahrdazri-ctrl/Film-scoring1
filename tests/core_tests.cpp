@@ -186,6 +186,35 @@ void testModalBank() {
     const float expectedY1 = 0.5f * static_cast<float>(std::pow(10.0, -3.0 / (1.0 * 48000.0)) *
                                                        std::sin(kTwoPi * 1000.0 / 48000.0));
     check(std::fabs(y1 - expectedY1) < 2.0e-6f, "modal first sample equals A*r*sin(w)");
+
+    ModeSpec four[4] = {{200.0, 0.30, 1.5}, {400.0, 0.20, 1.2}, {700.0, 0.20, 1.0}, {1100.0, 0.15, 0.9}};
+    ModalBank referenceBank;
+    ModalBank splitBank;
+    referenceBank.configure(four, 4, 48000.0, 1.0f);
+    splitBank.configure(four, 4, 48000.0, 1.0f);
+    const double sideGains[4] = {0.0, 1.0, 0.0, 1.0};
+    splitBank.setSideGains(sideGains, 4);
+    referenceBank.trigger(1.0);
+    splitBank.trigger(1.0);
+    bool totalMatches = true;
+    double sideEnergy = 0.0;
+    double totalEnergy = 0.0;
+    for (int i = 0; i < 2000; ++i) {
+        float side = 0.0f;
+        const float total = splitBank.processSampleSplit(side);
+        const float expected = referenceBank.processSample();
+        totalMatches = totalMatches && (std::fabs(total - expected) <= 1.0e-7f);
+        sideEnergy += static_cast<double>(side) * side;
+        totalEnergy += static_cast<double>(expected) * expected;
+    }
+    check(totalMatches && sideEnergy > 0.0 && sideEnergy < totalEnergy,
+          "ModalBank processSampleSplit keeps the total and returns the side sum");
+    ModalBank clearedBank;
+    clearedBank.configure(four, 4, 48000.0, 1.0f);
+    clearedBank.trigger(1.0);
+    float clearedSide = 1.0f;
+    (void)clearedBank.processSampleSplit(clearedSide);
+    check(clearedSide == 0.0f, "configure clears modal side gains");
 }
 
 void testFeltPiano() {
@@ -400,6 +429,65 @@ void testRealismFeatures() {
         check(std::fabs(voice.modalPitchRatio() - 1.01) < 1.0e-12 &&
                   std::fabs(voice.targetPitchRatio() - 1.01) < 1.0e-12,
               "membrane live retune updates modal bank and target");
+    }
+    {
+        auto correlation = [](const std::vector<float>& l, const std::vector<float>& r) {
+            const size_t a = static_cast<size_t>(framesAt(48000.0, 0.03));
+            double dot = 0.0, el = 0.0, er = 0.0;
+            for (size_t i = a; i < l.size(); ++i) {
+                dot += static_cast<double>(l[i]) * static_cast<double>(r[i]);
+                el += static_cast<double>(l[i]) * static_cast<double>(l[i]);
+                er += static_cast<double>(r[i]) * static_cast<double>(r[i]);
+            }
+            return dot / std::sqrt(std::max(el * er, 1.0e-30));
+        };
+        auto monoEnergy = [](const std::vector<float>& l, const std::vector<float>& r) {
+            double energy = 0.0;
+            for (size_t i = 0; i < l.size(); ++i) {
+                const double m = 0.5 * (static_cast<double>(l[i]) + static_cast<double>(r[i]));
+                energy += m * m;
+            }
+            return energy;
+        };
+        auto renderPerc = [](int lane, float spread, std::vector<float>& l, std::vector<float>& r) {
+            const size_t n = static_cast<size_t>(framesAt(48000.0, 0.60));
+            l.assign(n, 0.0f);
+            r.assign(n, 0.0f);
+            if (lane == 0) {
+                MalletVoice voice;
+                MalletParams params{};
+                params.stereoSpread = spread;
+                voice.prepare(48000.0);
+                voice.start(1, 60, 0.75f, params);
+                for (size_t pos = 0; pos < n; pos += 128) {
+                    voice.addSamples(l.data() + pos, r.data() + pos,
+                                     static_cast<int>(std::min<size_t>(128, n - pos)));
+                }
+            } else {
+                MembraneVoice voice;
+                MembraneParams params{};
+                params.stereoSpread = spread;
+                voice.prepare(48000.0);
+                voice.start(1, 48, 0.75f, params);
+                for (size_t pos = 0; pos < n; pos += 128) {
+                    voice.addSamples(l.data() + pos, r.data() + pos,
+                                     static_cast<int>(std::min<size_t>(128, n - pos)));
+                }
+            }
+        };
+        std::vector<float> m0l, m0r, m1l, m1r, n0l, n0r, n1l, n1r;
+        renderPerc(0, 0.0f, m0l, m0r);
+        renderPerc(0, 0.35f, m1l, m1r);
+        renderPerc(1, 0.0f, n0l, n0r);
+        renderPerc(1, 0.12f, n1l, n1r);
+        const double malletMonoRatio = monoEnergy(m1l, m1r) / std::max(monoEnergy(m0l, m0r), 1.0e-30);
+        const double membraneMonoRatio = monoEnergy(n1l, n1r) / std::max(monoEnergy(n0l, n0r), 1.0e-30);
+        check(countNonFinite(m1l, m1r) == 0 && correlation(m0l, m0r) > 0.9999 &&
+                  correlation(m1l, m1r) < 0.99 && malletMonoRatio > 0.5 && malletMonoRatio < 2.0,
+              "mallet doublet routing widens the dry image with neutral mono");
+        check(countNonFinite(n1l, n1r) == 0 && correlation(n0l, n0r) > 0.9999 &&
+                  correlation(n1l, n1r) < 0.99 && membraneMonoRatio > 0.5 && membraneMonoRatio < 2.0,
+              "membrane doublet routing widens the dry image with neutral mono");
     }
     {
         PluckedStringVoice voice;
