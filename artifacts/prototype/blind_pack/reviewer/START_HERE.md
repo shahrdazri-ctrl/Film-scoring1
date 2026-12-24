@@ -24,7 +24,7 @@ are used.
 | C | `clips/clip_C.wav` | 80.5 s |
 
 All files are 48 kHz, 16-bit stereo WAV. `playlist.m3u` plays them in order in
-most audio players. The clips are level-matched at about -26 dBFS RMS.
+most audio players. The clips are level-matched at about -25 dBFS RMS.
 
 ## How to answer
 

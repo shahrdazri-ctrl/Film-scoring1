@@ -1,21 +1,21 @@
 {
   "sampleRate": 48000,
   "demos": {
-    "felt_piano_demo.wav": {"durationSeconds": 18.333333, "peak": 0.33951765, "rms": 0.036736508, "notes": 33, "reverb": "hall", "reverbWet": 0.24},
-    "modal_pluck_demo.wav": {"durationSeconds": 13.8, "peak": 0.34997982, "rms": 0.028829202, "notes": 72, "reverb": "plate", "reverbWet": 0.22},
-    "cue_intimate.wav": {"durationSeconds": 80.45, "peak": 0.47998983, "rms": 0.054037129, "notes": 291, "reverb": "room", "reverbWet": 0.18000001, "kind": "cue", "cueKey": "intimate"},
-    "cue_tension.wav": {"durationSeconds": 74.296146, "peak": 0.61131454, "rms": 0.050675602, "notes": 895, "reverb": "room", "reverbWet": 0.15000001, "kind": "cue", "cueKey": "tension"},
-    "cue_action.wav": {"durationSeconds": 72.45, "peak": 0.44393516, "rms": 0.049004332, "notes": 1591, "reverb": "plate", "reverbWet": 0.16, "kind": "cue", "cueKey": "action"}
+    "felt_piano_demo.wav": {"durationSeconds": 18.333333, "peak": 0.32049355, "rms": 0.036933464, "notes": 33, "reverb": "hall", "reverbWet": 0.24},
+    "modal_pluck_demo.wav": {"durationSeconds": 13.8, "peak": 0.38732585, "rms": 0.030416513, "notes": 72, "reverb": "plate", "reverbWet": 0.22},
+    "cue_intimate.wav": {"durationSeconds": 80.45, "peak": 0.4979606, "rms": 0.057427372, "notes": 291, "reverb": "room", "reverbWet": 0.18000001, "kind": "cue", "cueKey": "intimate"},
+    "cue_tension.wav": {"durationSeconds": 74.296146, "peak": 0.67982405, "rms": 0.053522408, "notes": 895, "reverb": "room", "reverbWet": 0.15000001, "kind": "cue", "cueKey": "tension"},
+    "cue_action.wav": {"durationSeconds": 72.45, "peak": 0.46118617, "rms": 0.051538243, "notes": 1591, "reverb": "plate", "reverbWet": 0.16, "kind": "cue", "cueKey": "action"}
   },
   "cues": [
-    {"key": "intimate", "title": "Intimate", "file": "cue_intimate.wav", "description": "Twenty-four-bar felt-piano nocturne in D-flat major: sparse broken chords and melody open, develop through F minor and E-flat minor, and return to a close Room reverb.", "instruments": "felt piano, FDN Room reverb", "durationSeconds": 80.45, "peak": 0.47998983, "rms": 0.054037129, "notes": 291, "tempoBpm": 72, "reverb": "room", "reverbWet": 0.18000001},
-    {"key": "tension", "title": "Tension", "file": "cue_tension.wav", "description": "Thirty-two-bar tension cue in D minor with an E-flat colour: low membrane heartbeat and ticking mallets under a muted plucked ostinato, joined by felt-piano chords that build, peak and recede to an open fifth.", "instruments": "plucked waveguide, membrane, mallet, felt piano, FDN Room reverb", "durationSeconds": 74.296146, "peak": 0.61131454, "rms": 0.050675602, "notes": 895, "tempoBpm": 104, "reverb": "room", "reverbWet": 0.15000001},
-    {"key": "action", "title": "Action", "file": "cue_action.wav", "description": "Thirty-six-bar action cue in D minor: plucked sixteenth-note pulse, membrane groove, mallet accents and rhythmic felt-piano chords and melody that build through B-flat, F, C, G minor and A7 to a final D minor hit.", "instruments": "felt piano, mallet, membrane, plucked waveguide, FDN Plate reverb", "durationSeconds": 72.45, "peak": 0.44393516, "rms": 0.049004332, "notes": 1591, "tempoBpm": 120, "reverb": "plate", "reverbWet": 0.16}
+    {"key": "intimate", "title": "Intimate", "file": "cue_intimate.wav", "description": "Twenty-four-bar felt-piano nocturne in D-flat major: sparse broken chords and melody open, develop through F minor and E-flat minor, and return to a close Room reverb.", "instruments": "felt piano, FDN Room reverb", "durationSeconds": 80.45, "peak": 0.4979606, "rms": 0.057427372, "notes": 291, "tempoBpm": 72, "reverb": "room", "reverbWet": 0.18000001},
+    {"key": "tension", "title": "Tension", "file": "cue_tension.wav", "description": "Thirty-two-bar tension cue in D minor with an E-flat colour: low membrane heartbeat and ticking mallets under a muted plucked ostinato, joined by felt-piano chords that build, peak and recede to an open fifth.", "instruments": "plucked waveguide, membrane, mallet, felt piano, FDN Room reverb", "durationSeconds": 74.296146, "peak": 0.67982405, "rms": 0.053522408, "notes": 895, "tempoBpm": 104, "reverb": "room", "reverbWet": 0.15000001},
+    {"key": "action", "title": "Action", "file": "cue_action.wav", "description": "Thirty-six-bar action cue in D minor: plucked sixteenth-note pulse, membrane groove, mallet accents and rhythmic felt-piano chords and melody that build through B-flat, F, C, G minor and A7 to a final D minor hit.", "instruments": "felt piano, mallet, membrane, plucked waveguide, FDN Plate reverb", "durationSeconds": 72.45, "peak": 0.46118617, "rms": 0.051538243, "notes": 1591, "tempoBpm": 120, "reverb": "plate", "reverbWet": 0.16}
   ],
   "reverbIRs": [
-    {"name": "room", "file": "reverb_room_ir.wav", "rt60Config": 0.89999998, "durationSeconds": 4, "peak": 0.066526756, "tailPeakLastSecond": 1.5095263e-12},
-    {"name": "plate", "file": "reverb_plate_ir.wav", "rt60Config": 1.7, "durationSeconds": 6.5, "peak": 0.047559116, "tailPeakLastSecond": 2.1361732e-12},
-    {"name": "hall", "file": "reverb_hall_ir.wav", "rt60Config": 3, "durationSeconds": 9, "peak": 0.068478264, "tailPeakLastSecond": 7.6917597e-11}
+    {"name": "room", "file": "reverb_room_ir.wav", "rt60Config": 0.62, "durationSeconds": 4, "peak": 0.10170775, "tailPeakLastSecond": 4.1956295e-17},
+    {"name": "plate", "file": "reverb_plate_ir.wav", "rt60Config": 1.55, "durationSeconds": 6.5, "peak": 0.060274914, "tailPeakLastSecond": 2.7294562e-13},
+    {"name": "hall", "file": "reverb_hall_ir.wav", "rt60Config": 2.7, "durationSeconds": 9, "peak": 0.057515085, "tailPeakLastSecond": 9.2103313e-12}
   ],
   "tuningPiano": {"file": "probe_piano_tuning.wav", "notes": [
     {"name": "C1", "midi": 24, "expectedHz": 32.7032, "start": 0.05, "length": 1.5},
@@ -78,7 +78,7 @@
   ]},
   "transitions": {
     "enginePath": "PrototypeEngine::applyPreset",
-    "method": "dual real-engine renders of a phase-continuous 1 kHz diagnostic tone lane (48 kHz PCM16, hard left so width ramps act on it; mono sum amplitude 0.25 = -12.04 dBFS). Same 1,000-event schedule in both: 250 steals via the PolyInstrument allocator with 5 ms complementary ghost fades, 250 mute/unmute cycles (8 ms raised-cosine attenuation, 2 ms hold, 8 ms back in), 250 articulation switches (8 ms ramp between 1.0 and 0.6) and 250 preset loads through PrototypeEngine::applyPreset (10 ms raised-cosine gain/width/wet ramps cycling presets 1 -> 2 -> 0: gains 0.85/1.10/1.00, widths 0.9/1.1/1.0). Dry render: preset copies with reverb disabled (Hall config, wet 0), no config swap. Wet render: unmodified built presets (Room/Plate/Hall, wet 0.16/0.22/0.26), each load swaps the FDN reverb config behind a 5 ms wet fade-out and 5 ms fade-in. End: 100 ms wait after the last event, then 20 ms tone articulation fade, 200 ms tail, silent preset (same reverb config, gain 0) fading 50 ms, then 100 ms silence. Splatter analysis excludes the first 10 ms lead-in.",
+    "method": "dual real-engine renders of a phase-continuous 1 kHz diagnostic tone lane (48 kHz PCM16, hard left so width ramps act on it; mono sum amplitude 0.25 = -12.04 dBFS). Same 1,000-event schedule in both: 250 steals via the PolyInstrument allocator with 5 ms complementary ghost fades, 250 mute/unmute cycles (8 ms raised-cosine attenuation, 2 ms hold, 8 ms back in), 250 articulation switches (8 ms ramp between 1.0 and 0.6) and 250 preset loads through PrototypeEngine::applyPreset (10 ms raised-cosine gain/width/wet ramps cycling presets 1 -> 2 -> 0: gains 0.92/1.00/1.00, widths 0.88/1.05/1.00, wets 0.105/0.24/0.25; 167 of the 250 loads change master gain while every load changes width and wet). Dry render: preset copies with reverb disabled (Hall config, wet 0), no config swap. Wet render: unmodified built presets (Room/Plate/Hall), each load swaps the FDN reverb config behind a 5 ms wet fade-out and 5 ms fade-in. End: 100 ms wait after the last event, then 20 ms tone articulation fade, 200 ms tail, silent preset (same reverb config, gain 0) fading 50 ms, then 100 ms silence. Splatter analysis excludes the first 10 ms lead-in.",
     "frequencyHz": 1000,
     "amplitudeDbfs": -12.0412,
     "leadInExcludedMs": 10.0,
@@ -86,8 +86,8 @@
     "fadeMs": 5, "fadeMsByType": {"steal": 5, "mute": 8, "articulation": 8, "presetLoad": 10}, "toneEndFadeMs": 20, "endSilenceFadeMs": 50, "tailAfterLastEventMs": 300,
     "start": 0, "length": 27.613521,
     "streams": {
-    "dry": {"file": "probe_transitions_dry.wav", "reverbEnabled": false, "presetGainChanges": 250, "presetConfigSwaps": 0, "peakSample": 0.5775, "length": 27.613521},
-    "wet": {"file": "probe_transitions_wet.wav", "reverbEnabled": true, "presetGainChanges": 250, "presetConfigSwaps": 250, "peakSample": 0.702053, "length": 27.613521}
+    "dry": {"file": "probe_transitions_dry.wav", "reverbEnabled": false, "presetGainChanges": 167, "presetConfigSwaps": 0, "peakSample": 0.5125, "length": 27.613521},
+    "wet": {"file": "probe_transitions_wet.wav", "reverbEnabled": true, "presetGainChanges": 167, "presetConfigSwaps": 250, "peakSample": 0.586148, "length": 27.613521}
     }
   }
 }

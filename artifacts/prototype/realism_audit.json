@@ -28,63 +28,63 @@
         "notes": {
           "C4_soft": {
             "attackMs": 3.25,
-            "decayRippleDb": 0.22679050799487788,
-            "stereoWidth": 0.07516595174479981,
-            "hfRatio1k": 0.052110325137415744,
-            "midRatio": 0.947889575091084,
-            "centroidHz": 431.3160179476583,
+            "decayRippleDb": 0.2134132127937369,
+            "stereoWidth": 0.07782115731278044,
+            "hfRatio1k": 0.0505925475277567,
+            "midRatio": 0.9494073593573179,
+            "centroidHz": 428.31249875373373,
             "partialCount": 6,
-            "early2msRms": 0.009423147848701094,
-            "early5msRms": 0.023792296850207707,
-            "early2VsRef": 0.40148088897414635,
-            "early5VsRef": 1.0136901854378588,
-            "bodyLowMid": 0.885974155001882,
-            "pitchGlideCents": 1.8997080857060005
+            "early2msRms": 0.009468855931482634,
+            "early5msRms": 0.02433832020691339,
+            "early2VsRef": 0.39415149928125587,
+            "early5VsRef": 1.0131092361060061,
+            "bodyLowMid": 0.8874247246317095,
+            "pitchGlideCents": 1.9265807627689366
           },
           "C4_hard": {
             "attackMs": 3.25,
-            "decayRippleDb": 0.2854841354708764,
-            "stereoWidth": 0.07675234526516997,
-            "hfRatio1k": 0.1596081055693224,
-            "midRatio": 0.8403917791005383,
-            "centroidHz": 575.6123199508468,
+            "decayRippleDb": 0.28217935199047595,
+            "stereoWidth": 0.07897167015804586,
+            "hfRatio1k": 0.15575722606367726,
+            "midRatio": 0.8442426621959145,
+            "centroidHz": 570.3311436261216,
             "partialCount": 12,
-            "early2msRms": 0.042885296170528955,
-            "early5msRms": 0.08384755473467452,
-            "early2VsRef": 0.5537334076443892,
-            "early5VsRef": 1.082636622614424,
-            "bodyLowMid": 0.7580617282835618,
-            "pitchGlideCents": 1.6793342753360134
+            "early2msRms": 0.04300345366994991,
+            "early5msRms": 0.08534900455820864,
+            "early2VsRef": 0.544418918556849,
+            "early5VsRef": 1.0805088614069365,
+            "bodyLowMid": 0.7607463419489597,
+            "pitchGlideCents": 1.7187289076513577
           },
           "C4_medium": {
             "attackMs": 3.25,
-            "decayRippleDb": 0.2824864690375414,
-            "stereoWidth": 0.07635362127490722,
-            "hfRatio1k": 0.1246066957534583,
-            "midRatio": 0.8753932056417274,
-            "centroidHz": 531.6206341324094,
+            "decayRippleDb": 0.27700469244317877,
+            "stereoWidth": 0.07868272036116532,
+            "hfRatio1k": 0.12146317583801325,
+            "midRatio": 0.8785367313448573,
+            "centroidHz": 527.1147673261601,
             "partialCount": 9,
-            "early2msRms": 0.028667442189726104,
-            "early5msRms": 0.05619540344198254,
-            "early2VsRef": 0.5256348950371074,
-            "early5VsRef": 1.030376717751972,
-            "bodyLowMid": 0.7924414588544424,
-            "pitchGlideCents": 1.4314462570980835
+            "early2msRms": 0.02865366895945199,
+            "early5msRms": 0.05720508784235748,
+            "early2VsRef": 0.5146408433423799,
+            "early5VsRef": 1.0274452005544783,
+            "bodyLowMid": 0.7947926538365271,
+            "pitchGlideCents": 1.4737350380829448
           },
           "C5_medium": {
             "attackMs": 1.25,
-            "decayRippleDb": 1.2778988566951883,
-            "stereoWidth": 0.053757379291436924,
-            "hfRatio1k": 0.4265040411515582,
-            "midRatio": 0.573495844057517,
-            "centroidHz": 862.7325039516562,
+            "decayRippleDb": 1.3481156655111979,
+            "stereoWidth": 0.053497945924101405,
+            "hfRatio1k": 0.4217669941041893,
+            "midRatio": 0.5782328933550259,
+            "centroidHz": 858.401972068007,
             "partialCount": 6,
-            "early2msRms": 0.06791251376784711,
-            "early5msRms": 0.07770111677508398,
-            "early2VsRef": 0.98341740389251,
-            "early5VsRef": 1.1251627468791927,
-            "bodyLowMid": 0.7060903422989514,
-            "pitchGlideCents": -0.5836872107173493
+            "early2msRms": 0.06853463033978416,
+            "early5msRms": 0.07830892419157669,
+            "early2VsRef": 0.9801460745307248,
+            "early5VsRef": 1.1199328611909418,
+            "bodyLowMid": 0.7079958750655531,
+            "pitchGlideCents": -0.5776819329333047
           }
         }
       },
@@ -98,62 +98,62 @@
         "notes": {
           "C4_soft": {
             "attackMs": 2.25,
-            "decayRippleDb": 2.3332578899065473,
-            "stereoWidth": 0.011789152722779958,
-            "hfRatio1k": 0.00026901101401011315,
-            "midRatio": 0.9997309862704205,
-            "centroidHz": 265.3556140862176,
-            "partialCount": 3,
-            "early2msRms": 0.05637440303818879,
-            "early5msRms": 0.0670827376634502,
-            "early2VsRef": 1.016999915488451,
-            "early5VsRef": 1.2101793519347335,
-            "bodyLowMid": 0.997882180831426,
+            "decayRippleDb": 2.40395532013324,
+            "stereoWidth": 0.011788619159500217,
+            "hfRatio1k": 0.00021834477998305797,
+            "midRatio": 0.9997816523894416,
+            "centroidHz": 264.2808748786109,
+            "partialCount": 2,
+            "early2msRms": 0.055208839609305706,
+            "early5msRms": 0.06485304735155532,
+            "early2VsRef": 1.035042883926747,
+            "early5VsRef": 1.2158503173987623,
+            "bodyLowMid": 0.9994466491493669,
             "pitchGlideCents": NaN
           },
           "C4_hard": {
-            "attackMs": 2.25,
-            "decayRippleDb": 1.686751419591304,
-            "stereoWidth": 0.011782945430241686,
-            "hfRatio1k": 0.0007112913522258082,
-            "midRatio": 0.9992887077436242,
-            "centroidHz": 267.97542564390415,
+            "attackMs": 0.25,
+            "decayRippleDb": 1.9275558843093548,
+            "stereoWidth": 0.011782328745030109,
+            "hfRatio1k": 0.0005845428312294896,
+            "midRatio": 0.9994154562171973,
+            "centroidHz": 265.81408438893186,
             "partialCount": 3,
-            "early2msRms": 0.23710391540749054,
-            "early5msRms": 0.26733606326274506,
-            "early2VsRef": 1.1500723107273763,
-            "early5VsRef": 1.2967133144509522,
-            "bodyLowMid": 0.9963270667308342,
+            "early2msRms": 0.23464112515989885,
+            "early5msRms": 0.2593655818448946,
+            "early2VsRef": 1.1849638580198383,
+            "early5VsRef": 1.309825122476066,
+            "bodyLowMid": 0.9990270656833117,
             "pitchGlideCents": NaN
           },
           "C5_medium": {
             "attackMs": 0.75,
-            "decayRippleDb": 2.5435087593477093,
-            "stereoWidth": 0.05897397730192081,
-            "hfRatio1k": 0.008304812798459052,
-            "midRatio": 0.9916951861191,
-            "centroidHz": 529.4895963570027,
-            "partialCount": 3,
-            "early2msRms": 0.12085130966313602,
-            "early5msRms": 0.13415756947091004,
-            "early2VsRef": 1.1371610244030537,
-            "early5VsRef": 1.2623674460476269,
-            "bodyLowMid": 0.992147600671663,
+            "decayRippleDb": 3.878324341923332,
+            "stereoWidth": 0.05897312829113468,
+            "hfRatio1k": 0.0065088433440637404,
+            "midRatio": 0.9934911555521172,
+            "centroidHz": 527.7359439011551,
+            "partialCount": 2,
+            "early2msRms": 0.11654483010114017,
+            "early5msRms": 0.1293334432852313,
+            "early2VsRef": 1.1405048520735812,
+            "early5VsRef": 1.2656539073777977,
+            "bodyLowMid": 0.9929816333974693,
             "pitchGlideCents": NaN
           },
           "G4_medium": {
             "attackMs": 1.25,
-            "decayRippleDb": 3.0395232024006935,
-            "stereoWidth": 0.02946201541346581,
-            "hfRatio1k": 0.0035459148718030072,
-            "midRatio": 0.9964540842871061,
-            "centroidHz": 397.1930049387697,
-            "partialCount": 3,
-            "early2msRms": 0.12008285526429824,
-            "early5msRms": 0.13130400796931155,
-            "early2VsRef": 1.1448898820903686,
-            "early5VsRef": 1.2518742152750262,
-            "bodyLowMid": 0.9929452316872276,
+            "decayRippleDb": 3.0172683349709386,
+            "stereoWidth": 0.029462512318291993,
+            "hfRatio1k": 0.0010040724855669924,
+            "midRatio": 0.9989959266030785,
+            "centroidHz": 395.66101965674943,
+            "partialCount": 2,
+            "early2msRms": 0.1149597945848255,
+            "early5msRms": 0.12683229419904501,
+            "early2VsRef": 1.1402700277886944,
+            "early5VsRef": 1.2580316810164074,
+            "bodyLowMid": 0.9940001831177734,
             "pitchGlideCents": NaN
           }
         }
@@ -170,63 +170,63 @@
         "notes": {
           "C2_soft": {
             "attackMs": 0.5,
-            "decayRippleDb": 1.7471419058536144,
-            "stereoWidth": 0.06818261058844889,
-            "hfRatio1k": 1.3291894870316172e-07,
-            "midRatio": 0.09514196391842739,
-            "centroidHz": 76.01159887519059,
-            "partialCount": 6,
-            "early2msRms": 0.05824105085233312,
-            "early5msRms": 0.045739780632454256,
-            "early2VsRef": 2.670050066655728,
-            "early5VsRef": 2.0969316751538396,
-            "bodyLowMid": 0.06743966547722006,
-            "pitchGlideCents": 131.82878836369426
+            "decayRippleDb": 1.4995081804363757,
+            "stereoWidth": 0.06817628621215846,
+            "hfRatio1k": 1.2759472651258023e-07,
+            "midRatio": 0.13361976654578436,
+            "centroidHz": 80.2026378822047,
+            "partialCount": 7,
+            "early2msRms": 0.06813957258109606,
+            "early5msRms": 0.051582341612890166,
+            "early2VsRef": 2.891397339314866,
+            "early5VsRef": 2.188816859947818,
+            "bodyLowMid": 0.09773277889868741,
+            "pitchGlideCents": 157.7844165542893
           },
           "C2_hard": {
             "attackMs": 0.5,
-            "decayRippleDb": 1.94350827263121,
-            "stereoWidth": 0.06817365945966164,
-            "hfRatio1k": 1.5391673466581615e-08,
-            "midRatio": 0.09261097150222694,
-            "centroidHz": 76.15240998893384,
-            "partialCount": 6,
-            "early2msRms": 0.21775480168427663,
-            "early5msRms": 0.16741123734063973,
-            "early2VsRef": 2.954757093030264,
-            "early5VsRef": 2.2716355146208747,
-            "bodyLowMid": 0.06624005083172038,
-            "pitchGlideCents": 130.06549623259946
+            "decayRippleDb": 1.659599317362498,
+            "stereoWidth": 0.06817178289088627,
+            "hfRatio1k": 1.3888112138203313e-08,
+            "midRatio": 0.12609057370807264,
+            "centroidHz": 80.0018269682479,
+            "partialCount": 7,
+            "early2msRms": 0.25430743702124775,
+            "early5msRms": 0.18976681960947558,
+            "early2VsRef": 3.166168092801049,
+            "early5VsRef": 2.3626271270613826,
+            "bodyLowMid": 0.09244769421353577,
+            "pitchGlideCents": 152.0135055437543
           },
           "G2_medium": {
             "attackMs": 0.25,
-            "decayRippleDb": 1.3350896593754922,
-            "stereoWidth": 0.02837466836104833,
-            "hfRatio1k": 2.6589556655055387e-08,
-            "midRatio": 0.9461795982005954,
-            "centroidHz": 110.13180250898321,
-            "partialCount": 7,
-            "early2msRms": 0.1440266668399127,
-            "early5msRms": 0.10910690140898717,
-            "early2VsRef": 2.7576272641128603,
-            "early5VsRef": 2.0890309595425425,
-            "bodyLowMid": 0.9675812024111212,
-            "pitchGlideCents": -7.95512366297514
+            "decayRippleDb": 1.9211815364730929,
+            "stereoWidth": 0.028372029158801947,
+            "hfRatio1k": 2.5098583545230524e-08,
+            "midRatio": 0.936684178064003,
+            "centroidHz": 114.77429633521129,
+            "partialCount": 9,
+            "early2msRms": 0.1663689153568571,
+            "early5msRms": 0.1235832993759101,
+            "early2VsRef": 2.965713725979771,
+            "early5VsRef": 2.2030118214982854,
+            "bodyLowMid": 0.9587751738954778,
+            "pitchGlideCents": -9.424342759556938
           },
           "C3_medium": {
             "attackMs": 0.0,
-            "decayRippleDb": 0.7748758928047857,
+            "decayRippleDb": 2.1863909347971697,
             "stereoWidth": 0.0,
-            "hfRatio1k": 7.886392884048466e-08,
-            "midRatio": 0.9472291169521713,
-            "centroidHz": 141.8311851257591,
-            "partialCount": 9,
-            "early2msRms": 0.1095083354965893,
-            "early5msRms": 0.08094637049173824,
-            "early2VsRef": 2.5899735451043004,
-            "early5VsRef": 1.9144566228234112,
-            "bodyLowMid": 0.9990105679786891,
-            "pitchGlideCents": 32.83349726601858
+            "hfRatio1k": 7.296335722500696e-08,
+            "midRatio": 0.9373105597309931,
+            "centroidHz": 145.8576918848306,
+            "partialCount": 11,
+            "early2msRms": 0.12451130043986168,
+            "early5msRms": 0.09094869406250881,
+            "early2VsRef": 2.753144814351198,
+            "early5VsRef": 2.011021686751631,
+            "bodyLowMid": 0.9987299939099509,
+            "pitchGlideCents": 33.99722413859173
           }
         }
       },
@@ -241,7 +241,7 @@
         "notes": {
           "C3_soft": {
             "attackMs": 9.75,
-            "decayRippleDb": 0.13031599785652018,
+            "decayRippleDb": 0.13031599785651998,
             "stereoWidth": 0.03144025959847895,
             "hfRatio1k": 0.4991760558247511,
             "midRatio": 0.5007458370595249,
@@ -256,7 +256,7 @@
           },
           "C3_hard": {
             "attackMs": 10.0,
-            "decayRippleDb": 0.11731296965751004,
+            "decayRippleDb": 0.11731296965751001,
             "stereoWidth": 0.03142618011376492,
             "hfRatio1k": 0.4769114705875873,
             "midRatio": 0.5227722150816968,
@@ -271,7 +271,7 @@
           },
           "C4_medium": {
             "attackMs": 4.750000000000001,
-            "decayRippleDb": 0.1519283149046124,
+            "decayRippleDb": 0.1519283149046129,
             "stereoWidth": 0.022447537408796542,
             "hfRatio1k": 0.5194834767332699,
             "midRatio": 0.4804926549495563,
@@ -286,7 +286,7 @@
           },
           "C5_medium": {
             "attackMs": 2.25,
-            "decayRippleDb": 0.12498865050126802,
+            "decayRippleDb": 0.12498865050126749,
             "stereoWidth": 0.07644555464049217,
             "hfRatio1k": 0.8709570001880138,
             "midRatio": 0.12903197578562756,
@@ -314,37 +314,37 @@
     {
       "instrument": "feltPiano",
       "metric": "decayRippleDb_medium",
-      "before": 0.09836245620143678,
-      "after": 0.2824864690375414,
-      "delta": 0.18412401283610458
+      "before": 0.09836245620143685,
+      "after": 0.27700469244317877,
+      "delta": 0.17864223624174191
     },
     {
       "instrument": "feltPiano",
       "metric": "decayRippleDb_hard",
-      "before": 0.10720652829438966,
-      "after": 0.2854841354708764,
-      "delta": 0.17827760717648677
+      "before": 0.10720652829438976,
+      "after": 0.28217935199047595,
+      "delta": 0.1749728236960862
     },
     {
       "instrument": "feltPiano",
       "metric": "stereoWidth_medium",
       "before": 0.0,
-      "after": 0.07635362127490722,
-      "delta": 0.07635362127490722
+      "after": 0.07868272036116532,
+      "delta": 0.07868272036116532
     },
     {
       "instrument": "feltPiano",
       "metric": "stereoWidth_hard",
       "before": 0.0,
-      "after": 0.07675234526516997,
-      "delta": 0.07675234526516997
+      "after": 0.07897167015804586,
+      "delta": 0.07897167015804586
     },
     {
       "instrument": "feltPiano",
       "metric": "brightnessHardOverSoft",
       "before": 1.9608617550221252,
-      "after": 3.062888307613382,
-      "delta": 1.1020265525912567
+      "after": 3.078659479999971,
+      "delta": 1.1177977249778457
     },
     {
       "instrument": "feltPiano",
@@ -357,36 +357,36 @@
       "instrument": "feltPiano",
       "metric": "bodyLowMid_medium",
       "before": 0.6281391287253711,
-      "after": 0.7924414588544424,
-      "delta": 0.16430233012907125
+      "after": 0.7947926538365271,
+      "delta": 0.16665352511115594
     },
     {
       "instrument": "mallet",
       "metric": "attackMs_hard",
       "before": 0.25,
-      "after": 2.25,
-      "delta": 2.0
+      "after": 0.25,
+      "delta": 0.0
     },
     {
       "instrument": "mallet",
       "metric": "decayRippleDb_medium",
       "before": 5.104294533365316,
-      "after": 2.5435087593477093,
-      "delta": -2.5607857740176065
+      "after": 3.878324341923332,
+      "delta": -1.2259701914419838
     },
     {
       "instrument": "mallet",
       "metric": "decayRippleDb_hard",
-      "before": 4.194369446691651,
-      "after": 1.686751419591304,
-      "delta": -2.5076180271003468
+      "before": 4.194369446691652,
+      "after": 1.9275558843093548,
+      "delta": -2.266813562382297
     },
     {
       "instrument": "mallet",
       "metric": "brightnessHardOverSoft",
       "before": 3.632545364842441,
-      "after": 2.6440975096992423,
-      "delta": -0.9884478551431988
+      "after": 2.6771550539236433,
+      "delta": -0.9553903109187978
     },
     {
       "instrument": "mallet",
@@ -399,15 +399,15 @@
       "instrument": "mallet",
       "metric": "bodyLowMid_hard",
       "before": 0.9997693246692815,
-      "after": 0.9963270667308342,
-      "delta": -0.003442257938447324
+      "after": 0.9990270656833117,
+      "delta": -0.0007422589859698014
     },
     {
       "instrument": "mallet",
       "metric": "stereoWidth_hard",
       "before": 0.011781473522995653,
-      "after": 0.011782945430241686,
-      "delta": 1.4719072460329247e-06
+      "after": 0.011782328745030109,
+      "delta": 8.552220344560518e-07
     },
     {
       "instrument": "membrane",
@@ -419,51 +419,51 @@
     {
       "instrument": "membrane",
       "metric": "pitchGlideCents_C3",
-      "before": 31.11818414642197,
-      "after": 32.83349726601858,
-      "delta": 1.7153131195966118
+      "before": 31.11818414641744,
+      "after": 33.99722413859173,
+      "delta": 2.8790399921742917
     },
     {
       "instrument": "membrane",
       "metric": "decayRippleDb_hard",
-      "before": 2.165702329697582,
-      "after": 1.94350827263121,
-      "delta": -0.22219405706637207
+      "before": 2.1657023296975835,
+      "after": 1.659599317362498,
+      "delta": -0.5061030123350854
     },
     {
       "instrument": "membrane",
       "metric": "decayRippleDb_medium",
-      "before": 2.428327631424278,
-      "after": 1.3350896593754922,
-      "delta": -1.093237972048786
+      "before": 2.4283276314242785,
+      "after": 1.9211815364730929,
+      "delta": -0.5071460949511857
     },
     {
       "instrument": "membrane",
       "metric": "brightnessHardOverSoft",
       "before": 0.09967508644663746,
-      "after": 0.11579743608230551,
-      "delta": 0.016122349635668054
+      "after": 0.10884550261435774,
+      "delta": 0.009170416167720283
     },
     {
       "instrument": "membrane",
       "metric": "partialCount_hard",
       "before": 5.0,
-      "after": 6.0,
-      "delta": 1.0
+      "after": 7.0,
+      "delta": 2.0
     },
     {
       "instrument": "membrane",
       "metric": "bodyLowMid_hard",
       "before": 0.03199998535436189,
-      "after": 0.06624005083172038,
-      "delta": 0.03424006547735849
+      "after": 0.09244769421353577,
+      "delta": 0.06044770885917388
     },
     {
       "instrument": "membrane",
       "metric": "stereoWidth_hard",
       "before": 0.06817322749427666,
-      "after": 0.06817365945966164,
-      "delta": 4.3196538497547454e-07
+      "after": 0.06817178289088627,
+      "delta": -1.4446033903964262e-06
     },
     {
       "instrument": "pluckedString",
@@ -496,9 +496,9 @@
     {
       "instrument": "pluckedString",
       "metric": "decayRippleDb_C4",
-      "before": 0.20327531485509165,
-      "after": 0.1519283149046124,
-      "delta": -0.051346999950479255
+      "before": 0.20327531485509168,
+      "after": 0.1519283149046129,
+      "delta": -0.05134699995047878
     },
     {
       "instrument": "pluckedString",
@@ -538,7 +538,7 @@
         "notes": {
           "C4_soft": {
             "attackMs": 3.25,
-            "decayRippleDb": 0.07922167228670352,
+            "decayRippleDb": 0.07922167228670343,
             "stereoWidth": 0.0,
             "hfRatio1k": 0.12098965816124023,
             "midRatio": 0.8790101283674405,
@@ -549,11 +549,11 @@
             "early2VsRef": 1.224376946903945,
             "early5VsRef": 1.2907285400456252,
             "bodyLowMid": 0.7314892135851672,
-            "pitchGlideCents": 1.273199711912504
+            "pitchGlideCents": 1.2731997119109675
           },
           "C4_hard": {
             "attackMs": 3.25,
-            "decayRippleDb": 0.10720652829438966,
+            "decayRippleDb": 0.10720652829438976,
             "stereoWidth": 0.0,
             "hfRatio1k": 0.2372439934415765,
             "midRatio": 0.7627557621808103,
@@ -564,11 +564,11 @@
             "early2VsRef": 1.3610538733062096,
             "early5VsRef": 1.378356588035418,
             "bodyLowMid": 0.5904703118940317,
-            "pitchGlideCents": 1.3465108968372506
+            "pitchGlideCents": 1.3465108968403237
           },
           "C4_medium": {
             "attackMs": 3.25,
-            "decayRippleDb": 0.09836245620143678,
+            "decayRippleDb": 0.09836245620143685,
             "stereoWidth": 0.0,
             "hfRatio1k": 0.20126866867167337,
             "midRatio": 0.7987311314652925,
@@ -579,11 +579,11 @@
             "early2VsRef": 1.3569948027933678,
             "early5VsRef": 1.2801611035883236,
             "bodyLowMid": 0.6281391287253711,
-            "pitchGlideCents": 0.4367658648885512
+            "pitchGlideCents": 0.43676586488701385
           },
           "C5_medium": {
             "attackMs": 1.25,
-            "decayRippleDb": 0.09473986348276094,
+            "decayRippleDb": 0.09473986348276077,
             "stereoWidth": 0.04940941214902295,
             "hfRatio1k": 0.5579776173599214,
             "midRatio": 0.44202218242922686,
@@ -594,7 +594,7 @@
             "early2VsRef": 1.425859650291128,
             "early5VsRef": 1.3693040155123999,
             "bodyLowMid": 0.4783721897527595,
-            "pitchGlideCents": -0.7858029682628679
+            "pitchGlideCents": -0.7858029682632525
           }
         }
       },
@@ -608,7 +608,7 @@
         "notes": {
           "C4_soft": {
             "attackMs": 0.25,
-            "decayRippleDb": 4.3120398618907085,
+            "decayRippleDb": 4.312039861890708,
             "stereoWidth": 0.011788638539915283,
             "hfRatio1k": 7.151477579189964e-05,
             "midRatio": 0.9999284816593316,
@@ -623,7 +623,7 @@
           },
           "C4_hard": {
             "attackMs": 0.25,
-            "decayRippleDb": 4.194369446691651,
+            "decayRippleDb": 4.194369446691652,
             "stereoWidth": 0.011781473522995653,
             "hfRatio1k": 0.00025978066732061146,
             "midRatio": 0.9997402182924671,
@@ -680,7 +680,7 @@
         "notes": {
           "C2_soft": {
             "attackMs": 0.5,
-            "decayRippleDb": 1.2282804493588286,
+            "decayRippleDb": 1.228280449358831,
             "stereoWidth": 0.06818494876609295,
             "hfRatio1k": 1.226600630435639e-07,
             "midRatio": 0.045549350644037416,
@@ -691,11 +691,11 @@
             "early2VsRef": 2.3794156398007758,
             "early5VsRef": 1.8932415933720619,
             "bodyLowMid": 0.0324184319894288,
-            "pitchGlideCents": 108.97724523344881
+            "pitchGlideCents": 108.97724523344557
           },
           "C2_hard": {
             "attackMs": 0.5,
-            "decayRippleDb": 2.165702329697582,
+            "decayRippleDb": 2.1657023296975835,
             "stereoWidth": 0.06817322749427666,
             "hfRatio1k": 1.2226152387417232e-08,
             "midRatio": 0.041779707204422215,
@@ -706,11 +706,11 @@
             "early2VsRef": 2.523747200809745,
             "early5VsRef": 2.0083451152295435,
             "bodyLowMid": 0.03199998535436189,
-            "pitchGlideCents": 108.50719385340658
+            "pitchGlideCents": 108.50719385340513
           },
           "G2_medium": {
             "attackMs": 0.25,
-            "decayRippleDb": 2.428327631424278,
+            "decayRippleDb": 2.4283276314242785,
             "stereoWidth": 0.028371838281401628,
             "hfRatio1k": 2.410316369303723e-08,
             "midRatio": 0.9999434314353415,
@@ -721,7 +721,7 @@
             "early2VsRef": 2.403133002576604,
             "early5VsRef": 1.8334643012620162,
             "bodyLowMid": 0.9999991002412005,
-            "pitchGlideCents": 39.050414974755455
+            "pitchGlideCents": 39.05041497475395
           },
           "C3_medium": {
             "attackMs": 0.0,
@@ -736,7 +736,7 @@
             "early2VsRef": 2.257292707995005,
             "early5VsRef": 1.722782036263217,
             "bodyLowMid": 0.999998865254591,
-            "pitchGlideCents": 31.11818414642197
+            "pitchGlideCents": 31.11818414641744
           }
         }
       },
@@ -751,7 +751,7 @@
         "notes": {
           "C3_soft": {
             "attackMs": 2.75,
-            "decayRippleDb": 0.22053664475324045,
+            "decayRippleDb": 0.22053664475324214,
             "stereoWidth": 0.031433715277317115,
             "hfRatio1k": 0.8969346853126619,
             "midRatio": 0.10216175919444483,
@@ -766,7 +766,7 @@
           },
           "C3_hard": {
             "attackMs": 4.5,
-            "decayRippleDb": 0.29342810062207436,
+            "decayRippleDb": 0.2934281006220743,
             "stereoWidth": 0.03142682602176515,
             "hfRatio1k": 0.8585268968005949,
             "midRatio": 0.14063568990772826,
@@ -781,7 +781,7 @@
           },
           "C4_medium": {
             "attackMs": 1.5,
-            "decayRippleDb": 0.20327531485509165,
+            "decayRippleDb": 0.20327531485509168,
             "stereoWidth": 0.022450218455216723,
             "hfRatio1k": 0.7392657283483899,
             "midRatio": 0.2605521528502494,
@@ -796,7 +796,7 @@
           },
           "C5_medium": {
             "attackMs": 1.7499999999999998,
-            "decayRippleDb": 0.10779577441501322,
+            "decayRippleDb": 0.10779577441501234,
             "stereoWidth": 0.07644378453542933,
             "hfRatio1k": 0.900792352983387,
             "midRatio": 0.09915104167068393,
@@ -816,8 +816,8 @@
   "summaryBefore": {
     "feltPiano": {
       "attackMs_hard": 3.25,
-      "decayRippleDb_medium": 0.09836245620143678,
-      "decayRippleDb_hard": 0.10720652829438966,
+      "decayRippleDb_medium": 0.09836245620143685,
+      "decayRippleDb_hard": 0.10720652829438976,
       "stereoWidth_medium": 0.0,
       "stereoWidth_hard": 0.0,
       "brightnessHardOverSoft": 1.9608617550221252,
@@ -827,7 +827,7 @@
     "mallet": {
       "attackMs_hard": 0.25,
       "decayRippleDb_medium": 5.104294533365316,
-      "decayRippleDb_hard": 4.194369446691651,
+      "decayRippleDb_hard": 4.194369446691652,
       "brightnessHardOverSoft": 3.632545364842441,
       "partialCount_hard": 2.0,
       "bodyLowMid_hard": 0.9997693246692815,
@@ -835,9 +835,9 @@
     },
     "membrane": {
       "attackMs_hard": 0.5,
-      "pitchGlideCents_C3": 31.11818414642197,
-      "decayRippleDb_hard": 2.165702329697582,
-      "decayRippleDb_medium": 2.428327631424278,
+      "pitchGlideCents_C3": 31.11818414641744,
+      "decayRippleDb_hard": 2.1657023296975835,
+      "decayRippleDb_medium": 2.4283276314242785,
       "brightnessHardOverSoft": 0.09967508644663746,
       "partialCount_hard": 5.0,
       "bodyLowMid_hard": 0.03199998535436189,
@@ -848,7 +848,7 @@
       "early2VsRef_C3": 0.0,
       "pitchGlideCents_C4": 0.010061268192991139,
       "pitchGlideCents_C5": -0.005842207718116692,
-      "decayRippleDb_C4": 0.20327531485509165,
+      "decayRippleDb_C4": 0.20327531485509168,
       "brightnessHardOverSoft": 0.9571788346007843,
       "bodyLowMid_C4": 0.42082082038090624,
       "partialCount_C4": 33.0
@@ -859,39 +859,39 @@
   "summaryAfter": {
     "feltPiano": {
       "attackMs_hard": 3.25,
-      "decayRippleDb_medium": 0.2824864690375414,
-      "decayRippleDb_hard": 0.2854841354708764,
-      "stereoWidth_medium": 0.07635362127490722,
-      "stereoWidth_hard": 0.07675234526516997,
-      "brightnessHardOverSoft": 3.062888307613382,
+      "decayRippleDb_medium": 0.27700469244317877,
+      "decayRippleDb_hard": 0.28217935199047595,
+      "stereoWidth_medium": 0.07868272036116532,
+      "stereoWidth_hard": 0.07897167015804586,
+      "brightnessHardOverSoft": 3.078659479999971,
       "partialCount_hard": 12.0,
-      "bodyLowMid_medium": 0.7924414588544424
+      "bodyLowMid_medium": 0.7947926538365271
     },
     "mallet": {
-      "attackMs_hard": 2.25,
-      "decayRippleDb_medium": 2.5435087593477093,
-      "decayRippleDb_hard": 1.686751419591304,
-      "brightnessHardOverSoft": 2.6440975096992423,
+      "attackMs_hard": 0.25,
+      "decayRippleDb_medium": 3.878324341923332,
+      "decayRippleDb_hard": 1.9275558843093548,
+      "brightnessHardOverSoft": 2.6771550539236433,
       "partialCount_hard": 3.0,
-      "bodyLowMid_hard": 0.9963270667308342,
-      "stereoWidth_hard": 0.011782945430241686
+      "bodyLowMid_hard": 0.9990270656833117,
+      "stereoWidth_hard": 0.011782328745030109
     },
     "membrane": {
       "attackMs_hard": 0.5,
-      "pitchGlideCents_C3": 32.83349726601858,
-      "decayRippleDb_hard": 1.94350827263121,
-      "decayRippleDb_medium": 1.3350896593754922,
-      "brightnessHardOverSoft": 0.11579743608230551,
-      "partialCount_hard": 6.0,
-      "bodyLowMid_hard": 0.06624005083172038,
-      "stereoWidth_hard": 0.06817365945966164
+      "pitchGlideCents_C3": 33.99722413859173,
+      "decayRippleDb_hard": 1.659599317362498,
+      "decayRippleDb_medium": 1.9211815364730929,
+      "brightnessHardOverSoft": 0.10884550261435774,
+      "partialCount_hard": 7.0,
+      "bodyLowMid_hard": 0.09244769421353577,
+      "stereoWidth_hard": 0.06817178289088627
     },
     "pluckedString": {
       "early2VsRef_C4": 0.2925126998162172,
       "early2VsRef_C3": 0.3509080941109903,
       "pitchGlideCents_C4": 3.112088010181874,
       "pitchGlideCents_C5": 3.1416250100504453,
-      "decayRippleDb_C4": 0.1519283149046124,
+      "decayRippleDb_C4": 0.1519283149046129,
       "brightnessHardOverSoft": 0.9553973293042318,
       "bodyLowMid_C4": 0.4190906617576733,
       "partialCount_C4": 29.0

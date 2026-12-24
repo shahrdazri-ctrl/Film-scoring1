@@ -1,5 +1,7 @@
 # Instrument realism audit — 21 December 2026
 
+> **Stage D regeneration note (24 December 2026):** the preset-realism Stages A–D pass changed the instrument models again and regenerated this audit. The §4 "After" column now holds the regenerated values; §5–§8 remain the 21 December realism/callback-latency record, and §9 lists the current Stage D evidence. Authoritative data: [artifacts/prototype/realism_audit.json](../artifacts/prototype/realism_audit.json) and [docs/prototype-report.md](prototype-report.md) §13.
+
 ## 1. Scope and honest verdict
 
 The request was to make the four built instruments (felt piano, mallet, membrane, plucked string) "100x more realistic". No finite audio change can be measured as a literal 100× improvement in realism, and this pass did **not** run a listening test or recruit composers. What this pass does is:
@@ -72,23 +74,24 @@ Measured by `tools/audit_realism.py` on isolated dry single notes rendered by `f
 | Instrument | Metric | Before | After | Reading |
 |---|---|---:|---:|---|
 | Felt piano | Attack hard (ms) | 3.25 | 3.25 | Proxy unchanged at its 1 ms RMS resolution; contact envelope is in the engine. |
-| Felt piano | Decay ripple medium / hard (dB) | 0.098 / 0.107 | 0.283 / 0.286 | More live unison beating (was unnaturally flat). |
-| Felt piano | Stereo width medium / hard | 0.000 / 0.000 | 0.076 / 0.077 | Unison twins now decorrelate L/R at C4. |
-| Felt piano | Hard/soft HF brightness | 1.96× | 3.06× | Stronger velocity-dependent hammer brightness. |
+| Felt piano | Decay ripple medium / hard (dB) | 0.098 / 0.107 | 0.277 / 0.282 | More live unison beating (was unnaturally flat). |
+| Felt piano | Stereo width medium / hard | 0.000 / 0.000 | 0.079 / 0.079 | Unison twins now decorrelate L/R at C4. |
+| Felt piano | Hard/soft HF brightness | 1.96× | 3.08× | Stronger velocity-dependent hammer brightness. |
 | Felt piano | Prominent partials (hard) | 15 | 12 | Lower count because body/low weighting shifted; still spectrally rich. |
-| Felt piano | Low-mid body share (medium) | 0.628 | 0.792 | Soundboard filter adds low-mid warmth. |
-| Mallet | Attack hard (ms) | 0.25 | 2.25 | Contact envelope softens the instant modal step. |
-| Mallet | Decay ripple medium / hard (dB) | 5.10 / 4.19 | 2.54 / 1.69 | Smoother decay with varied partial decay rates. |
-| Mallet | Hard/soft HF brightness | 3.63× | 2.64× | Still clearly harder-brighter; soft mallets now also have upper partials. |
+| Felt piano | Low-mid body share (medium) | 0.628 | 0.795 | Soundboard filter adds low-mid warmth. |
+| Mallet | Attack hard (ms) | 0.25 | 0.25 | Regenerated after Stage C: signed strike comb reweights modes; the 1 ms RMS proxy reads the same as before. |
+| Mallet | Decay ripple medium / hard (dB) | 5.10 / 4.19 | 3.88 / 1.93 | Smoother decay with varied partial decay rates. |
+| Mallet | Hard/soft HF brightness | 3.63× | 2.68× | Still clearly harder-brighter; soft mallets now also have upper partials. |
 | Mallet | Prominent partials > −30 dB (hard) | 2 | 3 | Manual spectrum check shows 5 partials within −40 dB (up to 5.4× f0). |
-| Mallet | Low-mid body share (hard) | 0.9998 | 0.9963 | Proxy dominated by fundamental in both; change is small. |
-| Mallet | Stereo width (hard) | 0.012 | 0.012 | Unchanged; mallet remains nearly mono. |
-| Membrane | Pitch glide C3 (cents) | 31.1 | 32.8 | Glide proxy; the modal bank now also glides, verified by unit test. |
-| Membrane | Decay ripple medium / hard (dB) | 2.43 / 2.17 | 1.34 / 1.94 | Doublets change ripple; medium hit smoother, hard hit slightly tighter. |
-| Membrane | Hard/soft HF brightness | 0.100× | 0.116× | Slight increase in velocity tilt contrast. |
-| Membrane | Prominent partials (hard) | 5 | 6 | Split doublets add spectral peaks. |
-| Membrane | Low-mid body share (hard) | 0.032 | 0.066 | Shell resonance doubles the low-mid share. |
-| Membrane | Stereo width (hard) | 0.068 | 0.068 | Unchanged; split doublets are summed mono before the fixed pan. |
+| Mallet | Low-mid body share (hard) | 0.9998 | 0.9990 | Proxy dominated by fundamental in both; change is small. |
+| Mallet | Stereo width (hard) | 0.012 | 0.012 | Isolated-mallet width is fixed pan (probe uses `stereoSpread = 0`); split side gains are exercised in the preset dry-stereo checks. |
+| Membrane | Pitch glide C3 (cents) | 31.1 | 34.0 | Glide proxy; the modal bank now also glides, verified by unit test. |
+| Membrane | Attack hard (ms) | 0.50 | 0.50 | Unchanged at the 1 ms RMS resolution. |
+| Membrane | Decay ripple medium / hard (dB) | 2.43 / 2.17 | 1.92 / 1.66 | Doublets change ripple; both hits slightly tighter. |
+| Membrane | Hard/soft HF brightness | 0.100× | 0.109× | Slight increase in velocity tilt contrast. |
+| Membrane | Prominent partials (hard) | 5 | 7 | Split doublets add spectral peaks. |
+| Membrane | Low-mid body share (hard) | 0.032 | 0.092 | Shell resonance and reweighted doublets raise the low-mid share. |
+| Membrane | Stereo width (hard) | 0.068 | 0.068 | Isolated width is fixed pan (`stereoSpread = 0`); split-doublet side gains are exercised in the preset dry-stereo checks. |
 | Plucked string | Early 2 ms / reference RMS, C4 | 0.000 | 0.293 | Direct pick/finger transient now exists before the first loop period. |
 | Plucked string | Early 2 ms / reference RMS, C3 | 0.000 | 0.351 | Same, low register. |
 | Plucked string | Pitch glide C4 / C5 (cents) | +0.01 / −0.01 | +3.11 / +3.14 | Window-averaged sharp-to-target tension settle begins. |
@@ -118,7 +121,7 @@ Measured by `tools/audit_realism.py` on isolated dry single notes rendered by `f
 
 ## 6. Gate and performance results
 
-All evidence below was regenerated from the final source after the realism upgrade and the callback-latency follow-up. Authoritative files: `artifacts/prototype/gates.json`, `benchmark_runs.json`, `profile.json`, `unit_tests*.json`, `core_checks*.json`.
+§6 records the 21 December realism-upgrade and callback-latency evidence; the current Stage D regenerated evidence is in §9 and in `artifacts/prototype/gates.json`, `benchmark_runs.json`, `profile.json`, `unit_tests*.json`, `core_checks*.json`.
 
 - **Gate totals:** **18 PASS, 1 PARTIAL, 0 FAIL, 2 NOT RUN, 2 NOT APPLICABLE** (23 gates). The only PARTIAL is `cpu_callback_deadlines`; the NOT RUN gates are the 24-hour soak and 30-minute real-time xrun soak; the NOT APPLICABLE gates are aliasing and loudness/mono for unbuilt features.
 - **Unit tests:** 194/194 checks pass in release, ASan/UBSan and TSan builds (`unit_tests.json`, `unit_tests_sanitize.json`, `unit_tests_tsan.json`).
@@ -170,3 +173,14 @@ A single `freebuff-auditor` review ran after the draft completion. It confirmed 
 - The prototype still lacks a plugin, UI, factory preset library, hybrid lanes, MIDI/MPE parser, limiter and 30-minute real-time soak; none of those gaps changed in this pass.
 - The callback-latency follow-up cut median CPU by about 20% and lowered recorded gated misses, but the recorded 20-instance run still has 9/150 host blocks over budget and the 192 kHz piano row 5/2,250, mostly multi-millisecond shared-VM stalls; run-to-run variance is large under host contention, and a dedicated host plus the 30-minute soak are still needed to prove xrun freedom.
 - All sound remains 100% procedural: no samples, impulse responses, or sample-derived wavetables were added.
+
+## 9. Stage D regeneration (24 December 2026)
+
+Preset-realism Stages A–C changed the models and spaces; Stage D regenerated every artifact. Current evidence (full tables in [docs/prototype-report.md](prototype-report.md) §13):
+
+- **Builds and tests:** release, ASan/UBSan and TSan pass **258/258** unit checks and all core checks; release canonical hash `0xedb706c479baf410`, sanitizer/TSan `0xc525904d349491a5`. Release soak 52 s in 4.26 s wall, RSS growth +0.129 MB; ASan 128.9 s (+0.102 MB), TSan 171.6 s (+0.023 MB); 0 render allocations in release.
+- **Gates:** **18 PASS, 1 PARTIAL (`cpu_callback_deadlines`), 0 FAIL, 2 NOT RUN, 2 NOT APPLICABLE**. Run 3: 2 CPU/2 wall gated misses (`piano64_32m_96k_b128` 1/1,125; `piano64_32m_192k_b128` 1/2,250); worst p99.9/budget 0.69×. 20-instance CPU 66.07 / 63.41 / 62.92%; stress 86.97 / 85.18 / 91.57%. Profile interleaved target 69.6%, footprint 1,773,860 B (33.83 MiB / 20 instances); preset load mean 0.01668 ms.
+- **Regenerated isolated-note proxies:** §4 "After" column above. Main changes since 21 December: mallet attack proxy 2.25 → 0.25 ms (signed strike comb), membrane low-mid body share 0.066 → 0.092, membrane prominent partials 6 → 7, membrane glide 33.997 cents, piano width 0.079/0.079 and ripple 0.277/0.282 dB, pluck early2 0.2925/0.3509 and glide 3.112/3.142 cents. Mallet/membrane isolated width stays at the fixed-pan value because the isolated probe uses `stereoSpread = 0`; preset-level dry-stereo gates confirm the new spread.
+- **Preset-level realism audit (`preset_realism_audit.json`):** Stage B checks pass (dynamics, macro coverage, preset identity). Stage C worst results: dry stereo max correlation 0.9857 (limit < 0.99), min mono fold 0.8328 (limit ≥ 0.5); arrivals Room 5.0 ms / Plate 3.5 ms / Hall 36.0 ms with early fractions 0.0775 / 0.0212 / 0.0; mono fold 0.7008 / 0.7067 / 0.7098; L/R direction ratios 0.825 / 0.850 / 0.814; levels worst dry −0.7376 dB and wet −1.3414 dB; T60 early R² min 0.8039, late min 0.9411; tuning calibration A4 440.0 Hz, full-preset diagnostic −0.50064 / −0.07688 / −0.13916 cent (preset 0 beating just outside ±0.5, ungated).
+- **Cues and blind pack:** 0 clipped samples, RMS −24.82 / −25.43 / −25.76 dBFS (spread 0.9398 dB), blind pack rebuilt and `--check` passes.
+- **Limits:** no listening test or composer ratings; 24-hour and 30-minute soaks not run; shared-VM stalls remain. Stage D artifacts/docs are committed on branch `freebuff/7ac996a6e1268898d3cd7ffb` and not pushed; Stage C is on `main` at `5d54d68`.
