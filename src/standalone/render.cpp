@@ -1414,7 +1414,9 @@ TransitionsStreamResult renderTransitionsStream(const std::string& path, bool we
             actions.push_back(Action{frame, order++, kArticulationAction,
                                      articulationCode == 1 ? toneLevelHigh : toneLevelSoft, 0});
         } else {
-            presetCursor = (presetCursor + 1) % kPresetCount;
+            // Keep the original three-preset cycle (1 -> 2 -> 0) so the splatter
+            // schedule and its documented gain/width/wet sequence stay valid.
+            presetCursor = (presetCursor + 1) % kBlendedPresetCount;
             actions.push_back(Action{frame, order++, kPresetAction, 0.0f, presetCursor});
         }
         const double gap = 0.020 + 0.014 * static_cast<double>(rng.unipolar());

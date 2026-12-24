@@ -1,8 +1,10 @@
-// Preset-level realism probe (Suite B). Renders presets 0-2 through the real
-// PrototypeEngine::applyPreset() + reset() path: solo-lane notes dry and wet,
-// chords, tuning references, velocity and macro sweeps, repeated notes and
-// reverb impulse responses. The legacy isolated-lane probe in realism.cpp is
-// left unchanged. Output WAVs are 32-bit float stereo for low-level spectra.
+// Preset-level realism probe (Suite B). Renders factory presets 0-6 through the
+// real PrototypeEngine::applyPreset() + reset() path: blended presets 0-2 get
+// solo-lane notes dry and wet, chords, tuning references, velocity and macro
+// sweeps, repeated notes and reverb impulse responses; solo presets 3-6 get
+// notes for their enabled lane, repeated notes on that lane and a disabled-lane
+// silence probe. The legacy isolated-lane probe in realism.cpp is left
+// unchanged. Output WAVs are 32-bit float stereo for low-level spectra.
 
 #include "harness.h"
 
@@ -13,6 +15,7 @@
 #include "core/wav.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -40,25 +43,15 @@ std::string noteName(int midi) {
 }
 
 std::string spaceName(int presetIndex) {
-    switch (presetIndex) {
-    case 0:
-        return "Hall";
-    case 1:
-        return "Room";
-    default:
-        return "Plate";
-    }
+    return std::string(presetInfo(presetIndex).space);
 }
 
 std::string spaceSlug(int presetIndex) {
-    switch (presetIndex) {
-    case 0:
-        return "hall";
-    case 1:
-        return "room";
-    default:
-        return "plate";
+    std::string slug = spaceName(presetIndex);
+    for (char& c : slug) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
+    return slug;
 }
 
 EngineConfig probeConfig() {
@@ -250,15 +243,28 @@ struct MacroSweepFile {
 
 struct RepeatProbe {
     std::string file;
+    std::string referenceFile;
     std::string presetName;
     std::string tuning;
     int presetIndex = 0;
     int lane = kLaneMallet;
+    std::string laneName;
     int midi = 72;
     float velocity = 0.65f;
     double holdSeconds = 0.8;
     double tailSeconds = 0.7;
     std::vector<double> startSeconds;
+};
+
+struct SilenceProbe {
+    std::string file;
+    std::string presetName;
+    int presetIndex = 0;
+    std::string lane;
+    int midi = 60;
+    float velocity = 0.8f;
+    double holdSeconds = 0.3;
+    double tailSeconds = 0.1;
 };
 
 struct IrProbe {
@@ -365,6 +371,9 @@ int main(int argc, char** argv) {
             std::vector<float> outR;
             std::vector<NoteSpec> notes;
             for (const LaneProbe& lane : lanes) {
+                if (!preset.lanes[static_cast<size_t>(lane.lane)].enabled) {
+                    continue; // solo presets render only their enabled lane
+                }
                 for (int reg = 0; reg < 2; ++reg) {
                     const int midi = reg == 0 ? lane.midiLow : lane.midiHigh;
                     for (int v = 0; v < 3; ++v) {
@@ -400,7 +409,7 @@ int main(int argc, char** argv) {
         {"A_major", {69, 73, 76}},
         {"A_flat_major", {68, 72, 75}},
     };
-    for (int presetIndex = 0; presetIndex < kPresetCount; ++presetIndex) {
+    for (int presetIndex = 0; presetIndex < kBlendedPresetCount; ++presetIndex) {
         const EnginePreset preset = makePreset(presetIndex);
         const std::string file = "preset" + std::to_string(presetIndex) + "_chords_dry.wav";
         engine.applyPreset(probePreset(presetIndex, false), 0.0);
@@ -442,7 +451,7 @@ int main(int argc, char** argv) {
     }
 
     std::vector<TuningProbe> tuningProbes;
-    for (int presetIndex = 0; presetIndex < kPresetCount; ++presetIndex) {
+    for (int presetIndex = 0; presetIndex < kBlendedPresetCount; ++presetIndex) {
         const EnginePreset preset = makePreset(presetIndex);
         TuningProbe probe;
         probe.file = "preset" + std::to_string(presetIndex) + "_tuning_ref.wav";
@@ -488,7 +497,7 @@ int main(int argc, char** argv) {
     const double dynamicsValues[3] = {0.0, 0.5, 1.0};
     const int dynamicsCodes[3] = {0, 50, 100};
     const float sweepVelocities[5] = {0.2f, 0.4f, 0.6f, 0.8f, 1.0f};
-    for (int presetIndex = 0; presetIndex < kPresetCount; ++presetIndex) {
+    for (int presetIndex = 0; presetIndex < kBlendedPresetCount; ++presetIndex) {
         const EnginePreset preset = makePreset(presetIndex);
         for (int d = 0; d < 3; ++d) {
             VelocitySweep sweep;
@@ -522,7 +531,7 @@ int main(int argc, char** argv) {
 
     std::vector<MacroSweepFile> macroSweeps;
     const double macroValues[5] = {0.0, 0.25, 0.5, 0.75, 1.0};
-    for (int presetIndex = 0; presetIndex < kPresetCount; ++presetIndex) {
+    for (int presetIndex = 0; presetIndex < kBlendedPresetCount; ++presetIndex) {
         const EnginePreset preset = makePreset(presetIndex);
         MacroSweepFile sweep;
         sweep.file = "preset" + std::to_string(presetIndex) + "_macro_sweeps.wav";
@@ -556,15 +565,26 @@ int main(int argc, char** argv) {
         macroSweeps.push_back(sweep);
     }
 
+    const char* laneNames[kLaneCount] = {"piano", "mallet", "membrane", "pluck"};
+    const int repeatMidi[kLaneCount] = {72, 72, 48, 60};
     std::vector<RepeatProbe> repeatProbes;
     for (int presetIndex = 0; presetIndex < kPresetCount; ++presetIndex) {
+        const EnginePreset preset = makePreset(presetIndex);
+        int primaryLane = kLanePiano;
+        for (int lane = 0; lane < kLaneCount; ++lane) {
+            if (preset.lanes[static_cast<size_t>(lane)].enabled) {
+                primaryLane = lane;
+                break;
+            }
+        }
         RepeatProbe probe;
         probe.file = "preset" + std::to_string(presetIndex) + "_repeat_notes.wav";
         probe.presetName = presetName(presetIndex);
         probe.tuning = tuningNameFor(presetIndex);
         probe.presetIndex = presetIndex;
-        probe.lane = kLaneMallet;
-        probe.midi = 72;
+        probe.lane = primaryLane;
+        probe.laneName = laneNames[primaryLane];
+        probe.midi = repeatMidi[primaryLane];
         probe.velocity = 0.65f;
         probe.holdSeconds = 0.8;
         probe.tailSeconds = 0.7;
@@ -584,7 +604,60 @@ int main(int argc, char** argv) {
         }
         renderEngineBlocks(engine, outL, outR);
         writeFile(probe.file, outL, outR);
+
+        // Same events and note ids with per-note variation disabled. The
+        // difference between the two files isolates the variation effect
+        // from the voices' own note-id driven randomness.
+        probe.referenceFile = "preset" + std::to_string(presetIndex) + "_repeat_notes_base.wav";
+        EnginePreset referencePreset = probePreset(presetIndex, false);
+        referencePreset.noteVariation = 0.0f;
+        std::fill(outL.begin(), outL.end(), 0.0f);
+        std::fill(outR.begin(), outR.end(), 0.0f);
+        engine.applyPreset(referencePreset, 0.0);
+        engine.reset();
+        engine.clearEvents();
+        for (int i = 0; i < count; ++i) {
+            engine.scheduleNote(framesAt(spacing * static_cast<double>(i)), probe.lane, probe.midi,
+                                probe.velocity, framesAt(probe.holdSeconds));
+        }
+        renderEngineBlocks(engine, outL, outR);
+        writeFile(probe.referenceFile, outL, outR);
         repeatProbes.push_back(probe);
+    }
+
+    // Solo presets: a note on a disabled lane must be exactly silent through
+    // the built preset path, including its reverb.
+    std::vector<SilenceProbe> silenceProbes;
+    for (int presetIndex = kBlendedPresetCount; presetIndex < kPresetCount; ++presetIndex) {
+        const EnginePreset preset = makePreset(presetIndex);
+        int disabledLane = -1;
+        for (int lane = 0; lane < kLaneCount; ++lane) {
+            if (!preset.lanes[static_cast<size_t>(lane)].enabled) {
+                disabledLane = lane;
+                break;
+            }
+        }
+        if (disabledLane < 0) {
+            continue;
+        }
+        SilenceProbe probe;
+        probe.file = "preset" + std::to_string(presetIndex) + "_disabled_lane.wav";
+        probe.presetName = presetName(presetIndex);
+        probe.presetIndex = presetIndex;
+        probe.lane = laneNames[disabledLane];
+        probe.midi = 60;
+        probe.velocity = 0.8f;
+        probe.holdSeconds = 0.3;
+        probe.tailSeconds = 0.1;
+        engine.applyPreset(probePreset(presetIndex, true), 0.0);
+        engine.reset();
+        std::vector<float> outL;
+        std::vector<float> outR;
+        double startSeconds = 0.0;
+        renderSingleNote(engine, disabledLane, probe.midi, probe.velocity, probe.holdSeconds,
+                         probe.tailSeconds, outL, outR, startSeconds);
+        writeFile(probe.file, outL, outR);
+        silenceProbes.push_back(probe);
     }
 
     std::vector<IrProbe> irProbes;
@@ -638,7 +711,7 @@ int main(int argc, char** argv) {
     meta << "  \"sampleRate\": " << kSr << ",\n";
     meta << "  \"generatedBy\": \"film_preset_probe\",\n";
     meta << "  \"enginePath\": \"PrototypeEngine::applyPreset\",\n";
-    meta << "  \"method\": \"Suite B preset probes rendered through PrototypeEngine::applyPreset() and reset(); dry uses reverb-disabled preset copies, wet uses unmodified built presets; macro sweeps trigger a four-lane mix; 32-bit float stereo.\",\n";
+    meta << "  \"method\": \"Suite B preset probes rendered through PrototypeEngine::applyPreset() and reset(); presets 0-2 are the blended presets (chords, tuning, velocity and macro sweeps on the piano lane) and presets 3-6 are solo presets (enabled-lane notes and repeats plus a disabled-lane silence probe through the built preset with reverb); each repeat probe has a reference render of the same events and note ids with noteVariation set to 0 so variation can be measured apart from note-id-driven voice randomness; dry uses reverb-disabled preset copies, wet uses unmodified built presets; macro sweeps trigger a four-lane mix; 32-bit float stereo.\",\n";
     meta << "  \"presets\": [\n";
     for (int i = 0; i < kPresetCount; ++i) {
         const EnginePreset p = makePreset(i);
@@ -656,7 +729,8 @@ int main(int argc, char** argv) {
              << ", \"outputGain\": " << harness::jsonNumber(p.outputGain)
              << ", \"width\": " << harness::jsonNumber(p.width)
              << ", \"velocityCurve\": {\"exponent\": " << harness::jsonNumber(p.velocityCurve.exponent)
-             << "}, \"lanes\": [";
+             << "}, \"noteVariation\": " << harness::jsonNumber(p.noteVariation)
+             << ", \"lanes\": [";
         for (int lane = 0; lane < kLaneCount; ++lane) {
             const LaneOptions& opt = p.lanes[static_cast<size_t>(lane)];
             meta << (lane ? ", " : "") << "{\"enabled\": " << (opt.enabled ? "true" : "false")
@@ -786,9 +860,12 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < repeatProbes.size(); ++i) {
         const RepeatProbe& p = repeatProbes[i];
         meta << "    {\"file\": " << harness::jsonString(p.file)
+             << ", \"referenceFile\": " << harness::jsonString(p.referenceFile)
+             << ", \"referenceNoteVariation\": 0.0"
              << ", \"presetIndex\": " << p.presetIndex
              << ", \"presetName\": " << harness::jsonString(p.presetName)
-             << ", \"tuning\": " << harness::jsonString(p.tuning) << ", \"lane\": \"mallet\""
+             << ", \"tuning\": " << harness::jsonString(p.tuning)
+             << ", \"lane\": " << harness::jsonString(p.laneName)
              << ", \"midi\": " << p.midi << ", \"velocity\": " << harness::jsonNumber(p.velocity)
              << ", \"holdSeconds\": " << harness::jsonNumber(p.holdSeconds)
              << ", \"tailSeconds\": " << harness::jsonNumber(p.tailSeconds) << ", \"startSeconds\": [";
@@ -796,6 +873,20 @@ int main(int argc, char** argv) {
             meta << (n ? ", " : "") << harness::jsonNumber(p.startSeconds[n]);
         }
         meta << "]}" << (i + 1 < repeatProbes.size() ? "," : "") << "\n";
+    }
+    meta << "  ],\n";
+
+    meta << "  \"silenceProbes\": [\n";
+    for (size_t i = 0; i < silenceProbes.size(); ++i) {
+        const SilenceProbe& p = silenceProbes[i];
+        meta << "    {\"file\": " << harness::jsonString(p.file)
+             << ", \"presetIndex\": " << p.presetIndex
+             << ", \"presetName\": " << harness::jsonString(p.presetName)
+             << ", \"lane\": " << harness::jsonString(p.lane)
+             << ", \"midi\": " << p.midi << ", \"velocity\": " << harness::jsonNumber(p.velocity)
+             << ", \"holdSeconds\": " << harness::jsonNumber(p.holdSeconds)
+             << ", \"tailSeconds\": " << harness::jsonNumber(p.tailSeconds) << "}"
+             << (i + 1 < silenceProbes.size() ? "," : "") << "\n";
     }
     meta << "  ],\n";
 

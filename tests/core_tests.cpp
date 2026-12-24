@@ -8,6 +8,7 @@
 #include "core/preset.h"
 #include "core/test_tone_voice.h"
 #include "core/tuning.h"
+#include "core/voicing_variation.h"
 
 #include <algorithm>
 #include <array>
@@ -2078,7 +2079,8 @@ bool presetsBitEqual(const EnginePreset& a, const EnginePreset& b) {
               a.reverb.baseDelays == b.reverb.baseDelays && sameFloatBits(a.reverbWet, b.reverbWet) &&
               sameFloatBits(a.outputGain, b.outputGain) && sameFloatBits(a.width, b.width) &&
               sameFloatBits(a.velocityCurve.exponent, b.velocityCurve.exponent) &&
-              sameFloatBits(a.motionDepth, b.motionDepth);
+              sameFloatBits(a.motionDepth, b.motionDepth) &&
+              sameFloatBits(a.noteVariation, b.noteVariation);
     for (int i = 0; i < kLaneCount; ++i) {
         const auto idx = static_cast<size_t>(i);
         ok = ok && a.lanes[idx].enabled == b.lanes[idx].enabled &&
@@ -2136,8 +2138,10 @@ void testPresetsAndMacros() {
     std::cout << "Presets and macros\n";
     check(std::string(presetName(-5)) == "Felt Hall" && std::string(presetName(0)) == "Felt Hall" &&
               std::string(presetName(1)) == "Intimate Felt" && std::string(presetName(2)) == "Bright Meantone" &&
-              std::string(presetName(99)) == "Bright Meantone",
-          "preset names and index clamping");
+              std::string(presetName(3)) == "Solo Felt" && std::string(presetName(4)) == "Solo Mallet" &&
+              std::string(presetName(5)) == "Solo Drum" && std::string(presetName(6)) == "Solo Pluck" &&
+              std::string(presetName(99)) == "Solo Pluck",
+          "preset names and index clamping cover blended and solo presets");
     check(std::string(macroName(MacroId::Dynamics)) == "Dynamics" &&
               std::string(macroName(MacroId::Timbre)) == "Timbre" &&
               std::string(macroName(MacroId::Air)) == "Air" &&
@@ -2153,7 +2157,7 @@ void testPresetsAndMacros() {
     check(p0.id == 0 && p1.id == 1 && p2.id == 2 && p1.tuning == TuningTable::TwelveTet &&
               p2.tuning == TuningTable::QuarterCommaMeantone && p0.macros[0] == 0.5f &&
               p2.macros[kMacroCount - 1] == 0.5f,
-          "makePreset returns the three built presets with neutral macros");
+          "makePreset returns the built presets with neutral macros");
     check(p0.reverbWet == 0.25f && p0.outputGain == 1.00f && p0.width == 1.00f &&
               p0.velocityCurve.exponent == 1.05f && p0.piano.decayScale == 1.00f &&
               p0.mallet.decaySeconds == 1.30f && p0.lanes[0].trimGain == 1.0f &&
@@ -2184,7 +2188,7 @@ void testPresetsAndMacros() {
               std::string(i2.tuningCaveat).find("737.64") != std::string::npos &&
               std::string(i2.keyGuidance).find("Ab/Db") != std::string::npos &&
               std::string(i1.description).find("shorter-decay") != std::string::npos &&
-              presetInfo(-1).id == 0 && presetInfo(99).id == 2,
+              presetInfo(-1).id == 0 && presetInfo(99).id == 6,
           "preset metadata exposes honest descriptions, tuning caveat and key guidance");
 
     bool neutralOk = true;
@@ -2556,12 +2560,15 @@ void testMacroBaseRelativeIdentity() {
     check(spaceOrder, "Space wet ordering Hall > Bright > Intimate survives every macro value");
     check(routeOrder, "Timbre, Air and Dynamics preset ordering survives every macro value");
 
-    const EnginePreset presets[3] = {makePreset(0), makePreset(1), makePreset(2)};
+    std::array<EnginePreset, kPresetCount> presets{};
+    for (int p = 0; p < kPresetCount; ++p) {
+        presets[static_cast<size_t>(p)] = makePreset(p);
+    }
     bool pairsOk = true;
     for (int i = 0; i < kPresetCount; ++i) {
         for (int j = i + 1; j < kPresetCount; ++j) {
-            const EnginePreset& a = presets[i];
-            const EnginePreset& b = presets[j];
+            const EnginePreset& a = presets[static_cast<size_t>(i)];
+            const EnginePreset& b = presets[static_cast<size_t>(j)];
             const bool spectrumDiff = a.piano.felt != b.piano.felt || a.mallet.hardness != b.mallet.hardness ||
                                       a.pluck.damping != b.pluck.damping ||
                                       a.membrane.damping != b.membrane.damping ||
@@ -2575,8 +2582,17 @@ void testMacroBaseRelativeIdentity() {
                                     a.membrane.stereoSpread != b.membrane.stereoSpread ||
                                     a.pluck.stereoSpread != b.pluck.stereoSpread;
             const bool spaceDiff = !reverbConfigsEqual(a.reverb, b.reverb) || a.reverbWet != b.reverbWet;
+            const bool levelDiff = a.outputGain != b.outputGain || a.piano.outputLevel != b.piano.outputLevel ||
+                                   a.mallet.outputLevel != b.mallet.outputLevel ||
+                                   a.membrane.outputLevel != b.membrane.outputLevel ||
+                                   a.pluck.outputLevel != b.pluck.outputLevel;
+            bool laneMaskDiff = false;
+            for (int lane = 0; lane < kLaneCount; ++lane) {
+                const auto idx = static_cast<size_t>(lane);
+                laneMaskDiff = laneMaskDiff || a.lanes[idx].enabled != b.lanes[idx].enabled;
+            }
             const int dims = (spectrumDiff ? 1 : 0) + (decayDiff ? 1 : 0) + (stereoDiff ? 1 : 0) +
-                             (spaceDiff ? 1 : 0);
+                             (spaceDiff ? 1 : 0) + (laneMaskDiff ? 1 : 0) + (levelDiff ? 1 : 0);
             pairsOk = pairsOk && dims >= 2;
         }
     }
@@ -2764,6 +2780,191 @@ void testLaneOptions() {
                   std::fabs(smoothTail - snapTail) <= 1.0e-5 * std::max(1.0, snapTail),
               "setLaneOptions ramps lane trim smoothly by default and settles at the target");
     }
+}
+
+void testSoloPresetsAndNoteVariation() {
+    std::cout << "Solo presets and note variation\n";
+    const char* expectedNames[4] = {"Solo Felt", "Solo Mallet", "Solo Drum", "Solo Pluck"};
+    bool soloMetaOk = true;
+    bool soloMasksOk = true;
+    for (int idx = kBlendedPresetCount; idx < kPresetCount; ++idx) {
+        const EnginePreset p = makePreset(idx);
+        const PresetInfo info = presetInfo(idx);
+        const int primary = idx - kBlendedPresetCount;
+        soloMetaOk = soloMetaOk && p.id == idx && std::string(presetName(idx)) == expectedNames[primary] &&
+                     std::string(info.name) == expectedNames[primary] &&
+                     std::string(info.description).find("only the") != std::string::npos &&
+                     p.noteVariation > 0.0f;
+        int enabledCount = 0;
+        bool laneOk = true;
+        for (int lane = 0; lane < kLaneCount; ++lane) {
+            const auto li = static_cast<size_t>(lane);
+            const bool isPrimary = lane == primary;
+            laneOk = laneOk && p.lanes[li].enabled == isPrimary && p.lanes[li].trimGain == 1.0f &&
+                     p.lanes[li].reverbSend == 1.0f;
+            enabledCount += p.lanes[li].enabled ? 1 : 0;
+        }
+        soloMasksOk = soloMasksOk && laneOk && enabledCount == 1;
+    }
+    check(soloMetaOk && soloMasksOk,
+          "solo presets 3-6 have names, descriptions and exactly one enabled lane each");
+    bool blendedAllLanes = true;
+    for (int idx = 0; idx < kBlendedPresetCount; ++idx) {
+        const EnginePreset p = makePreset(idx);
+        for (int lane = 0; lane < kLaneCount; ++lane) {
+            blendedAllLanes = blendedAllLanes && p.lanes[static_cast<size_t>(lane)].enabled;
+        }
+        blendedAllLanes = blendedAllLanes && p.noteVariation > 0.0f;
+    }
+    check(blendedAllLanes, "blended presets 0-2 keep all four lanes enabled with note variation");
+
+    const double sr = 48000.0;
+    EngineConfig cfg = smallEngineConfig(sr);
+    cfg.reverbEnabled = false;
+    cfg.reverbWet = 0.0f;
+    bool audibleOk = true;
+    bool silentOk = true;
+    for (int idx = kBlendedPresetCount; idx < kPresetCount; ++idx) {
+        const int primary = idx - kBlendedPresetCount;
+        for (int lane = 0; lane < kLaneCount; ++lane) {
+            for (int mode = 0; mode < 2; ++mode) {
+                EnginePreset preset = makePreset(idx);
+                if (mode == 0) {
+                    preset.reverbEnabled = false;
+                    preset.reverbWet = 0.0f;
+                }
+                PrototypeEngine engine(smallEngineConfig(sr));
+                engine.applyPreset(preset, 0.0);
+                engine.reset();
+                engine.clearEvents();
+                engine.scheduleNoteOn(0, lane, lane == kLaneMembrane ? 48 : 60, 0.8f);
+                std::vector<float> l;
+                std::vector<float> r;
+                renderEngineToVectors(engine, framesAt(sr, 0.4), 128, l, r);
+                if (lane == primary) {
+                    audibleOk = audibleOk && peakBoth(l, r) > 1.0e-3;
+                } else {
+                    silentOk = silentOk && peakBoth(l, r) == 0.0;
+                }
+            }
+        }
+    }
+    check(audibleOk && silentOk,
+          "solo presets sound only their enabled lane; disabled lanes are silent dry and wet");
+
+    EnginePreset p0 = makePreset(0);
+    const FeltPianoParams pianoBase = p0.piano;
+    const MalletParams malletBase = p0.mallet;
+    const MembraneParams membraneBase = p0.membrane;
+    const PluckedStringParams pluckBase = p0.pluck;
+    const FeltPianoParams pv0 = varyFeltPianoParams(pianoBase, 0.0f, 11, 60);
+    const MalletParams mv0 = varyMalletParams(malletBase, 0.0f, 11, 60);
+    const MembraneParams nv0 = varyMembraneParams(membraneBase, 0.0f, 11, 60);
+    const PluckedStringParams lv0 = varyPluckedStringParams(pluckBase, 0.0f, 11, 60);
+    const bool zeroExact = pv0.felt == pianoBase.felt && pv0.unisonDetuneScale == pianoBase.unisonDetuneScale &&
+                           pv0.attackScale == pianoBase.attackScale && mv0.hardness == malletBase.hardness &&
+                           mv0.strikePosition == malletBase.strikePosition && nv0.damping == membraneBase.damping &&
+                           nv0.contactSeconds == membraneBase.contactSeconds && lv0.damping == pluckBase.damping &&
+                           lv0.pluckPosition == pluckBase.pluckPosition && lv0.pickWidth == pluckBase.pickWidth;
+    check(zeroExact, "note variation amount 0 returns every lane parameter struct bit-exactly");
+
+    const float amount = 0.5f;
+    const FeltPianoParams pv = varyFeltPianoParams(pianoBase, amount, 11, 60);
+    const MalletParams mv = varyMalletParams(malletBase, amount, 11, 60);
+    const MembraneParams nv = varyMembraneParams(membraneBase, amount, 11, 60);
+    const PluckedStringParams lv = varyPluckedStringParams(pluckBase, amount, 11, 60);
+    const bool deterministic = varyFeltPianoParams(pianoBase, amount, 11, 60).felt == pv.felt &&
+                               varyMalletParams(malletBase, amount, 11, 60).hardness == mv.hardness &&
+                               varyMembraneParams(membraneBase, amount, 11, 60).strikePosition == nv.strikePosition &&
+                               varyPluckedStringParams(pluckBase, amount, 11, 60).pickNoiseMix == lv.pickNoiseMix;
+    const bool perNoteDiffers = varyFeltPianoParams(pianoBase, amount, 12, 60).felt != pv.felt ||
+                                varyMalletParams(malletBase, amount, 12, 60).hardness != mv.hardness ||
+                                varyMembraneParams(membraneBase, amount, 12, 60).strikePosition != nv.strikePosition ||
+                                varyPluckedStringParams(pluckBase, amount, 12, 60).pickNoiseMix != lv.pickNoiseMix;
+    const bool smallAndProtected =
+        std::fabs(pv.felt - pianoBase.felt) <= 0.06f * amount + 1.0e-6f &&
+        std::fabs(mv.hardness - malletBase.hardness) <= 0.30f * amount + 1.0e-6f &&
+        std::fabs(mv.strikePosition - malletBase.strikePosition) <= 0.12 * amount + 1.0e-6 &&
+        std::fabs(mv.decaySeconds - malletBase.decaySeconds) <= 0.30f * amount * malletBase.decaySeconds + 1.0e-6f &&
+        std::fabs(nv.strikePosition - membraneBase.strikePosition) <= 0.35f * amount + 1.0e-6f &&
+        std::fabs(nv.decaySeconds - membraneBase.decaySeconds) <= 0.35f * amount * membraneBase.decaySeconds + 1.0e-6f &&
+        std::fabs(lv.pickNoiseMix - pluckBase.pickNoiseMix) <= 0.20f * amount + 1.0e-6f &&
+        pv.outputLevel == pianoBase.outputLevel && pv.decayScale == pianoBase.decayScale &&
+        pv.releaseSeconds == pianoBase.releaseSeconds && pv.stereoSpread == pianoBase.stereoSpread &&
+        pv.modes == pianoBase.modes && pv.hammerNoise == pianoBase.hammerNoise &&
+        mv.outputLevel == malletBase.outputLevel &&
+        mv.releaseSeconds == malletBase.releaseSeconds && mv.stereoSpread == malletBase.stereoSpread &&
+        nv.damping == membraneBase.damping && nv.pitchDrop == membraneBase.pitchDrop &&
+        std::fabs(nv.outputLevel / membraneBase.outputLevel - 1.0f) <= 0.35f &&
+        nv.releaseSeconds == membraneBase.releaseSeconds &&
+        nv.stereoSpread == membraneBase.stereoSpread && lv.decayScale == pluckBase.decayScale &&
+        lv.damping == pluckBase.damping && lv.outputLevel == pluckBase.outputLevel &&
+        lv.releaseSeconds == pluckBase.releaseSeconds &&
+        lv.stereoSpread == pluckBase.stereoSpread && lv.pluckPosition == pluckBase.pluckPosition;
+    const MalletParams highBase = makePreset(2).mallet;
+    const MalletParams highVaried = varyMalletParams(highBase, amount, 11, 120);
+    const double gain44 = malletVariationLevelGain(highBase, highVaried, 120, 0.8f, 44100.0);
+    const double gain48 = malletVariationLevelGain(highBase, highVaried, 120, 0.8f, 48000.0);
+    const double gain96 = malletVariationLevelGain(highBase, highVaried, 120, 0.8f, 96000.0);
+    const double gain192 = malletVariationLevelGain(highBase, highVaried, 120, 0.8f, 192000.0);
+    const double gainDefaultRate = malletVariationLevelGain(highBase, highVaried, 120, 0.8f, 0.0);
+    const bool multiRateLevelTrimOk =
+        std::isfinite(gain44) && std::isfinite(gain48) && std::isfinite(gain96) && std::isfinite(gain192) &&
+        gain44 > 0.25 && gain44 < 4.0 && gain48 > 0.25 && gain48 < 4.0 && gain96 > 0.25 && gain96 < 4.0 &&
+        gain192 > 0.25 && gain192 < 4.0 && std::fabs(gain96 - gain48) > 1.0e-4 &&
+        std::fabs(gain192 - gain96) < 1.0e-3 && std::fabs(gainDefaultRate - gain48) < 1.0e-12 &&
+        std::fabs(malletVariationLevelGain(malletBase, malletBase, 60, 0.8f, 96000.0) - 1.0) < 1.0e-12;
+    check(deterministic && perNoteDiffers && smallAndProtected && multiRateLevelTrimOk,
+          "note variation is deterministic, per-note, small and keeps pitch, release, stereo and damping fixed; mallet gain trim is applied by the engine at any sample rate");
+
+    auto renderRepeats = [&](const EnginePreset& preset, int buffer, std::vector<float>& l,
+                             std::vector<float>& r) {
+        PrototypeEngine engine(cfg);
+        engine.applyPreset(preset, 0.0);
+        engine.reset();
+        engine.clearEvents();
+        for (int i = 0; i < 3; ++i) {
+            engine.scheduleNote(framesAt(sr, 0.5 * static_cast<double>(i)), kLanePiano, 60, 0.7f,
+                                framesAt(sr, 0.35));
+        }
+        renderEngineToVectors(engine, framesAt(sr, 1.6), buffer, l, r);
+    };
+    std::vector<float> aL;
+    std::vector<float> aR;
+    std::vector<float> bL;
+    std::vector<float> bR;
+    std::vector<float> cL;
+    std::vector<float> cR;
+    renderRepeats(makePreset(0), 128, aL, aR);
+    renderRepeats(makePreset(0), 37, bL, bR);
+    renderRepeats(makePreset(0), 128, cL, cR);
+    check(std::memcmp(aL.data(), bL.data(), aL.size() * sizeof(float)) == 0 &&
+              std::memcmp(aR.data(), bR.data(), aR.size() * sizeof(float)) == 0 &&
+              std::memcmp(aL.data(), cL.data(), aL.size() * sizeof(float)) == 0,
+          "note variation is deterministic across buffer sizes and replays");
+    const size_t noteLen = static_cast<size_t>(framesAt(sr, 0.30));
+    const size_t step = static_cast<size_t>(framesAt(sr, 0.50));
+    double ab = 0.0;
+    double aa = 0.0;
+    double bb = 0.0;
+    for (size_t i = 0; i < noteLen; ++i) {
+        const double x = 0.5 * (aL[i] + aR[i]);
+        const double y = 0.5 * (aL[step + i] + aR[step + i]);
+        ab += x * y;
+        aa += x * x;
+        bb += y * y;
+    }
+    const double corr = (aa > 1.0e-24 && bb > 1.0e-24) ? ab / std::sqrt(aa * bb) : 0.0;
+    check(corr > 0.5 && corr < 0.999, "factory preset repeats vary in voicing while staying the same instrument");
+
+    const FeltPianoParams finiteVar = varyFeltPianoParams(pianoBase, std::numeric_limits<float>::quiet_NaN(), 11, 60);
+    EnginePreset raw = makePreset(0);
+    raw.noteVariation = 2.5f;
+    const EnginePreset normHigh = normalizePreset(raw);
+    raw.noteVariation = std::numeric_limits<float>::quiet_NaN();
+    const EnginePreset normNan = normalizePreset(raw);
+    check(finiteVar.felt == pianoBase.felt && normHigh.noteVariation == 1.0f && normNan.noteVariation == 0.0f,
+          "note variation clamps non-finite to 0 and range to 0..1");
 }
 
 void testPresetStateOwnership() {
@@ -3730,6 +3931,7 @@ int main(int argc, char** argv) {
     testVelocityCurveNoSaturation();
     testMacroBaseRelativeIdentity();
     testLaneOptions();
+    testSoloPresetsAndNoteVariation();
     testPresetStateOwnership();
     testEnginePresetRecall();
     testEngineLiveRetuneBendPresets();

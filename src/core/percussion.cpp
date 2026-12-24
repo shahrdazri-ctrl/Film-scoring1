@@ -84,6 +84,79 @@ constexpr BodyResonanceSpec kMembraneBody[] = {
 // MalletVoice
 // ---------------------------------------------------------------------------
 
+namespace {
+// Mirrors the modal weight, decay and normalisation math in
+// MalletVoice::start. Keep the two in sync when mallet synthesis changes.
+double malletMonoModalLevel(const MalletParams& params, int midi, float velocity, double sampleRate) {
+    const double sr = (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : 48000.0;
+    const double midiClamped = static_cast<double>(std::clamp(midi, 0, 127));
+    const double f0 = midiToHz(midiClamped);
+    const double vel = std::clamp(static_cast<double>(velocity), 0.001, 1.0);
+    const double hardnessBase = clampd(static_cast<double>(params.hardness), 0.0, 1.0);
+    const double hardness = clampd(hardnessBase + 0.22 * (vel - 0.55), 0.0, 1.0);
+    const double softness = 1.0 - hardness;
+    const double contactSeconds =
+        clampd((2.8 - 2.1 * hardness) * (1.0 - 0.25 * (vel - 0.6)), 0.25, 4.0) * 0.001 *
+        clampd(static_cast<double>(params.contactSecondsScale), 0.25, 4.0);
+    const double strikePosition = clampd(params.strikePosition, 0.02, 0.5);
+    double baseT60 = params.decaySeconds * std::exp2(-((midiClamped - 60.0) / 36.0));
+    baseT60 *= (1.12 - 0.28 * vel);
+    baseT60 = clampd(baseT60, 0.12, 4.0);
+
+    double weights[kMalletModeCount];
+    double t60s[kMalletModeCount];
+    bool primary[kMalletModeCount];
+    double sumAbs = 0.0;
+    int n = 0;
+    for (int k = 0; k < kMalletModeCount; ++k) {
+        const MalletModeDef& mode = kMalletModes[k];
+        const double ratio = mode.ratio;
+        const double fn = f0 * ratio;
+        if (fn >= 0.45 * sr) {
+            continue;
+        }
+        const double comb = std::sin(kPi * static_cast<double>(k + 1) * strikePosition);
+        const double tilt = std::exp(-softness * 0.95 * (ratio - 1.0));
+        const double contactArg = kTwoPi * fn * contactSeconds * 0.23;
+        const double contact = 1.0 / std::sqrt(1.0 + contactArg * contactArg);
+        const double weight = mode.weight * comb * tilt * contact;
+        const double spread = ratio - 1.0;
+        const double modalDecay = 1.0 / (1.0 + 0.30 * spread + 0.045 * spread * spread);
+        weights[n] = weight;
+        t60s[n] = std::max(0.025, baseT60 * mode.decayScale * modalDecay);
+        primary[n] = !mode.doubletPartner;
+        sumAbs += std::fabs(weight);
+        ++n;
+    }
+    const double normalizer = std::max(1.0, 0.62 * std::max(sumAbs, 1.0e-12));
+    // White-box mono RMS estimate over the main repeat/level window. Doublet
+    // partners cancel in the mono sum, so only primary modes contribute.
+    constexpr double t0 = 0.03;
+    constexpr double t1 = 0.72;
+    const double ln1000 = std::log(1000.0);
+    double energy = 0.0;
+    for (int i = 0; i < n; ++i) {
+        if (!primary[i]) {
+            continue;
+        }
+        const double tau = t60s[i] / ln1000;
+        const double amp = weights[i] / normalizer;
+        energy += amp * amp * 0.5 * tau * (std::exp(-2.0 * t0 / tau) - std::exp(-2.0 * t1 / tau));
+    }
+    return std::sqrt(std::max(energy, 0.0));
+}
+} // namespace
+
+double malletVariationLevelGain(const MalletParams& base, const MalletParams& varied, int midi,
+                                float velocity, double sampleRate) {
+    const double baseLevel = malletMonoModalLevel(base, midi, velocity, sampleRate);
+    const double variedLevel = malletMonoModalLevel(varied, midi, velocity, sampleRate);
+    if (baseLevel <= 1.0e-12 || variedLevel <= 1.0e-12) {
+        return 1.0;
+    }
+    return std::clamp(baseLevel / variedLevel, 0.25, 4.0);
+}
+
 void MalletVoice::prepare(double sampleRate) {
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
     bank_ = ModalBank{};

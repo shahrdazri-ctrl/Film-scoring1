@@ -25,6 +25,12 @@ struct MalletParams {
     float stereoSpread = 0.0f;      // 0 = original pan; >0 widens pan spread
 };
 
+// Ratio of mono modal levels for two mallet parameter sets at the same note
+// and velocity. Used to trim per-note variation so its overall level stays
+// close to the unvaried preset.
+double malletVariationLevelGain(const MalletParams& base, const MalletParams& varied, int midi,
+                                float velocity, double sampleRate);
+
 // Struck bar / bell-like voice: paired near-degenerate fundamental and upper
 // partials, progressively faster high-partial decay, mallet-contact low-pass,
 // driven wooden/bar body colour and a hardness/velocity-dependent mallet click.

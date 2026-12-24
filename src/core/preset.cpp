@@ -141,8 +141,16 @@ const char* presetName(int presetIndex) {
         return "Felt Hall";
     case 1:
         return "Intimate Felt";
-    default:
+    case 2:
         return "Bright Meantone";
+    case 3:
+        return "Solo Felt";
+    case 4:
+        return "Solo Mallet";
+    case 5:
+        return "Solo Drum";
+    default:
+        return "Solo Pluck";
     }
 }
 
@@ -173,7 +181,7 @@ PresetInfo presetInfo(int presetIndex) {
         info.tuningCaveat = "12-TET at A4 = 440 Hz.";
         info.keyGuidance = "All keys.";
         break;
-    default:
+    case 2:
         info.id = 2;
         info.name = "Bright Meantone";
         info.role = "Bright felt piano with meantone tuning";
@@ -187,6 +195,51 @@ PresetInfo presetInfo(int presetIndex) {
             "the G#-Eb wolf fifth (737.64 cents) makes Ab/Db-type keys unsuitable.";
         info.keyGuidance = "Use central keys; avoid Ab/Db-type keys.";
         break;
+    case 3:
+        info.id = 3;
+        info.name = "Solo Felt";
+        info.role = "Solo felt piano";
+        info.description =
+            "Solo felt piano in a procedural medium-large hall; 12-TET at A4 = 440 Hz; only the "
+            "piano lane sounds.";
+        info.space = "Hall";
+        info.spaceSubtitle = "Hall";
+        info.tuningCaveat = "12-TET at A4 = 440 Hz.";
+        info.keyGuidance = "All keys.";
+        break;
+    case 4:
+        info.id = 4;
+        info.name = "Solo Mallet";
+        info.role = "Solo struck mallet";
+        info.description =
+            "Solo struck mallet in a tight room; 12-TET at A4 = 440 Hz; only the mallet lane sounds.";
+        info.space = "Room";
+        info.spaceSubtitle = "Room";
+        info.tuningCaveat = "12-TET at A4 = 440 Hz.";
+        info.keyGuidance = "All keys.";
+        break;
+    case 5:
+        info.id = 5;
+        info.name = "Solo Drum";
+        info.role = "Solo membrane drum";
+        info.description =
+            "Solo membrane drum in a tight room; 12-TET at A4 = 440 Hz; only the membrane lane sounds.";
+        info.space = "Room";
+        info.spaceSubtitle = "Room";
+        info.tuningCaveat = "12-TET at A4 = 440 Hz.";
+        info.keyGuidance = "All keys.";
+        break;
+    default:
+        info.id = 6;
+        info.name = "Solo Pluck";
+        info.role = "Solo plucked string";
+        info.description =
+            "Solo plucked string in a tight room; 12-TET at A4 = 440 Hz; only the pluck lane sounds.";
+        info.space = "Room";
+        info.spaceSubtitle = "Room";
+        info.tuningCaveat = "12-TET at A4 = 440 Hz.";
+        info.keyGuidance = "All keys.";
+        break;
     }
     return info;
 }
@@ -197,6 +250,8 @@ EnginePreset makePreset(int presetIndex) {
     preset.macros.fill(0.5f);
     preset.reverbEnabled = true;
     preset.motionDepth = 0.0f;
+    // Small deterministic voicing variation per note for every factory preset.
+    preset.noteVariation = 0.30f;
     // Neutral lane defaults; each preset sets its own trims below.
     for (LaneOptions& lane : preset.lanes) {
         lane = LaneOptions{};
@@ -231,14 +286,17 @@ EnginePreset makePreset(int presetIndex) {
 
         preset.mallet.hardness = 0.40f;
         preset.mallet.decaySeconds = 1.30f;
-        preset.mallet.outputLevel = 0.55f;
-        preset.mallet.strikePosition = 0.21f;
+        preset.mallet.outputLevel = 0.47f;
+        // Strike near 0.30 strengthens the fundamental against the 1.0032
+        // doublet beat, which linearises the early T60 fit; the wider spread
+        // keeps the dry mallet image under the stereo correlation gate.
+        preset.mallet.strikePosition = 0.30f;
         preset.mallet.contactSecondsScale = 1.10f;
         preset.mallet.clickLevelScale = 0.55f;
         preset.mallet.bodyMix = 0.14f;
         preset.mallet.bodyScale = 0.92f;
         preset.mallet.releaseSeconds = 0.10f;
-        preset.mallet.stereoSpread = 0.15f;
+        preset.mallet.stereoSpread = 0.20f;
 
         preset.membrane.decaySeconds = 1.05f;
         preset.membrane.damping = 0.68f;
@@ -334,6 +392,7 @@ EnginePreset makePreset(int presetIndex) {
         return preset;
     }
 
+    if (index == 2) {
     // "Bright Meantone": bright plate space and quarter-comma meantone tuning.
     preset.id = 2;
     preset.tuning = TuningTable::QuarterCommaMeantone;
@@ -396,6 +455,91 @@ EnginePreset makePreset(int presetIndex) {
     preset.pluck.bodyScale = 1.30f;
     preset.pluck.stereoSpread = 0.30f;
     preset.pluck.releaseSeconds = 0.020f;
+    return preset;
+    }
+
+    if (index == 3) {
+        // "Solo Felt": piano lane only. Start from Felt Hall voicing so every
+        // lane keeps valid non-zero parameters, then mute the support lanes.
+        preset = makePreset(0);
+        preset.id = 3;
+        preset.lanes = {{{true, 1.0f, 1.0f}, {false, 1.0f, 1.0f}, {false, 1.0f, 1.0f}, {false, 1.0f, 1.0f}}};
+        preset.piano.outputLevel = 0.68f;
+        return preset;
+    }
+
+    if (index == 4) {
+        // "Solo Mallet": mallet lane only.
+        preset = makePreset(0);
+        preset.id = 4;
+        preset.reverb = makeRoomConfig();
+        preset.reverbWet = 0.14f;
+        preset.outputGain = 1.00f;
+        preset.width = 0.95f;
+        preset.velocityCurve.exponent = 1.00f;
+        preset.lanes = {{{false, 1.0f, 1.0f}, {true, 1.0f, 1.0f}, {false, 1.0f, 1.0f}, {false, 1.0f, 1.0f}}};
+
+        preset.mallet.hardness = 0.45f;
+        preset.mallet.decaySeconds = 1.15f;
+        preset.mallet.outputLevel = 0.70f;
+        preset.mallet.strikePosition = 0.21f;
+        preset.mallet.contactSecondsScale = 1.00f;
+        preset.mallet.clickLevelScale = 0.60f;
+        preset.mallet.bodyMix = 0.14f;
+        preset.mallet.bodyScale = 1.00f;
+        preset.mallet.releaseSeconds = 0.090f;
+        preset.mallet.stereoSpread = 0.25f;
+        return preset;
+    }
+
+    if (index == 5) {
+        // "Solo Drum": membrane lane only.
+        preset = makePreset(0);
+        preset.id = 5;
+        preset.reverb = makeRoomConfig();
+        preset.reverbWet = 0.12f;
+        preset.outputGain = 1.00f;
+        preset.width = 0.95f;
+        preset.velocityCurve.exponent = 1.00f;
+        preset.lanes = {{{false, 1.0f, 1.0f}, {false, 1.0f, 1.0f}, {true, 1.0f, 1.0f}, {false, 1.0f, 1.0f}}};
+
+        preset.membrane.decaySeconds = 1.00f;
+        preset.membrane.damping = 0.68f;
+        preset.membrane.pitchDrop = 0.022f;
+        preset.membrane.noiseLevel = 0.32f;
+        preset.membrane.outputLevel = 0.72f;
+        preset.membrane.strikePosition = 0.35f;
+        preset.membrane.contactSeconds = 0.0015f;
+        preset.membrane.cavityLevelScale = 0.85f;
+        preset.membrane.thumpLevelScale = 0.90f;
+        preset.membrane.bodyMix = 0.14f;
+        preset.membrane.bodyScale = 1.00f;
+        preset.membrane.releaseSeconds = 0.050f;
+        preset.membrane.stereoSpread = 0.20f;
+        return preset;
+    }
+
+    // "Solo Pluck": pluck lane only.
+    preset = makePreset(0);
+    preset.id = 6;
+    preset.reverb = makeRoomConfig();
+    preset.reverbWet = 0.16f;
+    preset.outputGain = 1.00f;
+    preset.width = 1.00f;
+    preset.velocityCurve.exponent = 1.00f;
+    preset.lanes = {{{false, 1.0f, 1.0f}, {false, 1.0f, 1.0f}, {false, 1.0f, 1.0f}, {true, 1.0f, 1.0f}}};
+
+    preset.pluck.damping = 0.68f;
+    preset.pluck.pluckPosition = 0.24f;
+    preset.pluck.decayScale = 1.05f;
+    preset.pluck.outputLevel = 0.70f;
+    preset.pluck.pickNoiseMix = 0.35f;
+    preset.pluck.pickToneScale = 0.65f;
+    preset.pluck.pickWidth = 0.015;
+    preset.pluck.bodyMix = 0.21f;
+    preset.pluck.bodyScale = 0.95f;
+    preset.pluck.stereoSpread = 0.20f;
+    preset.pluck.releaseSeconds = 0.040f;
     return preset;
 }
 
@@ -489,6 +633,7 @@ EnginePreset normalizePreset(const EnginePreset& preset) {
     out.width = finiteClamped(preset.width, 0.0f, 2.0f, presetDefaults.width);
     out.velocityCurve = normalizeVelocityCurve(preset.velocityCurve);
     out.motionDepth = finiteClamped(preset.motionDepth, 0.0f, 1.0f, presetDefaults.motionDepth);
+    out.noteVariation = finiteClamped(preset.noteVariation, 0.0f, 1.0f, 0.0f);
     for (int i = 0; i < kMacroCount; ++i) {
         const auto index = static_cast<size_t>(i);
         out.macros[index] = finiteClamped(preset.macros[index], 0.0f, 1.0f, 0.5f);

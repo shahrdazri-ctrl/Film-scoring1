@@ -69,6 +69,12 @@ public:
     // times any per-note bend); 1.0 keeps the plain 12-TET pitch. Throws no
     // exceptions and allocates nothing.
     int noteOn(uint64_t noteId, int midi, float velocity, double pitchRatio = 1.0) {
+        return noteOnWithParams(noteId, midi, velocity, pitchRatio, params_);
+    }
+
+    // Starts a note with per-note parameter overrides (for deterministic
+    // voicing variation). The instrument's stored params_ stay unchanged.
+    int noteOnWithParams(uint64_t noteId, int midi, float velocity, double pitchRatio, const Params& params) {
         const int clampedMidi = std::clamp(midi, 0, 127);
         const float clampedVelocity = std::clamp(velocity, 0.001f, 1.0f);
 
@@ -82,7 +88,7 @@ public:
             }
         }
 
-        voices_[static_cast<size_t>(slot)].start(noteId, clampedMidi, clampedVelocity, params_, pitchRatio);
+        voices_[static_cast<size_t>(slot)].start(noteId, clampedMidi, clampedVelocity, params, pitchRatio);
         return slot;
     }
 

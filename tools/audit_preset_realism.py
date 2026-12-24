@@ -659,7 +659,9 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         "generatedBy": "tools/audit_preset_realism.py",
         "method": (
             "Suite B preset probes rendered through PrototypeEngine::applyPreset() and reset() "
-            "by film_preset_probe; corrected objective metrics only, not a listening test."
+            "by film_preset_probe (blended presets 0-2 and solo presets 3-6); corrected objective "
+            "metrics plus repeat-variation, disabled-lane silence and solo-lane checks only, not a "
+            "listening test."
         ),
         "probeDirectory": str(probe_dir),
         "metrics": {
@@ -906,8 +908,40 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         mono = 0.5 * (left + right)
         hold = float(probe["holdSeconds"])
         segments = []
-        for start in probe["startSeconds"]:
-            segments.append(slice_s(mono, sr, float(start), float(start) + hold * 0.90))
+        segment_metrics = []
+        for index, start in enumerate(probe["startSeconds"]):
+            start = float(start)
+            segments.append(slice_s(mono, sr, start, start + hold * 0.90))
+            late = slice_s(mono, sr, start + 0.45, start + min(hold * 0.90, 0.72))
+            attack = slice_s(mono, sr, start, start + 0.020)
+            late_db = db(rms(late)) if late.size else None
+            centroid_hz = None
+            if attack.size >= 32:
+                window = attack * np.hanning(attack.size)
+                power = np.abs(np.fft.rfft(window)) ** 2
+                freqs = np.fft.rfftfreq(window.size, 1.0 / sr)
+                mask = freqs >= 40.0
+                total = float(np.sum(power[mask])) if np.any(mask) else 0.0
+                if total > 1.0e-24:
+                    centroid_hz = float(np.sum(freqs[mask] * power[mask]) / total)
+            segment_metrics.append(
+                {
+                    "noteIndex": index,
+                    "lateLevelDb": finite_or_none(late_db),
+                    "attackCentroidHz": finite_or_none(centroid_hz),
+                }
+            )
+        late_levels = [m["lateLevelDb"] for m in segment_metrics if m["lateLevelDb"] is not None]
+        centroids = [m["attackCentroidHz"] for m in segment_metrics if m["attackCentroidHz"] is not None]
+        late_level_spread = (
+            max(late_levels) - min(late_levels) if len(late_levels) == len(segment_metrics) else None
+        )
+        centroid_mean = sum(centroids) / len(centroids) if centroids else 0.0
+        attack_centroid_spread_pct = (
+            100.0 * (max(centroids) - min(centroids)) / centroid_mean
+            if len(centroids) == len(segment_metrics) and centroid_mean > 1.0e-12
+            else None
+        )
         comparisons = []
         for i in range(len(segments)):
             for j in range(i + 1, len(segments)):
@@ -920,22 +954,62 @@ def analyze_directory(probe_dir: Path, out_path: Path):
                 b = b[:n]
                 ea = float(np.dot(a, a))
                 eb = float(np.dot(b, b))
+                ed = float(np.dot(a - b, a - b))
                 corr = float(np.dot(a, b) / math.sqrt(ea * eb)) if ea > 1e-24 and eb > 1e-24 else None
+                residual = math.sqrt(ed / n) if eb > 1e-24 else 0.0
                 comparisons.append(
                     {
                         "pair": [i, j],
                         "rmsDiffDb": finite_or_none(abs(db(rms(a)) - db(rms(b)))),
                         "waveformCorrelation": finite_or_none(corr),
+                        "residualDb": finite_or_none(
+                            20.0 * math.log10(residual / math.sqrt(eb / n)) if residual > 0.0 else None
+                        ),
                     }
                 )
+        variation_comparisons = []
+        reference_file = probe.get("referenceFile")
+        if reference_file:
+            sr_ref, ref_left, ref_right = read_wav(probe_dir / reference_file)
+            ref_mono = 0.5 * (ref_left + ref_right)
+            if sr_ref == sr:
+                for index, start in enumerate(probe["startSeconds"]):
+                    a = segments[index]
+                    b = slice_s(ref_mono, sr, float(start), float(start) + hold * 0.90)
+                    n = min(len(a), len(b))
+                    if n < 64:
+                        continue
+                    a = a[:n]
+                    b = b[:n]
+                    ea = float(np.dot(a, a))
+                    eb = float(np.dot(b, b))
+                    ed = float(np.dot(a - b, a - b))
+                    corr = float(np.dot(a, b) / math.sqrt(ea * eb)) if ea > 1e-24 and eb > 1e-24 else None
+                    residual = math.sqrt(ed / n) if eb > 1e-24 else 0.0
+                    variation_comparisons.append(
+                        {
+                            "noteIndex": index,
+                            "residualDb": finite_or_none(
+                                20.0 * math.log10(residual / math.sqrt(eb / n)) if residual > 0.0 else None
+                            ),
+                            "rmsDiffDb": finite_or_none(abs(db(rms(a)) - db(rms(b)))),
+                            "waveformCorrelation": finite_or_none(corr),
+                        }
+                    )
         repeat_results.append(
             {
                 "file": probe["file"],
+                "referenceFile": reference_file,
                 "presetIndex": probe["presetIndex"],
                 "presetName": probe["presetName"],
                 "tuning": probe.get("tuning"),
+                "lane": probe.get("lane"),
                 "startSeconds": probe["startSeconds"],
+                "segmentMetrics": segment_metrics,
+                "lateLevelSpreadDb": finite_or_none(late_level_spread),
+                "attackCentroidSpreadPct": finite_or_none(attack_centroid_spread_pct),
                 "comparisons": comparisons,
+                "variationComparisons": variation_comparisons,
             }
         )
     result["repeatProbes"] = repeat_results
@@ -1378,6 +1452,8 @@ def analyze_directory(probe_dir: Path, out_path: Path):
     for probe_out in note_results:
         if probe_out.get("mode") != "dry":
             continue
+        if int(probe_out.get("presetIndex", 0)) >= 3:
+            continue  # solo presets are checked by soloChecks, not the Stage C blend gate
         notes = probe_out.get("notes") or {}
         for lane in ("piano", "mallet", "membrane", "pluck"):
             entries = [
@@ -1491,6 +1567,200 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         },
     }
 
+    # Repeated-note variation and solo-preset checks.
+    lane_order = ["piano", "mallet", "membrane", "pluck"]
+    note_probe_by_key = {(p.get("presetIndex"), p.get("mode")): p for p in note_results}
+    repeat_by_index = {p.get("presetIndex"): p for p in repeat_results}
+    silence_meta = {p.get("presetIndex"): p for p in meta.get("silenceProbes", [])}
+
+    repeat_variation_rows = []
+    for probe in repeat_results:
+        pairwise = probe.get("comparisons") or []
+        pairwise_residuals = [
+            c.get("residualDb") for c in pairwise if c.get("residualDb") is not None
+        ]
+        pairwise_min_resid = min(pairwise_residuals) if pairwise_residuals else None
+        pairwise_max_resid = max(pairwise_residuals) if pairwise_residuals else None
+        pairwise_max_corr = max(
+            (c.get("waveformCorrelation") for c in pairwise if c.get("waveformCorrelation") is not None),
+            default=None,
+        )
+        pairwise_max_rms = max(
+            (c.get("rmsDiffDb") for c in pairwise if c.get("rmsDiffDb") is not None),
+            default=None,
+        )
+        variation = probe.get("variationComparisons") or []
+        residuals = [c.get("residualDb") for c in variation if c.get("residualDb") is not None]
+        correlations = [
+            c.get("waveformCorrelation") for c in variation if c.get("waveformCorrelation") is not None
+        ]
+        rms_diffs = [c.get("rmsDiffDb") for c in variation if c.get("rmsDiffDb") is not None]
+        min_resid = min(residuals) if residuals else None
+        max_resid = max(residuals) if residuals else None
+        min_corr = min(correlations) if correlations else None
+        max_corr = max(correlations) if correlations else None
+        max_rms = max(rms_diffs) if rms_diffs else None
+        late_spread = probe.get("lateLevelSpreadDb")
+        centroid_spread = probe.get("attackCentroidSpreadPct")
+        lane_name = probe.get("lane")
+        late_required = {"mallet": 3.0, "membrane": 1.5}.get(lane_name)
+        centroid_required = {"membrane": 3.0}.get(lane_name)
+        pairwise_rms_required = 0.5 if lane_name in ("mallet", "membrane") else None
+        audibility_ok = bool(
+            (late_required is None or (late_spread is not None and late_spread >= late_required))
+            and (
+                centroid_required is None
+                or (centroid_spread is not None and centroid_spread >= centroid_required)
+            )
+        )
+        repeat_variation_rows.append(
+            {
+                "presetIndex": probe.get("presetIndex"),
+                "presetName": probe.get("presetName"),
+                "lane": lane_name,
+                "lateLevelSpreadDb": finite_or_none(late_spread),
+                "attackCentroidSpreadPct": finite_or_none(centroid_spread),
+                "requiredMinLateLevelSpreadDb": late_required,
+                "requiredMinAttackCentroidSpreadPct": centroid_required,
+                "requiredMaxPairwiseRmsDiffDb": pairwise_rms_required,
+                "audibilityPass": audibility_ok,
+                "comparisons": len(variation),
+                "pairwiseComparisons": len(pairwise),
+                "pairwiseMinResidualDb": finite_or_none(pairwise_min_resid),
+                "pairwiseMaxResidualDb": finite_or_none(pairwise_max_resid),
+                "pairwiseMaxCorrelation": finite_or_none(pairwise_max_corr),
+                "pairwiseMaxRmsDiffDb": finite_or_none(pairwise_max_rms),
+                "minResidualDb": finite_or_none(min_resid),
+                "maxResidualDb": finite_or_none(max_resid),
+                "minCorrelation": finite_or_none(min_corr),
+                "maxCorrelation": finite_or_none(max_corr),
+                "maxRmsDiffDb": finite_or_none(max_rms),
+                "pass": bool(
+                    len(variation) == 3
+                    and min_resid is not None
+                    and max_resid is not None
+                    and min_resid > -45.0
+                    and max_resid > -38.0
+                    and max_resid < -15.0
+                    and max_rms is not None
+                    and max_rms < 0.5
+                    and len(pairwise) == 3
+                    and pairwise_min_resid is not None
+                    and pairwise_min_resid > -35.0
+                    and (
+                        pairwise_rms_required is None
+                        or (pairwise_max_rms is not None and pairwise_max_rms < pairwise_rms_required)
+                    )
+                    and audibility_ok
+                ),
+            }
+        )
+    repeat_variation_ok = len(repeat_variation_rows) == len(meta.get("presets", [])) and all(
+        row["pass"] for row in repeat_variation_rows
+    )
+
+    solo_specs = [p for p in meta.get("presets", []) if int(p.get("index", -1)) >= 3]
+    solo_rows = []
+    silence_rows = []
+    for entry in solo_specs:
+        index = int(entry.get("index"))
+        lanes = entry.get("lanes") or []
+        enabled = [lane_order[i] for i, lane in enumerate(lanes) if lane.get("enabled")]
+        enabled_lane = enabled[0] if len(enabled) == 1 else None
+        dry_probe = note_probe_by_key.get((index, "dry")) or {}
+        dry_notes = dry_probe.get("notes") or {}
+        lane_notes = {
+            name: data
+            for name, data in dry_notes.items()
+            if enabled_lane is not None and name.startswith(enabled_lane + "_")
+        }
+        other_notes = [
+            name for name in dry_notes if enabled_lane is None or not name.startswith(enabled_lane + "_")
+        ]
+        rms_values = [data.get("rmsDb") for data in lane_notes.values() if data.get("rmsDb") is not None]
+        note_ok = bool(
+            enabled_lane is not None
+            and len(dry_notes) == 6
+            and len(lane_notes) == 6
+            and not other_notes
+            and len(rms_values) == 6
+            and min(rms_values) > -80.0
+        )
+        repeat_row = next(
+            (row for row in repeat_variation_rows if row["presetIndex"] == index), None
+        )
+        repeat_ok = bool(repeat_row and repeat_row["pass"])
+        note_variation = entry.get("noteVariation")
+        solo_rows.append(
+            {
+                "presetIndex": index,
+                "name": entry.get("name"),
+                "enabledLanes": enabled,
+                "noteVariation": note_variation,
+                "singleLane": len(enabled) == 1,
+                "dryLaneNotes": len(lane_notes),
+                "otherLaneNotes": len(other_notes),
+                "minRmsDb": finite_or_none(min(rms_values)) if rms_values else None,
+                "repeatVariationPass": repeat_ok,
+                "pass": bool(
+                    len(enabled) == 1
+                    and note_ok
+                    and repeat_ok
+                    and note_variation is not None
+                    and float(note_variation) > 0.0
+                ),
+            }
+        )
+        silence_entry = silence_meta.get(index)
+        if silence_entry is not None:
+            sr_s, sl, sr_arr = read_wav(probe_dir / silence_entry["file"])
+            peak_left = float(np.max(np.abs(sl))) if sl.size else 0.0
+            peak_right = float(np.max(np.abs(sr_arr))) if sr_arr.size else 0.0
+            peak_val = max(peak_left, peak_right)
+            silence_rows.append(
+                {
+                    "presetIndex": index,
+                    "presetName": silence_entry.get("presetName"),
+                    "lane": silence_entry.get("lane"),
+                    "peak": finite_or_none(peak_val),
+                    "pass": bool(peak_val <= 1.0e-12),
+                }
+            )
+        else:
+            silence_rows.append({"presetIndex": index, "pass": False})
+
+    solo_ok = bool(
+        len(solo_rows) == 4
+        and [row["presetIndex"] for row in solo_rows] == [3, 4, 5, 6]
+        and all(row["pass"] for row in solo_rows)
+        and len(silence_rows) == 4
+        and all(row.get("pass") for row in silence_rows)
+        and repeat_variation_ok
+    )
+    result["repeatChecks"] = {
+        "pass": bool(repeat_variation_ok),
+        "method": "each note of the repeat probe is compared with the same note (same events and note ids) rendered with noteVariation = 0; residualDb is the RMS of the difference relative to the reference segment, so it isolates the variation effect from note-id-driven voice randomness. Repeat-to-repeat pairwise comparisons of the probe segments must also each have residualDb > requiredMinPairwiseResidualDb",
+        "requiredMinResidualDb": -45.0,
+        "requiredMinOfMaxResidualDb": -38.0,
+        "requiredMaxResidualDb": -15.0,
+        "requiredMaxRmsDiffDb": 0.5,
+        "requiredMinPairwiseResidualDb": -35.0,
+        "audibility": {
+            "method": "lateLevelSpreadDb is the max-minus-min RMS level across the three repeat segments in the 0.45-0.72 s tail window; attackCentroidSpreadPct is the max-minus-min spectral centroid across the 0-20 ms attack, divided by the three-repeat mean. For mallet and membrane, repeat-to-repeat pairwise RMS difference must stay below 0.5 dB, alongside the existing <0.5 dB variation-vs-reference RMS gate and waveform residual gates. Together these show clearly audible repeats that stay small overall.",
+            "requiredMinLateLevelSpreadDb": {"mallet": 3.0, "membrane": 1.5},
+            "requiredMinAttackCentroidSpreadPct": {"membrane": 3.0},
+            "requiredMaxPairwiseRmsDiffDb": {"mallet": 0.5, "membrane": 0.5},
+        },
+        "rows": repeat_variation_rows,
+    }
+    result["soloChecks"] = {
+        "pass": solo_ok,
+        "requiredSoloPresetCount": 4,
+        "requiredIndices": [3, 4, 5, 6],
+        "presets": solo_rows,
+        "silence": silence_rows,
+    }
+
     output = clean_for_json(result)
     checks = output["selfChecks"]
     required_checks = (
@@ -1510,6 +1780,10 @@ def analyze_directory(probe_dir: Path, out_path: Path):
     failed_stage_c = [name for name, row in stage_c.items() if not row.get("pass")]
     if failed_stage_c:
         raise SystemExit("Stage C check failed: " + ", ".join(failed_stage_c))
+    if not output["repeatChecks"].get("pass"):
+        raise SystemExit("Repeat variation check failed")
+    if not output["soloChecks"].get("pass"):
+        raise SystemExit("Solo preset check failed")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # allow_nan=False makes strict JSON a hard requirement.
     text = json.dumps(output, indent=2, allow_nan=False) + "\n"
@@ -1544,6 +1818,12 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         stage_c["levels"]["pass"],
         "rendered T60",
         stage_c["renderedT60"]["pass"],
+    )
+    print(
+        "Repeat variation:",
+        output["repeatChecks"]["pass"],
+        "Solo presets:",
+        output["soloChecks"]["pass"],
     )
     return output
 

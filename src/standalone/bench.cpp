@@ -723,7 +723,7 @@ int runBench(const std::string& outFile) {
         configSwitchMs = std::chrono::duration<double, std::milli>(t1 - t0).count() / kSwitches;
 
         // Real preset loads: time the control-thread applyPreset call across
-        // all three prototype presets. The audible gain/wet/reverb crossfade
+        // all factory presets. The audible gain/wet/reverb crossfade
         // completes over about 10 ms of rendering after the call returns.
         constexpr int kPresetLoads = 300;
         double totalMs = 0.0;

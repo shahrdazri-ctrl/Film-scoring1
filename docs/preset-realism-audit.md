@@ -4,7 +4,9 @@
 
 **Scope.** This audit asks how to make the three built-in presets — **Felt Hall**, **Intimate Felt**, and **Bright Meantone** — sound more like real instruments using code only. The pure-code rule stays intact: no samples, recorded impulse responses, sample-derived wavetables, or external audio. All proposed sounds come from equations, parameters, deterministic variation, and procedural buffers.
 
-**Status.** This is a read-only audit and design plan. No source code, presets, or artifacts were changed. Every numeric target below is an initial design direction to measure, not a listening-tested result.
+**Status.** This is a read-only audit and design plan. No source code, presets, or artifacts were changed by this audit. Every numeric target below is an initial design direction to measure, not a listening-tested result.
+
+**Follow-up status (24 December 2026).** The presets 0–2 redesign, model/space Stages A–D, the follow-up with presets 3–6 (Solo Felt, Solo Mallet, Solo Drum, Solo Pluck) and deterministic per-note voicing variation (`noteVariation = 0.30`), and the latest repeat-audibility and Felt Hall mallet T60 pass are implemented. Mallet and membrane repeats now pass tail-level and attack-centroid audibility gates at the 48 kHz probes while repeat RMS difference stays below 0.5 dB (up to 0.473 dB mallet, 0.175 dB membrane); the mallet level trim uses the engine sample rate and is unit-checked at 44.1/48/96/192 kHz. The Felt Hall mallet rendered T60 early-fit minimum is R² 0.8842. Current measurements and limits are in `preset_realism_audit.json`, the work log §13 and `docs/prototype-report.md` §15; this document remains the historical audit and design plan.
 
 **Method.** Twenty read-only subagents worked in four waves of five:
 

@@ -26,7 +26,10 @@ enum class MacroId : int {
 };
 
 inline constexpr int kMacroCount = 7;
-inline constexpr int kPresetCount = 3;
+// Presets 0..2 are the original four-lane blends; presets 3..kPresetCount-1
+// are solo presets that enable exactly one lane.
+inline constexpr int kPresetCount = 7;
+inline constexpr int kBlendedPresetCount = 3;
 
 constexpr float kMinVelocityExponent = 0.25f;
 constexpr float kMaxVelocityExponent = 4.0f;
@@ -61,6 +64,10 @@ struct EnginePreset {
     float width = 1.0f;
     VelocityCurve velocityCurve{};
     float motionDepth = 0.0f;
+    // Deterministic per-note voicing variation amount (0..1). 0 is off and
+    // keeps default renders bit-exact; small values vary timbre per note while
+    // pitch, level, decay scale and stereo spread stay fixed.
+    float noteVariation = 0.0f;
     std::array<LaneOptions, kLaneCount> lanes{};
     FeltPianoParams piano{};
     MalletParams mallet{};

@@ -48,6 +48,7 @@ struct EngineConfig {
     float width = 1.0f;
     VelocityCurve velocityCurve{};
     float motionDepth = 0.0f;
+    float noteVariation = 0.0f;
     std::array<LaneOptions, kLaneCount> lanes{};
     DiagnosticToneConfig diagnosticTone{};
 };

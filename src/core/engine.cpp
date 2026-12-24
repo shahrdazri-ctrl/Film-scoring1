@@ -1,5 +1,7 @@
 #include "core/engine.h"
 
+#include "core/voicing_variation.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -78,6 +80,7 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     initial.width = config_.width;
     initial.velocityCurve = config_.velocityCurve;
     initial.motionDepth = config_.motionDepth;
+    initial.noteVariation = config_.noteVariation;
     initial.lanes = config_.lanes;
     initial.piano = config_.piano;
     initial.mallet = config_.mallet;
@@ -93,6 +96,7 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     config_.width = initial.width;
     config_.velocityCurve = initial.velocityCurve;
     config_.motionDepth = initial.motionDepth;
+    config_.noteVariation = initial.noteVariation;
     config_.lanes = initial.lanes;
     config_.piano = initial.piano;
     config_.mallet = initial.mallet;
@@ -361,6 +365,7 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     const float gainTarget = std::isfinite(preset.outputGain) ? clampf(preset.outputGain, 0.0f, 4.0f) : 1.0f;
     const float widthTarget = std::isfinite(preset.width) ? clampf(preset.width, 0.0f, 2.0f) : 1.0f;
     const float motionTarget = std::isfinite(preset.motionDepth) ? clampf(preset.motionDepth, 0.0f, 1.0f) : 0.0f;
+    const float variation = clampNoteVariation(preset.noteVariation);
     const VelocityCurve velocityCurve = normalizeVelocityCurve(preset.velocityCurve);
     const std::array<LaneOptions, kLaneCount> lanes = normalizeLaneSet(preset.lanes);
     std::array<float, kLaneCount> trimTargets{};
@@ -400,6 +405,7 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     config_.width = widthTarget;
     config_.velocityCurve = velocityCurve;
     config_.motionDepth = motionTarget;
+    config_.noteVariation = variation;
     config_.lanes = lanes;
     activePreset_.tuning = newTuning;
     activePreset_.reverbEnabled = preset.reverbEnabled;
@@ -409,6 +415,7 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     activePreset_.width = widthTarget;
     activePreset_.velocityCurve = velocityCurve;
     activePreset_.motionDepth = motionTarget;
+    activePreset_.noteVariation = variation;
     activePreset_.lanes = lanes;
 
     const double sr = config_.sampleRate;
@@ -557,22 +564,52 @@ void PrototypeEngine::applyEvent(const Event& event) {
     if (event.type == 0) {
         const uint64_t noteId = ++nextNoteId_;
         stack.push(noteId);
+        if (!config_.lanes[static_cast<size_t>(lane)].enabled) {
+            // Disabled lanes stay silent and do not allocate or synthesize a
+            // voice. Keep the note id on the stack so the matching note-off
+            // still pops in order; its noteOff call is a harmless no-op.
+            return;
+        }
         const float velocity = clampf(applyVelocityCurve(config_.velocityCurve, event.velocity), 0.001f, 1.0f);
         const double bend = static_cast<double>(
             bendSemitones_[static_cast<size_t>(lane)][static_cast<size_t>(midi)]);
         const double ratio = tuningRatio(config_.tuning, midi) * std::exp2(bend / 12.0);
+        const float variation = clampNoteVariation(config_.noteVariation);
         switch (lane) {
         case kLanePiano:
-            piano_->noteOn(noteId, midi, velocity, ratio);
+            if (variation > 0.0f) {
+                piano_->noteOnWithParams(noteId, midi, velocity, ratio,
+                                         varyFeltPianoParams(config_.piano, variation, noteId, midi));
+            } else {
+                piano_->noteOn(noteId, midi, velocity, ratio);
+            }
             break;
         case kLaneMallet:
-            mallet_->noteOn(noteId, midi, velocity, ratio);
+            if (variation > 0.0f) {
+                MalletParams varied = varyMalletParams(config_.mallet, variation, noteId, midi);
+                const double levelGain =
+                    malletVariationLevelGain(config_.mallet, varied, midi, velocity, config_.sampleRate);
+                varied.outputLevel = clampf(static_cast<float>(varied.outputLevel * levelGain), 0.0f, 2.0f);
+                mallet_->noteOnWithParams(noteId, midi, velocity, ratio, varied);
+            } else {
+                mallet_->noteOn(noteId, midi, velocity, ratio);
+            }
             break;
         case kLaneMembrane:
-            membrane_->noteOn(noteId, midi, velocity, ratio);
+            if (variation > 0.0f) {
+                membrane_->noteOnWithParams(noteId, midi, velocity, ratio,
+                                            varyMembraneParams(config_.membrane, variation, noteId, midi));
+            } else {
+                membrane_->noteOn(noteId, midi, velocity, ratio);
+            }
             break;
         default:
-            pluck_->noteOn(noteId, midi, velocity, ratio);
+            if (variation > 0.0f) {
+                pluck_->noteOnWithParams(noteId, midi, velocity, ratio,
+                                         varyPluckedStringParams(config_.pluck, variation, noteId, midi));
+            } else {
+                pluck_->noteOn(noteId, midi, velocity, ratio);
+            }
             break;
         }
     } else {
