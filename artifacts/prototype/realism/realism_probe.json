@@ -6,7 +6,7 @@
       "file": "realism_felt_piano.wav",
       "params": {"modes": 32, "felt": 0.65, "hammerNoise": true, "hammerNoiseLevel": 0.32, "outputLevel": 0.50, "decayScale": 1.0},
       "durationSeconds": 11.35,
-      "peakBeforeScale": 0.2473401,
+      "peakBeforeScale": 0.24629854,
       "outputScale": 1,
       "notes": [
         {"name": "C4_soft", "midi": 60, "velocity": 0.30000001, "start": 0.05, "hold": 2.2, "tail": 0.6, "expectedHz": 261.626},

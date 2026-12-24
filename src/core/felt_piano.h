@@ -17,7 +17,7 @@ struct FeltPianoParams {
     float hammerNoiseLevel = 0.35f; // relative level of the thump
     float outputLevel = 0.55f;      // amplitude calibration
     float decayScale = 1.0f;        // multiplier on the pitch-dependent T60 design
-    // P1 voicing (neutral defaults preserve the original sound):
+    // P1 voicing defaults (normalized on preset load):
     float bodyMix = 0.125f;           // soundboard resonance mix
     float unisonLevelScale = 1.0f;    // unison-twin amplitude scale
     float unisonDetuneScale = 1.0f;   // unison-twin detune scale
@@ -27,13 +27,16 @@ struct FeltPianoParams {
     float damperNoiseScale = 1.0f;    // damper-release noise level scale
     float stereoSpread = 1.0f;        // register/twin pan spread scale
     float octaveStretchCents = 0.0f;  // piano-only octave stretch, cents per octave
+    float bodyScale = 1.0f;           // soundboard frequency scale (0.5-1.5)
+    float sympatheticLevel = 1.0f;    // sympathetic string mode amplitude scale (0-2)
 };
 
 // One felt-piano voice: stiff-string modal bank + detuned unison twins (the
-// free-string "chorus" and double decay of a real piano), driven wooden
-// soundboard resonances, felt-shaped hammer spectrum, short deterministic
-// hammer thump, and a soft damper-release noise. Mode 1 of the main bank stays
-// anchored at exactly f0, and single-mode calibration probes stay single-mode.
+// free-string "chorus" and double decay of a real piano), three quiet
+// sympathetic string modes (fifth, octave, twelfth), a six-band driven wooden
+// soundboard, velocity-dependent felt hammer spectrum/contact and thump, and a
+// soft damper-release noise. Mode 1 of the main bank stays anchored at exactly
+// f0, and single-mode calibration probes stay single-mode.
 class FeltPianoVoice {
 public:
     FeltPianoVoice() = default;
@@ -60,7 +63,9 @@ public:
     // Diagnostics used by the gate harness and profile tool.
     int modalModeCount() const { return bank_.modeCount() + twinBank_.modeCount(); }
     int mainModeCount() const { return bank_.modeCount(); }
+    // Partner bank: unison twins plus sympathetic string modes.
     int twinModeCount() const { return twinBank_.modeCount(); }
+    int sympatheticModeCount() const { return sympatheticModes_; }
     double t60Fundamental() const { return t60Fund_; }
     // Heap bytes owned outside this voice object (inline storage is counted
     // by PolyInstrument::memoryBytes via sizeof(Voice)).
@@ -71,8 +76,8 @@ public:
 private:
     ModalBank bank_{};
     ModalBank twinBank_{};
-    BodyResonator body_{};
-    BodyResonator twinBody_{};
+    BodyResonatorT<8> body_{};
+    BodyResonatorT<8> twinBody_{};
     double sampleRate_ = 48000.0;
     double pitchRatio_ = 1.0;
 
@@ -107,6 +112,9 @@ private:
     float noiseGain_ = 0.0f;
     float noiseEnv_ = 0.0f;
     float noiseDecay_ = 0.0f;
+    float noiseBrushGain_ = 0.72f;
+    float noiseThumpGain_ = 0.45f;
+    int sympatheticModes_ = 0;
     float noiseLp1_ = 0.0f;
     float noiseLp2_ = 0.0f;
     float noiseA1_ = 0.0f;

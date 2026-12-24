@@ -129,9 +129,10 @@ double malletMonoModalLevel(const MalletParams& params, int midi, float velocity
         ++n;
     }
     const double normalizer = std::max(1.0, 0.62 * std::max(sumAbs, 1.0e-12));
-    // White-box mono RMS estimate over the main repeat/level window. Doublet
-    // partners cancel in the mono sum, so only primary modes contribute.
-    constexpr double t0 = 0.03;
+    // White-box mono RMS estimate over the full repeat window used by the
+    // audit (0-0.72 s), including attack/early modal energy. Doublet partners
+    // cancel in the mono sum, so only primary modes contribute.
+    constexpr double t0 = 0.0;
     constexpr double t1 = 0.72;
     const double ln1000 = std::log(1000.0);
     double energy = 0.0;

@@ -21,18 +21,32 @@ struct BodyResonanceSpec {
 
 // Small fixed bank of driven band-pass resonators that adds instrument-body
 // colouration (wood, shell, soundboard, or tube) to a voice. It is deliberately
-// cheaper than another ModalBank: four biquads, no per-mode oscillators, and
-// stable at every supported sample rate. The filtered signal is summed with the
-// dry input, so the voice never depends on the body filter for its pitch or
-// modal decay.
-class BodyResonator {
-public:
-    static constexpr int kMaxBands = 4;
+// cheaper than another ModalBank: four biquads per vector, no per-mode
+// oscillators, and stable at every supported sample rate. The filtered signal is
+// summed with the dry input, so the voice never depends on the body filter for
+// its pitch or modal decay.
+//
+// The default capacity stays four bands so existing instruments keep their
+// inline size, vector path and output. Piano voices use BodyResonatorT<8> for
+// an upper soundboard pair. The first four lanes are processed with exactly the
+// same vector arithmetic as the original four-band bank; a second vector runs
+// only when more than four bands are configured.
+template <int MaxBands = 4>
+class BodyResonatorT {
+    static_assert(MaxBands >= 4 && (MaxBands % 4) == 0, "BodyResonator capacity must be a multiple of four");
 
-    BodyResonator() = default;
+public:
+    static constexpr int kMaxBands = MaxBands;
+
+    BodyResonatorT() = default;
 
     void prepare(double sampleRate) {
         sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
+        count_ = 0;
+        mix_ = 0.0f;
+        b0g_.fill(0.0f);
+        a1_.fill(0.0f);
+        a2_.fill(0.0f);
         reset();
     }
 
@@ -86,14 +100,15 @@ public:
     // the voice object; restoreState() only writes back the filter state.
     // Arithmetic is identical to process().
     struct State {
-        alignas(16) float b0g[4]{};
-        alignas(16) float a1[4]{};
-        alignas(16) float a2[4]{};
-        alignas(16) float x1[4]{};
-        alignas(16) float x2[4]{};
-        alignas(16) float y1[4]{};
-        alignas(16) float y2[4]{};
+        alignas(16) float b0g[MaxBands]{};
+        alignas(16) float a1[MaxBands]{};
+        alignas(16) float a2[MaxBands]{};
+        alignas(16) float x1[MaxBands]{};
+        alignas(16) float x2[MaxBands]{};
+        alignas(16) float y1[MaxBands]{};
+        alignas(16) float y2[MaxBands]{};
         float mix = 0.0f;
+        int activeBands = 0;
     };
 
     State captureState() const {
@@ -109,6 +124,7 @@ public:
             s.y2[idx] = y2_[idx];
         }
         s.mix = mix_;
+        s.activeBands = count_;
         return s;
     }
 
@@ -130,11 +146,31 @@ public:
         _mm_store_ps(s.y1, y);
         alignas(16) float lanes[4];
         _mm_store_ps(lanes, y);
-        const float sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+        float sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+        if constexpr (MaxBands > 4) {
+            if (s.activeBands > 4) {
+                const __m128 b0g2 = _mm_load_ps(s.b0g + 4);
+                const __m128 a12 = _mm_load_ps(s.a1 + 4);
+                const __m128 a22 = _mm_load_ps(s.a2 + 4);
+                const __m128 x12 = _mm_load_ps(s.x1 + 4);
+                const __m128 x22 = _mm_load_ps(s.x2 + 4);
+                const __m128 y12 = _mm_load_ps(s.y1 + 4);
+                const __m128 y22 = _mm_load_ps(s.y2 + 4);
+                const __m128 y2nd = _mm_sub_ps(_mm_mul_ps(b0g2, _mm_sub_ps(x, x22)),
+                                               _mm_add_ps(_mm_mul_ps(a12, y12), _mm_mul_ps(a22, y22)));
+                _mm_store_ps(s.x2 + 4, x12);
+                _mm_store_ps(s.x1 + 4, x);
+                _mm_store_ps(s.y2 + 4, y12);
+                _mm_store_ps(s.y1 + 4, y2nd);
+                alignas(16) float upper[4];
+                _mm_store_ps(upper, y2nd);
+                sum = sum + ((upper[0] + upper[1]) + (upper[2] + upper[3]));
+            }
+        }
         return input + s.mix * sum;
 #else
         float sum = 0.0f;
-        for (int i = 0; i < kMaxBands; ++i) {
+        for (int i = 0; i < s.activeBands; ++i) {
             const auto idx = static_cast<size_t>(i);
             const float x = input;
             const float y = s.b0g[idx] * (x - s.x2[idx]) - s.a1[idx] * s.y1[idx] - s.a2[idx] * s.y2[idx];
@@ -176,7 +212,27 @@ public:
         _mm_store_ps(y1_.data(), y);
         alignas(16) float lanes[4];
         _mm_store_ps(lanes, y);
-        const float sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+        float sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+        if constexpr (MaxBands > 4) {
+            if (count_ > 4) {
+                const __m128 b0g2 = _mm_load_ps(b0g_.data() + 4);
+                const __m128 a12 = _mm_load_ps(a1_.data() + 4);
+                const __m128 a22 = _mm_load_ps(a2_.data() + 4);
+                const __m128 x12 = _mm_load_ps(x1_.data() + 4);
+                const __m128 x22 = _mm_load_ps(x2_.data() + 4);
+                const __m128 y12 = _mm_load_ps(y1_.data() + 4);
+                const __m128 y22 = _mm_load_ps(y2_.data() + 4);
+                const __m128 y2nd = _mm_sub_ps(_mm_mul_ps(b0g2, _mm_sub_ps(x, x22)),
+                                               _mm_add_ps(_mm_mul_ps(a12, y12), _mm_mul_ps(a22, y22)));
+                _mm_store_ps(x2_.data() + 4, x12);
+                _mm_store_ps(x1_.data() + 4, x);
+                _mm_store_ps(y2_.data() + 4, y12);
+                _mm_store_ps(y1_.data() + 4, y2nd);
+                alignas(16) float upper[4];
+                _mm_store_ps(upper, y2nd);
+                sum = sum + ((upper[0] + upper[1]) + (upper[2] + upper[3]));
+            }
+        }
         return input + mix_ * sum;
 #else
         float sum = 0.0f;
@@ -198,7 +254,7 @@ public:
     double sampleRate() const { return sampleRate_; }
 
 private:
-    // Structure-of-arrays layout so the four bands form one 16-byte vector.
+    // Structure-of-arrays layout so groups of four bands form 16-byte vectors.
     alignas(16) std::array<float, kMaxBands> b0g_{};
     alignas(16) std::array<float, kMaxBands> a1_{};
     alignas(16) std::array<float, kMaxBands> a2_{};
@@ -210,5 +266,7 @@ private:
     int count_ = 0;
     float mix_ = 0.0f;
 };
+
+using BodyResonator = BodyResonatorT<4>;
 
 } // namespace proto

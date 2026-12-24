@@ -1000,6 +1000,10 @@ def analyze_directory(probe_dir: Path, out_path: Path):
             {
                 "file": probe["file"],
                 "referenceFile": reference_file,
+                "probeId": probe.get("probeId", "base"),
+                "sampleRate": probe.get("sampleRate", sr),
+                "fileSampleRate": sr,
+                "midi": probe.get("midi"),
                 "presetIndex": probe["presetIndex"],
                 "presetName": probe["presetName"],
                 "tuning": probe.get("tuning"),
@@ -1570,11 +1574,12 @@ def analyze_directory(probe_dir: Path, out_path: Path):
     # Repeated-note variation and solo-preset checks.
     lane_order = ["piano", "mallet", "membrane", "pluck"]
     note_probe_by_key = {(p.get("presetIndex"), p.get("mode")): p for p in note_results}
-    repeat_by_index = {p.get("presetIndex"): p for p in repeat_results}
+    repeat_by_index = {
+        p.get("presetIndex"): p for p in repeat_results if p.get("probeId", "base") == "base"
+    }
     silence_meta = {p.get("presetIndex"): p for p in meta.get("silenceProbes", [])}
 
-    repeat_variation_rows = []
-    for probe in repeat_results:
+    def build_repeat_row(probe):
         pairwise = probe.get("comparisons") or []
         pairwise_residuals = [
             c.get("residualDb") for c in pairwise if c.get("residualDb") is not None
@@ -1613,50 +1618,100 @@ def analyze_directory(probe_dir: Path, out_path: Path):
                 or (centroid_spread is not None and centroid_spread >= centroid_required)
             )
         )
-        repeat_variation_rows.append(
-            {
-                "presetIndex": probe.get("presetIndex"),
-                "presetName": probe.get("presetName"),
-                "lane": lane_name,
-                "lateLevelSpreadDb": finite_or_none(late_spread),
-                "attackCentroidSpreadPct": finite_or_none(centroid_spread),
-                "requiredMinLateLevelSpreadDb": late_required,
-                "requiredMinAttackCentroidSpreadPct": centroid_required,
-                "requiredMaxPairwiseRmsDiffDb": pairwise_rms_required,
-                "audibilityPass": audibility_ok,
-                "comparisons": len(variation),
-                "pairwiseComparisons": len(pairwise),
-                "pairwiseMinResidualDb": finite_or_none(pairwise_min_resid),
-                "pairwiseMaxResidualDb": finite_or_none(pairwise_max_resid),
-                "pairwiseMaxCorrelation": finite_or_none(pairwise_max_corr),
-                "pairwiseMaxRmsDiffDb": finite_or_none(pairwise_max_rms),
-                "minResidualDb": finite_or_none(min_resid),
-                "maxResidualDb": finite_or_none(max_resid),
-                "minCorrelation": finite_or_none(min_corr),
-                "maxCorrelation": finite_or_none(max_corr),
-                "maxRmsDiffDb": finite_or_none(max_rms),
-                "pass": bool(
-                    len(variation) == 3
-                    and min_resid is not None
-                    and max_resid is not None
-                    and min_resid > -45.0
-                    and max_resid > -38.0
-                    and max_resid < -15.0
-                    and max_rms is not None
-                    and max_rms < 0.5
-                    and len(pairwise) == 3
-                    and pairwise_min_resid is not None
-                    and pairwise_min_resid > -35.0
-                    and (
-                        pairwise_rms_required is None
-                        or (pairwise_max_rms is not None and pairwise_max_rms < pairwise_rms_required)
-                    )
-                    and audibility_ok
-                ),
-            }
+        return {
+            "probeId": probe.get("probeId", "base"),
+            "sampleRate": probe.get("sampleRate"),
+            "midi": probe.get("midi"),
+            "presetIndex": probe.get("presetIndex"),
+            "presetName": probe.get("presetName"),
+            "lane": lane_name,
+            "lateLevelSpreadDb": finite_or_none(late_spread),
+            "attackCentroidSpreadPct": finite_or_none(centroid_spread),
+            "requiredMinLateLevelSpreadDb": late_required,
+            "requiredMinAttackCentroidSpreadPct": centroid_required,
+            "requiredMaxPairwiseRmsDiffDb": pairwise_rms_required,
+            "audibilityPass": audibility_ok,
+            "comparisons": len(variation),
+            "pairwiseComparisons": len(pairwise),
+            "pairwiseMinResidualDb": finite_or_none(pairwise_min_resid),
+            "pairwiseMaxResidualDb": finite_or_none(pairwise_max_resid),
+            "pairwiseMaxCorrelation": finite_or_none(pairwise_max_corr),
+            "pairwiseMaxRmsDiffDb": finite_or_none(pairwise_max_rms),
+            "minResidualDb": finite_or_none(min_resid),
+            "maxResidualDb": finite_or_none(max_resid),
+            "minCorrelation": finite_or_none(min_corr),
+            "maxCorrelation": finite_or_none(max_corr),
+            "maxRmsDiffDb": finite_or_none(max_rms),
+            "pass": bool(
+                len(variation) == 3
+                and min_resid is not None
+                and max_resid is not None
+                and min_resid > -45.0
+                and max_resid > -38.0
+                and max_resid < -15.0
+                and max_rms is not None
+                and max_rms < 0.5
+                and len(pairwise) == 3
+                and pairwise_min_resid is not None
+                and pairwise_min_resid > -35.0
+                and (
+                    pairwise_rms_required is None
+                    or (pairwise_max_rms is not None and pairwise_max_rms < pairwise_rms_required)
+                )
+                and audibility_ok
+            ),
+        }
+
+    base_midi_by_lane = {"piano": 72, "mallet": 72, "membrane": 48, "pluck": 60}
+    base_repeat_probes = [
+        p for p in repeat_results if p.get("probeId", "base") == "base"
+    ]
+    extended_repeat_probes = [
+        p for p in repeat_results if p.get("probeId") in ("96k", "high")
+    ]
+    base_metadata_ok = bool(
+        len(base_repeat_probes) == len(meta.get("presets", []))
+        and all(
+            probe.get("sampleRate") == 48000
+            and probe.get("fileSampleRate") == probe.get("sampleRate")
+            and probe.get("midi") == base_midi_by_lane.get(probe.get("lane"))
+            for probe in base_repeat_probes
         )
-    repeat_variation_ok = len(repeat_variation_rows) == len(meta.get("presets", [])) and all(
-        row["pass"] for row in repeat_variation_rows
+    )
+    def extended_metadata_ok(probe):
+        lane = probe.get("lane")
+        base_midi = base_midi_by_lane.get(lane)
+        if base_midi is None:
+            return False
+        probe_id = probe.get("probeId")
+        if probe.get("fileSampleRate") != probe.get("sampleRate"):
+            return False
+        if probe_id == "96k":
+            return probe.get("sampleRate") == 96000 and probe.get("midi") == base_midi
+        if probe_id == "high":
+            return probe.get("sampleRate") == 48000 and probe.get("midi") == base_midi + 12
+        return False
+    repeat_variation_rows = [build_repeat_row(probe) for probe in base_repeat_probes]
+    repeat_variation_ok = (
+        len(repeat_variation_rows) == len(meta.get("presets", []))
+        and base_metadata_ok
+        and all(row["pass"] for row in repeat_variation_rows)
+    )
+    extended_repeat_rows = [build_repeat_row(probe) for probe in extended_repeat_probes]
+    preset_indices = [p.get("index") for p in meta.get("presets", [])]
+    required_extended_keys = {
+        (preset_index, probe_id)
+        for preset_index in preset_indices
+        for probe_id in ("96k", "high")
+    }
+    found_extended_keys = {
+        (probe.get("presetIndex"), probe.get("probeId")) for probe in extended_repeat_probes
+    }
+    extended_repeat_ok = bool(
+        len(extended_repeat_rows) == len(required_extended_keys)
+        and found_extended_keys == required_extended_keys
+        and all(extended_metadata_ok(probe) for probe in extended_repeat_probes)
+        and all(row["pass"] for row in extended_repeat_rows)
     )
 
     solo_specs = [p for p in meta.get("presets", []) if int(p.get("index", -1)) >= 3]
@@ -1738,7 +1793,9 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         and repeat_variation_ok
     )
     result["repeatChecks"] = {
-        "pass": bool(repeat_variation_ok),
+        "pass": bool(repeat_variation_ok and extended_repeat_ok),
+        "basePass": bool(repeat_variation_ok),
+        "extendedPass": bool(extended_repeat_ok),
         "method": "each note of the repeat probe is compared with the same note (same events and note ids) rendered with noteVariation = 0; residualDb is the RMS of the difference relative to the reference segment, so it isolates the variation effect from note-id-driven voice randomness. Repeat-to-repeat pairwise comparisons of the probe segments must also each have residualDb > requiredMinPairwiseResidualDb",
         "requiredMinResidualDb": -45.0,
         "requiredMinOfMaxResidualDb": -38.0,
@@ -1752,6 +1809,11 @@ def analyze_directory(probe_dir: Path, out_path: Path):
             "requiredMaxPairwiseRmsDiffDb": {"mallet": 0.5, "membrane": 0.5},
         },
         "rows": repeat_variation_rows,
+        "extended": {
+            "method": "Extra repeat probes at 96 kHz and one octave above the base MIDI note for every preset. They use the same thresholds and residual checks as the base rows; the existing base rows and gates are unchanged.",
+            "requiredProbeIds": ["96k", "high"],
+            "rows": extended_repeat_rows,
+        },
     }
     result["soloChecks"] = {
         "pass": solo_ok,
@@ -1781,6 +1843,34 @@ def analyze_directory(probe_dir: Path, out_path: Path):
     if failed_stage_c:
         raise SystemExit("Stage C check failed: " + ", ".join(failed_stage_c))
     if not output["repeatChecks"].get("pass"):
+        failed_rows = [
+            row
+            for row in output["repeatChecks"]["rows"] + output["repeatChecks"]["extended"]["rows"]
+            if not row.get("pass")
+        ]
+        for row in failed_rows:
+            print(
+                "Repeat fail:",
+                row.get("presetIndex"),
+                row.get("probeId"),
+                row.get("lane"),
+                "midi",
+                row.get("midi"),
+                "late",
+                row.get("lateLevelSpreadDb"),
+                "pairRms",
+                row.get("pairwiseMaxRmsDiffDb"),
+                "minVarResid",
+                row.get("minResidualDb"),
+                "maxVarResid",
+                row.get("maxResidualDb"),
+                "maxVarRms",
+                row.get("maxRmsDiffDb"),
+                "pairMinResid",
+                row.get("pairwiseMinResidualDb"),
+                "centroid",
+                row.get("attackCentroidSpreadPct"),
+            )
         raise SystemExit("Repeat variation check failed")
     if not output["soloChecks"].get("pass"):
         raise SystemExit("Solo preset check failed")
@@ -1822,7 +1912,11 @@ def analyze_directory(probe_dir: Path, out_path: Path):
     print(
         "Repeat variation:",
         output["repeatChecks"]["pass"],
-        "Solo presets:",
+        "(base",
+        output["repeatChecks"]["basePass"],
+        "extended",
+        output["repeatChecks"]["extendedPass"],
+        ") Solo presets:",
         output["soloChecks"]["pass"],
     )
     return output

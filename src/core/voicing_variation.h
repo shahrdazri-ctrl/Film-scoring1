@@ -117,10 +117,13 @@ inline PluckedStringParams varyPluckedStringParams(const PluckedStringParams& ba
     SplitMix64 rng = voicingVariationRng(noteId, midi, 0x504C55434BULL); // "PLUCK"
     auto u = [&rng]() { return rng.bipolar(); };
     PluckedStringParams out = base;
-    out.pickToneScale = clampf(out.pickToneScale * (1.0f + 0.12f * a * u()), 0.05f, 4.0f);
-    out.pickWidth = clampd(out.pickWidth * (1.0 + 0.08 * static_cast<double>(a) * u()), 0.005, 0.5);
-    out.pickNoiseMix = clampf(out.pickNoiseMix + 0.20f * a * u(), 0.0f, 1.0f);
-    out.bodyMix = clampf(out.bodyMix * (1.0f + 0.12f * a * u()), 0.0f, 1.0f);
+    // Pluck variation moves brightness, pick-noise mix and body colour but
+    // leaves pickWidth fixed: at 96 kHz a small pickWidth move can cross the
+    // integer pulse-width boundary and jump the repeat level. Keeping
+    // pickWidth fixed keeps the repeat RMS change small at every rate.
+    out.pickToneScale = clampf(out.pickToneScale * (1.0f + 0.35f * a * u()), 0.05f, 4.0f);
+    out.pickNoiseMix = clampf(out.pickNoiseMix + 0.08f * a * u(), 0.0f, 1.0f);
+    out.bodyMix = clampf(out.bodyMix * (1.0f + 0.35f * a * u()), 0.0f, 1.0f);
     return out;
 }
 

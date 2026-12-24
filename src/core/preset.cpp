@@ -269,20 +269,22 @@ EnginePreset makePreset(int presetIndex) {
         preset.lanes = {{{true, 1.00f, 1.0f}, {true, 0.50f, 1.0f}, {true, 0.60f, 1.0f}, {true, 0.36f, 1.0f}}};
 
         preset.piano.modes = 32;
-        preset.piano.felt = 0.76f;
+        preset.piano.felt = 0.78f;
         preset.piano.hammerNoise = true;
-        preset.piano.hammerNoiseLevel = 0.30f;
-        preset.piano.outputLevel = 0.58f;
+        preset.piano.hammerNoiseLevel = 0.34f;
+        preset.piano.outputLevel = 0.55f;
         preset.piano.decayScale = 1.00f;
-        preset.piano.bodyMix = 0.16f;
-        preset.piano.unisonLevelScale = 1.15f;
+        preset.piano.bodyMix = 0.20f;
+        preset.piano.unisonLevelScale = 1.20f;
         preset.piano.unisonDetuneScale = 1.00f;
-        preset.piano.twinPhaseRandom = 0.35f;
-        preset.piano.attackScale = 1.00f;
-        preset.piano.releaseSeconds = 0.045f;
-        preset.piano.damperNoiseScale = 1.10f;
-        preset.piano.stereoSpread = 1.05f;
+        preset.piano.twinPhaseRandom = 0.40f;
+        preset.piano.attackScale = 1.10f;
+        preset.piano.releaseSeconds = 0.050f;
+        preset.piano.damperNoiseScale = 1.25f;
+        preset.piano.stereoSpread = 1.08f;
         preset.piano.octaveStretchCents = 0.0f;
+        preset.piano.bodyScale = 1.15f;
+        preset.piano.sympatheticLevel = 1.10f;
 
         preset.mallet.hardness = 0.40f;
         preset.mallet.decaySeconds = 1.30f;
@@ -338,20 +340,22 @@ EnginePreset makePreset(int presetIndex) {
         preset.lanes = {{{true, 1.00f, 1.0f}, {true, 0.56f, 1.0f}, {true, 0.67f, 1.0f}, {true, 0.60f, 1.0f}}};
 
         preset.piano.modes = 24;
-        preset.piano.felt = 0.90f;
+        preset.piano.felt = 0.92f;
         preset.piano.hammerNoise = true;
-        preset.piano.hammerNoiseLevel = 0.16f;
-        preset.piano.outputLevel = 0.60f;
+        preset.piano.hammerNoiseLevel = 0.22f;
+        preset.piano.outputLevel = 0.57f;
         preset.piano.decayScale = 0.85f;
-        preset.piano.bodyMix = 0.16f;
-        preset.piano.unisonLevelScale = 0.85f;
+        preset.piano.bodyMix = 0.22f;
+        preset.piano.unisonLevelScale = 0.90f;
         preset.piano.unisonDetuneScale = 0.80f;
-        preset.piano.twinPhaseRandom = 0.25f;
-        preset.piano.attackScale = 1.00f;
-        preset.piano.releaseSeconds = 0.022f;
-        preset.piano.damperNoiseScale = 0.75f;
-        preset.piano.stereoSpread = 0.75f;
+        preset.piano.twinPhaseRandom = 0.30f;
+        preset.piano.attackScale = 1.12f;
+        preset.piano.releaseSeconds = 0.028f;
+        preset.piano.damperNoiseScale = 1.00f;
+        preset.piano.stereoSpread = 0.78f;
         preset.piano.octaveStretchCents = 0.0f;
+        preset.piano.bodyScale = 1.10f;
+        preset.piano.sympatheticLevel = 0.85f;
 
         preset.mallet.hardness = 0.24f;
         preset.mallet.decaySeconds = 0.65f;
@@ -404,20 +408,22 @@ EnginePreset makePreset(int presetIndex) {
     preset.lanes = {{{true, 1.00f, 1.0f}, {true, 0.80f, 1.0f}, {true, 0.65f, 1.0f}, {true, 0.80f, 1.0f}}};
 
     preset.piano.modes = 32;
-    preset.piano.felt = 0.24f;
+    preset.piano.felt = 0.22f;
     preset.piano.hammerNoise = true;
-    preset.piano.hammerNoiseLevel = 0.38f;
-    preset.piano.outputLevel = 0.60f;
+    preset.piano.hammerNoiseLevel = 0.44f;
+    preset.piano.outputLevel = 0.62f;
     preset.piano.decayScale = 0.86f;
-    preset.piano.bodyMix = 0.10f;
-    preset.piano.unisonLevelScale = 0.95f;
+    preset.piano.bodyMix = 0.13f;
+    preset.piano.unisonLevelScale = 1.00f;
     preset.piano.unisonDetuneScale = 0.82f;
-    preset.piano.twinPhaseRandom = 0.35f;
-    preset.piano.attackScale = 0.80f;
+    preset.piano.twinPhaseRandom = 0.38f;
+    preset.piano.attackScale = 0.78f;
     preset.piano.releaseSeconds = 0.030f;
-    preset.piano.damperNoiseScale = 0.80f;
+    preset.piano.damperNoiseScale = 0.90f;
     preset.piano.stereoSpread = 1.10f;
     preset.piano.octaveStretchCents = 0.0f;
+    preset.piano.bodyScale = 0.95f;
+    preset.piano.sympatheticLevel = 1.00f;
 
     preset.mallet.hardness = 0.90f;
     preset.mallet.decaySeconds = 0.95f;
@@ -670,6 +676,9 @@ EnginePreset normalizePreset(const EnginePreset& preset) {
     out.piano.stereoSpread = finiteClamped(preset.piano.stereoSpread, 0.0f, 4.0f, pianoDefaults.stereoSpread);
     out.piano.octaveStretchCents =
         finiteClamped(preset.piano.octaveStretchCents, -50.0f, 50.0f, pianoDefaults.octaveStretchCents);
+    out.piano.bodyScale = finiteClamped(preset.piano.bodyScale, 0.5f, 1.5f, pianoDefaults.bodyScale);
+    out.piano.sympatheticLevel =
+        finiteClamped(preset.piano.sympatheticLevel, 0.0f, 2.0f, pianoDefaults.sympatheticLevel);
 
     out.mallet.hardness = finiteClamped(preset.mallet.hardness, 0.0f, 1.0f, malletDefaults.hardness);
     out.mallet.decaySeconds = finiteClamped(preset.mallet.decaySeconds, 0.05f, 20.0f, malletDefaults.decaySeconds);

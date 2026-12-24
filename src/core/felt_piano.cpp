@@ -18,7 +18,14 @@ constexpr BodyResonanceSpec kPianoBody[] = {
     {315.0, 2.1, 0.55f},  // felt-piano box colour
     {640.0, 1.5, 0.30f},  // upper soundboard presence
 };
+constexpr BodyResonanceSpec kPianoBodyUpper[] = {
+    {1180.0, 1.8, 0.16f}, // upper soundboard/rim presence
+    {2450.0, 2.2, 0.09f}, // treble hammer/soundboard edge colour
+};
+constexpr int kPianoBodyCount = 6;
 constexpr int kPianoTwinCount = 8;
+constexpr int kPianoSympatheticCount = 3;
+constexpr int kPianoPartnerCount = kPianoTwinCount + kPianoSympatheticCount;
 } // namespace
 
 double FeltPianoVoice::fundamentalT60Design(int midi) {
@@ -29,10 +36,17 @@ void FeltPianoVoice::prepare(double sampleRate) {
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
     bank_ = ModalBank{};
     twinBank_ = ModalBank{};
+    BodyResonanceSpec defaultBody[kPianoBodyCount];
+    for (int i = 0; i < 4; ++i) {
+        defaultBody[i] = kPianoBody[i];
+    }
+    for (int i = 0; i < 2; ++i) {
+        defaultBody[4 + i] = kPianoBodyUpper[i];
+    }
     body_.prepare(sampleRate_);
-    body_.configure(kPianoBody, static_cast<int>(sizeof(kPianoBody) / sizeof(kPianoBody[0])), 0.125f);
+    body_.configure(defaultBody, kPianoBodyCount, 0.125f);
     twinBody_.prepare(sampleRate_);
-    twinBody_.configure(kPianoBody, static_cast<int>(sizeof(kPianoBody) / sizeof(kPianoBody[0])), 0.125f);
+    twinBody_.configure(defaultBody, kPianoBodyCount, 0.125f);
     active_ = false;
     releasing_ = false;
     hammerActive_ = false;
@@ -59,6 +73,9 @@ void FeltPianoVoice::prepare(double sampleRate) {
     noiseGain_ = 0.0f;
     noiseEnv_ = 0.0f;
     noiseDecay_ = 1.0f;
+    noiseBrushGain_ = 0.72f;
+    noiseThumpGain_ = 0.45f;
+    sympatheticModes_ = 0;
     noiseLp1_ = noiseLp2_ = 0.0f;
     noiseA1_ = noiseA2_ = 0.0f;
     noiseAttackRemaining_ = 0;
@@ -87,9 +104,30 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     velocity_ = std::clamp(velocity, 0.001f, 1.0f);
     releaseGain_ = 1.0f;
     const float bodyMix = clampf(params.bodyMix, 0.0f, 1.0f);
-    const int bodyCount = static_cast<int>(sizeof(kPianoBody) / sizeof(kPianoBody[0]));
-    body_.configure(kPianoBody, bodyCount, bodyMix);
-    twinBody_.configure(kPianoBody, bodyCount, bodyMix);
+    const double bodyScale = clampd(
+        std::isfinite(params.bodyScale) ? static_cast<double>(params.bodyScale) : 1.0, 0.5, 1.5);
+    const double sympatheticLevel = clampd(
+        std::isfinite(params.sympatheticLevel) ? static_cast<double>(params.sympatheticLevel) : 1.0, 0.0, 2.0);
+    const double registerPos = clampd((static_cast<double>(midi_) - 36.0) / 60.0, 0.0, 1.0);
+    BodyResonanceSpec bodySpecs[kPianoBodyCount];
+    BodyResonanceSpec twinBodySpecs[kPianoBodyCount];
+    const double lowBodyShift = 0.95 + 0.10 * registerPos;
+    for (int i = 0; i < 4; ++i) {
+        bodySpecs[i].frequencyHz = kPianoBody[i].frequencyHz * lowBodyShift * bodyScale;
+        bodySpecs[i].q = kPianoBody[i].q;
+        bodySpecs[i].gain = kPianoBody[i].gain;
+        twinBodySpecs[i] = bodySpecs[i];
+        twinBodySpecs[i].frequencyHz *= 1.03;
+    }
+    for (int i = 0; i < 2; ++i) {
+        bodySpecs[4 + i].frequencyHz = kPianoBodyUpper[i].frequencyHz * bodyScale;
+        bodySpecs[4 + i].q = kPianoBodyUpper[i].q;
+        bodySpecs[4 + i].gain = kPianoBodyUpper[i].gain * static_cast<float>(0.55 + 0.45 * registerPos);
+        twinBodySpecs[4 + i] = bodySpecs[4 + i];
+        twinBodySpecs[4 + i].frequencyHz *= 1.03;
+    }
+    body_.configure(bodySpecs, kPianoBodyCount, bodyMix);
+    twinBody_.configure(twinBodySpecs, kPianoBodyCount, bodyMix);
 
     const double sr = sampleRate_;
     const double octaveStretchCents = clampd(static_cast<double>(params.octaveStretchCents), -50.0, 50.0);
@@ -106,23 +144,25 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     const double stiffness = 0.00008 + 0.00030 * std::pow(f0 / 440.0, 1.3);
     const double hammerPosition = 0.118; // fraction of speaking length
     // Felt lowers the hammer spectrum's corner; velocity opens it again.
-    const double hammerCornerHz = 420.0 + 5200.0 * std::pow(vel, 1.35) * (1.0 - 0.84 * felt);
-    const double partialTilt = 0.80 + 0.40 * felt;
+    // A faster, stiffer strike also tilts the spectrum brighter at high velocity.
+    const double hammerCornerHz = 380.0 + 5600.0 * std::pow(vel, 1.45) * (1.0 - 0.86 * felt);
+    const double partialTilt = 0.80 + 0.40 * felt + 0.24 * (1.0 - vel);
 
     t60Fund_ = clampd(fundamentalT60Design(midi_) * clampd(static_cast<double>(params.decayScale), 0.25, 4.0),
                       0.25, 40.0);
     const double outputLevel = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0);
 
     const int requested = std::clamp(params.modes, 1, kMaxModalModes);
-    // Full 32+ mode voices carry 8 unison twins; reduced-mode voices carry 6
-    // so the low-mode 20-instance patch keeps its CPU budget without losing
-    // the audible low-partial beating.
+    // Full 32+ mode voices carry 8 unison twins plus 3 sympathetic string
+    // modes (11 partner modes); reduced-mode voices carry up to 6 twins plus
+    // 3 sympathetic modes (at most 9 partners) so the low-mode 20-instance
+    // patch keeps its CPU budget without losing the audible beating.
     const int twinCap = requested >= 32 ? kPianoTwinCount : std::min(6, kPianoTwinCount);
     const int twinCount = requested >= 2 ? std::min(twinCap, requested) : 0;
     ModeSpec specs[kMaxModalModes];
     double weights[kMaxModalModes];
-    ModeSpec twinSpecs[kPianoTwinCount];
-    double twinWeights[kPianoTwinCount];
+    ModeSpec twinSpecs[kPianoPartnerCount];
+    double twinWeights[kPianoPartnerCount];
     int n = 0;
     int tn = 0;
     double sumAbs = 0.0;
@@ -135,7 +175,6 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     // Unison detune grows from bass to treble, and with partial number: a
     // fraction of a hertz at the fundamental, up to a few hertz in the upper
     // partials. This is what gives a real piano its slow chorus and double decay.
-    const double registerPos = clampd((static_cast<double>(midi_) - 36.0) / 60.0, 0.0, 1.0);
     const double unisonLevelScale = clampd(static_cast<double>(params.unisonLevelScale), 0.0, 4.0);
     const double unisonDetuneScale = clampd(static_cast<double>(params.unisonDetuneScale), 0.0, 4.0);
 
@@ -179,6 +218,29 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
             }
         }
     }
+
+    // Quiet sympathetic string modes coupled to the struck note: fifth, octave
+    // and twelfth. They bloom after the attack and decay slower than the
+    // fundamental, adding piano-like sustain without a separate bus.
+    int sympatheticModes = 0;
+    if (requested >= 2 && sympatheticLevel > 1.0e-6) {
+        constexpr double kSympatheticRatios[kPianoSympatheticCount] = {1.5, 2.0, 3.0};
+        const double sympGain = 0.045 * sympatheticLevel * (0.65 + 0.35 * registerPos);
+        for (int s = 0; s < kPianoSympatheticCount && tn < kPianoPartnerCount; ++s) {
+            const double detuneCents = 0.35 + 0.25 * static_cast<double>(s);
+            const double fn = f0 * kSympatheticRatios[s] * std::exp2(detuneCents / 1200.0);
+            if (fn >= 0.45 * sr) {
+                continue;
+            }
+            twinSpecs[tn].frequencyHz = fn;
+            twinSpecs[tn].t60Seconds = std::max(0.05, t60Fund_ * (1.38 - 0.08 * static_cast<double>(s)));
+            twinSpecs[tn].amplitude = 0.0;
+            twinWeights[tn] = sympGain;
+            ++tn;
+            ++sympatheticModes;
+        }
+    }
+    sympatheticModes_ = sympatheticModes;
 
     if (n == 0) {
         specs[0].frequencyHz = std::min(f0, 0.44 * sr);
@@ -228,10 +290,12 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
 
     // Soft hammer-contact rise: real felt hammers compress the string over a
     // few milliseconds; an instant modal step sounds synthetic and clicky.
+    // Felt is compressed more at low velocity and springs back faster at high
+    // velocity, so contact time and brightness open up together with dynamics.
     const double attackSeconds =
-        (0.0009 + 0.0029 * felt * felt + 0.0006 * felt) * (1.15 - 0.35 * vel) *
+        (0.0008 + 0.0038 * std::pow(felt, 1.6) + 0.0007 * felt) * (1.32 - 0.62 * vel) *
         clampd(static_cast<double>(params.attackScale), 0.25, 4.0);
-    attackTotal_ = std::max(1, static_cast<int>(std::lround(clampd(attackSeconds, 0.0003, 0.006) * sr)));
+    attackTotal_ = std::max(1, static_cast<int>(std::lround(clampd(attackSeconds, 0.00035, 0.008) * sr)));
     attackRemaining_ = attackTotal_;
 
     // Slight constant-power pan based on register: low notes left, high notes
@@ -265,12 +329,17 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     if (noiseEnabled) {
         hammerActive_ = true;
         noiseEnv_ = 1.0f;
-        noiseDecay_ = static_cast<float>(std::exp(-1.0 / (0.006 * sr)));
+        const double noiseDecaySeconds = 0.0045 + 0.0030 * felt + 0.0020 * (1.0 - vel);
+        noiseDecay_ = static_cast<float>(std::exp(-1.0 / (noiseDecaySeconds * sr)));
         noiseGain_ = params.hammerNoiseLevel * static_cast<float>(velGain);
         noiseLp1_ = 0.0f;
         noiseLp2_ = 0.0f;
-        noiseA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 3000.0 / sr));
-        noiseA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 400.0 / sr));
+        const double noiseCut1 = 900.0 + 2600.0 * vel * (1.0 - 0.55 * felt);
+        const double noiseCut2 = 180.0 + 220.0 * (1.0 - 0.40 * felt);
+        noiseA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * noiseCut1 / sr));
+        noiseA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * noiseCut2 / sr));
+        noiseBrushGain_ = static_cast<float>(0.72 - 0.22 * felt);
+        noiseThumpGain_ = static_cast<float>(0.45 + 0.35 * felt);
         noiseAttackTotal_ = std::max(1, static_cast<int>(std::lround(0.0008 * sr)));
         noiseAttackRemaining_ = noiseAttackTotal_;
     } else {
@@ -417,7 +486,7 @@ void FeltPianoVoice::addSamples(float* left, float* right, int frames) {
                     --noiseAttackRemaining_;
                 }
                 // Felt is a soft low thud plus a little surface brush, not a hiss.
-                noise += (0.72f * (noiseLp1_ - noiseLp2_) + 0.45f * noiseLp2_) *
+                noise += (noiseBrushGain_ * (noiseLp1_ - noiseLp2_) + noiseThumpGain_ * noiseLp2_) *
                          noiseEnv_ * noiseGain_ * 1.6f * attack;
                 noiseEnv_ *= noiseDecay_;
                 if (noiseEnv_ < 1.0e-5f) {

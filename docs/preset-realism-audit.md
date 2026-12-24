@@ -6,7 +6,7 @@
 
 **Status.** This is a read-only audit and design plan. No source code, presets, or artifacts were changed by this audit. Every numeric target below is an initial design direction to measure, not a listening-tested result.
 
-**Follow-up status (24 December 2026).** The presets 0–2 redesign, model/space Stages A–D, the follow-up with presets 3–6 (Solo Felt, Solo Mallet, Solo Drum, Solo Pluck) and deterministic per-note voicing variation (`noteVariation = 0.30`), and the latest repeat-audibility and Felt Hall mallet T60 pass are implemented. Mallet and membrane repeats now pass tail-level and attack-centroid audibility gates at the 48 kHz probes while repeat RMS difference stays below 0.5 dB (up to 0.473 dB mallet, 0.175 dB membrane); the mallet level trim uses the engine sample rate and is unit-checked at 44.1/48/96/192 kHz. The Felt Hall mallet rendered T60 early-fit minimum is R² 0.8842. Current measurements and limits are in `preset_realism_audit.json`, the work log §13 and `docs/prototype-report.md` §15; this document remains the historical audit and design plan.
+**Follow-up status (24 December 2026).** The presets 0–2 redesign, model/space Stages A–D, presets 3–6 (Solo Felt, Solo Mallet, Solo Drum, Solo Pluck), deterministic per-note voicing variation (`noteVariation = 0.30`), the repeat-audibility/mallet-T60 pass, and the latest piano-realism, 96 kHz/high-register repeat-probe and mallet-margin pass are implemented. The piano now has two 8-band (6 active) soundboard bodies (`bodyScale`), 8 unison twins plus 3 per-note sympathetic string modes at full size (`sympatheticLevel`; 11 partner modes), and felt/velocity-shaped hammer contact and noise; the historical gap bullets in §3.7 are superseded for those items (there is still no sustain pedal or shared sympathetic bus). Repeat probes now cover 21 conditions: base 48 kHz, 96 kHz at the same MIDI, and a higher MIDI register (+12) for every preset, all under the same strict thresholds; all 7 base and 14 extended rows pass. The analyzer also requires each parsed WAV header rate (`fileSampleRate`) to equal the declared `sampleRate`. Solo Mallet base pair RMS difference is 0.203 dB (96 kHz 0.209 dB, high 0.336 dB) with tail spread 4.13 / 4.13 / 4.11 dB; pluck variation fixes `pickWidth` to avoid a 96 kHz integer pulse-width jump. The Felt Hall mallet rendered T60 early-fit minimum is R² 0.8842. Full-preset A4 tuning diagnostic is −0.521 / −0.077 / −0.130 cent (Felt Hall just outside ±0.5, ungated; calibration probes exact). Current measurements and limits are in `preset_realism_audit.json`, the work log §14 and `docs/prototype-report.md` §16; this document remains the historical audit and design plan.
 
 **Method.** Twenty read-only subagents worked in four waves of five:
 
@@ -121,7 +121,8 @@ Because these are compile-time constants today, changing preset numbers alone ca
 
 **Felt piano** (`src/core/felt_piano.cpp`):
 
-- No sustain-pedal state, no sympathetic-string bank, and one fixed 35 ms release for every register. Damper noise is uniform.
+- *(Historical; partly superseded by the 24 December pass — see the follow-up status above, work log §14 and prototype report §16.)*
+- No sustain-pedal state, no shared sympathetic-string bus, and one fixed 35 ms release for every register. The latest pass added three quiet per-note sympathetic string modes (fifth/octave/twelfth), preset release and damper controls, a six-band body and felt/velocity hammer dynamics; a shared bus and sustain pedal remain deferred.
 - No piano octave stretch; mode 1 is always exact table pitch. Inharmonicity only stretches upper partials.
 - Strike position (0.118), stiffness law, unison detune/level, attack law, pan spread, release, noise cutoffs, and body bands are hardcoded.
 - Twins start at zero phase, use only the first 8 partials, and bypass the body filter. Body colour is four broad low-mid bands.
@@ -188,7 +189,7 @@ No sustain pedal, release velocity, articulation/keyswitch, timing/velocity/pitc
 | **P1** | Piano twin phase/body, release/strike controls, optional stretch | `felt_piano.*`, `modal_bank.*`, tuning helper | Warmer, less synchronized flagship piano | Per-note cheap; medium tuning-probe risk |
 | **P2 (optional, after P1)** | Sustain pedal (deferred releases) and velocity-only humanization | `engine.h/.cpp`, `poly_instrument.h`, voices | Makes piano/preset playability musical | Low CPU; medium state/pairing risk |
 | **P2** | Release velocity, timing/pitch humanization, articulations, CC1/CC11, MPE | event/control layers, all voices | High long-term | High scope; defer |
-| **P2** | Shared sympathetic bank, mallet families, pluck twin loop, dual FDN, 48-mode version | piano/reverb/percussion models | Real increments but costly | Only after Stages A–C measure clean |
+| **P2** | Shared sympathetic bus, mallet families, pluck twin loop, dual FDN, 48-mode version | piano/reverb/percussion models | Real increments but costly | Only after Stages A–C measure clean. Per-note sympathetic string modes (fifth/octave/twelfth) were added in the 24 December piano pass; a shared bus remains P2. |
 
 **Do first:** P0, then lane options + low-cost voicing fields + honest preset redesign.
 

@@ -246,7 +246,11 @@ void testFeltPiano() {
     const int pitches[4] = {24, 60, 96, 120};
     bool finiteAll = true;
     for (int midi : pitches) {
-        FeltPianoInstrument test(48000.0, 4, FeltPianoParams{48, 0.72f, true, 0.35f, 0.5f});
+        FeltPianoParams wideParams{};
+        wideParams.modes = 48;
+        wideParams.felt = 0.72f;
+        wideParams.outputLevel = 0.5f;
+        FeltPianoInstrument test(48000.0, 4, wideParams);
         test.noteOn(1, midi, 0.8f);
         std::vector<float> l(2048, 0.0f);
         std::vector<float> r(2048, 0.0f);
@@ -321,6 +325,25 @@ void testFeltPiano() {
         check(std::fabs(centsBetween(flatHz, midiToHz(84.0))) < 0.5 &&
                   std::fabs(centsBetween(stretchHz, expectedStretch)) < 2.0,
               "piano optional octave stretch moves the fundamental by the design cents");
+        FeltPianoParams bodyBase = base;
+        bodyBase.bodyMix = 0.8f;
+        FeltPianoParams lowBody = bodyBase;
+        lowBody.bodyScale = 0.5f;
+        FeltPianoParams highBody = bodyBase;
+        highBody.bodyScale = 1.5f;
+        std::vector<float> lowBodyL, highBodyL;
+        renderTone(lowBody, 60, lowBodyL);
+        renderTone(highBody, 60, highBodyL);
+        const double lowBodyHz = measureToneHz(lowBodyL, 48000.0, midiToHz(60.0), 0.2, 1.2);
+        const double highBodyHz = measureToneHz(highBodyL, 48000.0, midiToHz(60.0), 0.2, 1.2);
+        double bodyColourDiff = 0.0;
+        for (size_t i = 0; i < lowBodyL.size(); ++i) {
+            bodyColourDiff += std::fabs(lowBodyL[i] - highBodyL[i]);
+        }
+        check(std::fabs(centsBetween(lowBodyHz, midiToHz(60.0))) < 0.5 &&
+                  std::fabs(centsBetween(highBodyHz, midiToHz(60.0))) < 0.5 &&
+                  bodyColourDiff > 1.0e-3,
+              "piano bodyScale shifts soundboard colour without moving pitch");
     }
     {
         // Twin-bearing piano voices pass through the twin soundboard body; the
@@ -338,7 +361,8 @@ void testFeltPiano() {
                 voice.addSamples(l.data() + pos, r.data() + pos,
                                  std::min(128, totalFrames - pos));
             }
-            check(voice.twinModeCount() == 8, "default piano carries 8 twin modes");
+            check(voice.twinModeCount() == 11 && voice.sympatheticModeCount() == 3,
+                  "default piano carries 8 twin modes plus 3 sympathetic string modes");
         };
         FeltPianoParams dryBody{};
         dryBody.hammerNoise = false;
@@ -430,7 +454,22 @@ void testRealismFeatures() {
             {900.0, 1.0, 0.3f},
         };
         body.configure(specs, 5, 0.2f);
-        check(body.bandCount() == 2, "body resonator skips invalid bands and clamps to four");
+        BodyResonatorT<8> wideBody;
+        wideBody.prepare(48000.0);
+        const BodyResonanceSpec wideSpecs[6] = {
+            {92.0, 1.6, 0.4f}, {176.0, 1.9, 0.5f}, {315.0, 2.1, 0.4f},
+            {640.0, 1.5, 0.3f}, {1180.0, 1.8, 0.2f}, {2450.0, 2.2, 0.1f},
+        };
+        wideBody.configure(wideSpecs, 6, 0.2f);
+        float wideOut = 0.0f;
+        for (int i = 0; i < 64; ++i) {
+            wideOut = wideBody.process(i == 0 ? 1.0f : 0.0f);
+        }
+        check(body.bandCount() == 2 && wideBody.bandCount() == 6 && std::isfinite(wideOut),
+              "body resonator skips invalid bands, clamps to capacity and supports eight bands");
+        wideBody.prepare(96000.0);
+        check(wideBody.bandCount() == 0 && wideBody.process(0.42f) == 0.42f,
+              "body resonator prepare clears bands and passes input until configured");
         const BodyResonanceSpec extra[6] = {
             {-10.0, 1.0, 0.5f}, {30000.0, 1.0, 0.5f}, {400.0, 0.0, 0.5f},
             {500.0, 1.0, std::numeric_limits<float>::quiet_NaN()}, {200.0, 2.0, 0.5f}, {800.0, 1.5, 0.3f},
@@ -465,8 +504,9 @@ void testRealismFeatures() {
         voice.prepare(48000.0);
         FeltPianoParams params{};
         voice.start(1, 60, 0.8f, params);
-        check(voice.mainModeCount() == 32 && voice.twinModeCount() == 8,
-              "full piano builds 32 main partials plus 8 unison twins");
+        check(voice.mainModeCount() == 32 && voice.twinModeCount() == 11 &&
+                  voice.sympatheticModeCount() == 3,
+              "full piano builds 32 main partials, 8 unison twins and 3 sympathetic modes");
         std::vector<float> l(static_cast<size_t>(framesAt(48000.0, 0.25)), 0.0f);
         std::vector<float> r(l.size(), 0.0f);
         for (size_t pos = 0; pos < l.size(); pos += 256) {
@@ -483,8 +523,26 @@ void testRealismFeatures() {
         probe.modes = 1;
         probe.hammerNoise = false;
         voice.start(2, 60, 0.8f, probe);
-        check(voice.mainModeCount() == 1 && voice.twinModeCount() == 0,
-              "single-mode piano probes stay single-mode with no twins");
+        check(voice.mainModeCount() == 1 && voice.twinModeCount() == 0 &&
+                  voice.sympatheticModeCount() == 0,
+              "single-mode piano probes stay single-mode with no twins or sympathetic modes");
+        FeltPianoParams noSympathetic{};
+        noSympathetic.sympatheticLevel = 0.0f;
+        voice.start(3, 60, 0.8f, noSympathetic);
+        check(voice.mainModeCount() == 32 && voice.twinModeCount() == 8 &&
+                  voice.sympatheticModeCount() == 0,
+              "sympatheticLevel = 0 removes sympathetic modes but keeps eight unison twins");
+        FeltPianoParams reduced{};
+        reduced.modes = 2;
+        voice.start(4, 60, 0.8f, reduced);
+        check(voice.mainModeCount() == 2 && voice.twinModeCount() == 5 &&
+                  voice.sympatheticModeCount() == 3,
+              "modes = 2 carries two twins plus three sympathetic modes");
+        reduced.modes = 24;
+        voice.start(5, 60, 0.8f, reduced);
+        check(voice.mainModeCount() == 24 && voice.twinModeCount() == 9 &&
+                  voice.sympatheticModeCount() == 3,
+              "modes = 24 caps the partner bank at nine modes");
     }
     {
         MalletVoice soft;
@@ -2102,7 +2160,9 @@ bool presetsBitEqual(const EnginePreset& a, const EnginePreset& b) {
          sameDoubleBits(pa.releaseSeconds, pb.releaseSeconds) &&
          sameFloatBits(pa.damperNoiseScale, pb.damperNoiseScale) &&
          sameFloatBits(pa.stereoSpread, pb.stereoSpread) &&
-         sameFloatBits(pa.octaveStretchCents, pb.octaveStretchCents);
+         sameFloatBits(pa.octaveStretchCents, pb.octaveStretchCents) &&
+         sameFloatBits(pa.bodyScale, pb.bodyScale) &&
+         sameFloatBits(pa.sympatheticLevel, pb.sympatheticLevel);
     const MalletParams& ma = a.mallet;
     const MalletParams& mb = b.mallet;
     ok = ok && sameFloatBits(ma.hardness, mb.hardness) &&
@@ -2162,7 +2222,8 @@ void testPresetsAndMacros() {
               p0.velocityCurve.exponent == 1.05f && p0.piano.decayScale == 1.00f &&
               p0.mallet.decaySeconds == 1.30f && p0.lanes[0].trimGain == 1.0f &&
               p0.lanes[1].trimGain == 0.50f && p0.lanes[2].trimGain == 0.60f &&
-              p0.lanes[3].trimGain == 0.36f,
+              p0.lanes[3].trimGain == 0.36f && p0.piano.bodyScale == 1.15f &&
+              p0.piano.sympatheticLevel == 1.10f && p0.piano.felt == 0.78f,
           "Felt Hall matches its designed values");
     check(p1.reverbWet == 0.105f && p1.outputGain == 0.92f && p1.width == 0.88f &&
               p1.velocityCurve.exponent == 1.12f && p1.piano.modes == 24 &&
@@ -2173,7 +2234,8 @@ void testPresetsAndMacros() {
           "Intimate Felt matches its designed values and shorter decays");
     check(p2.reverbWet == 0.24f && p2.outputGain == 1.00f && p2.width == 1.05f &&
               p2.velocityCurve.exponent == 0.85f && p2.piano.modes == 32 &&
-              p2.piano.felt == 0.24f && p2.tuning == TuningTable::QuarterCommaMeantone &&
+              p2.piano.felt == 0.22f && p2.piano.bodyScale == 0.95f &&
+              p2.piano.sympatheticLevel == 1.00f && p2.tuning == TuningTable::QuarterCommaMeantone &&
               p2.lanes[1].trimGain == 0.80f && p2.lanes[2].trimGain == 0.65f &&
               p2.lanes[3].trimGain == 0.80f,
           "Bright Meantone matches its designed values");
@@ -2888,7 +2950,7 @@ void testSoloPresetsAndNoteVariation() {
         std::fabs(mv.decaySeconds - malletBase.decaySeconds) <= 0.30f * amount * malletBase.decaySeconds + 1.0e-6f &&
         std::fabs(nv.strikePosition - membraneBase.strikePosition) <= 0.35f * amount + 1.0e-6f &&
         std::fabs(nv.decaySeconds - membraneBase.decaySeconds) <= 0.35f * amount * membraneBase.decaySeconds + 1.0e-6f &&
-        std::fabs(lv.pickNoiseMix - pluckBase.pickNoiseMix) <= 0.20f * amount + 1.0e-6f &&
+        std::fabs(lv.pickNoiseMix - pluckBase.pickNoiseMix) <= 0.08f * amount + 1.0e-6f &&
         pv.outputLevel == pianoBase.outputLevel && pv.decayScale == pianoBase.decayScale &&
         pv.releaseSeconds == pianoBase.releaseSeconds && pv.stereoSpread == pianoBase.stereoSpread &&
         pv.modes == pianoBase.modes && pv.hammerNoise == pianoBase.hammerNoise &&
@@ -2989,6 +3051,8 @@ void testPresetStateOwnership() {
         raw.piano.bodyMix = 3.0f;
         raw.piano.releaseSeconds = -5.0;
         raw.piano.twinPhaseRandom = 4.0f;
+        raw.piano.bodyScale = 0.1f;
+        raw.piano.sympatheticLevel = 9.0f;
         raw.mallet.hardness = -1.0f;
         raw.mallet.strikePosition = 9.0;
         raw.mallet.clickLevelScale = -2.0f;
@@ -3015,7 +3079,8 @@ void testPresetStateOwnership() {
                   !norm.lanes[2].enabled && norm.lanes[3].trimGain == 0.36f &&
                   norm.piano.modes == kMaxModalModes && norm.piano.felt == 1.0f &&
                   norm.piano.bodyMix == 1.0f && norm.piano.releaseSeconds == 0.005 &&
-                  norm.piano.twinPhaseRandom == 1.0f && norm.mallet.hardness == 0.0f &&
+                  norm.piano.twinPhaseRandom == 1.0f && norm.piano.bodyScale == 0.5f &&
+                  norm.piano.sympatheticLevel == 2.0f && norm.mallet.hardness == 0.0f &&
                   norm.mallet.strikePosition == 0.5 && norm.mallet.clickLevelScale == 0.0f &&
                   norm.mallet.stereoSpread == 1.0f && norm.membrane.pitchDrop <= 0.15f &&
                   norm.membrane.strikePosition == 1.0f && norm.membrane.contactSeconds == 0.05 &&
@@ -3880,6 +3945,16 @@ void testBitExactFastPaths() {
         direct.configure(specs, 4, 0.35f);
         captured.configure(specs, 4, 0.35f);
         BodyResonator::State state = captured.captureState();
+        BodyResonatorT<8> wideDirect;
+        BodyResonatorT<8> wideCaptured;
+        wideDirect.prepare(48000.0);
+        wideCaptured.prepare(48000.0);
+        const BodyResonanceSpec wideSpecs[6] = {
+            {92.0, 1.8, 0.4f}, {176.0, 2.2, 0.5f}, {315.0, 1.5, 0.3f},
+            {640.0, 1.0, 0.2f}, {1180.0, 1.8, 0.16f}, {2450.0, 2.2, 0.09f}};
+        wideDirect.configure(wideSpecs, 6, 0.35f);
+        wideCaptured.configure(wideSpecs, 6, 0.35f);
+        BodyResonatorT<8>::State wideState = wideCaptured.captureState();
         bool same = true;
         for (int i = 0; i < 4096; ++i) {
             const float x = (i < 64) ? static_cast<float>((i * 37) % 23) * 0.05f - 0.5f : 0.0f;
@@ -3888,16 +3963,27 @@ void testBitExactFastPaths() {
             if (std::memcmp(&expected, &actual, sizeof(float)) != 0) {
                 same = false;
             }
+            const float wideExpected = wideDirect.process(x);
+            const float wideActual = BodyResonatorT<8>::processWith(wideState, x);
+            if (std::memcmp(&wideExpected, &wideActual, sizeof(float)) != 0) {
+                same = false;
+            }
         }
         captured.restoreState(state);
+        wideCaptured.restoreState(wideState);
         for (int i = 0; i < 512; ++i) {
             const float expected = direct.process(0.125f);
             const float actual = captured.process(0.125f);
             if (std::memcmp(&expected, &actual, sizeof(float)) != 0) {
                 same = false;
             }
+            const float wideExpected = wideDirect.process(0.125f);
+            const float wideActual = wideCaptured.process(0.125f);
+            if (std::memcmp(&wideExpected, &wideActual, sizeof(float)) != 0) {
+                same = false;
+            }
         }
-        check(same, "BodyResonator::processWith and restoreState are bit-identical to process");
+        check(same, "BodyResonator::processWith and restoreState are bit-identical to process for four and eight bands");
     }
 }
 
