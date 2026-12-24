@@ -2,7 +2,7 @@ build/
 build-sanitize/
 build-tsan/
 build-profile/
-artifacts/prototype/preset_realism/
+artifacts/prototype/preset_realism/*.wav
 .venv/
 __pycache__/
 *.pyc

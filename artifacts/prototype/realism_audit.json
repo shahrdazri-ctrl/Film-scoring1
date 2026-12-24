@@ -109,7 +109,7 @@
             "early2VsRef": 1.035042883926747,
             "early5VsRef": 1.2158503173987623,
             "bodyLowMid": 0.9994466491493669,
-            "pitchGlideCents": NaN
+            "pitchGlideCents": null
           },
           "C4_hard": {
             "attackMs": 0.25,
@@ -124,7 +124,7 @@
             "early2VsRef": 1.1849638580198383,
             "early5VsRef": 1.309825122476066,
             "bodyLowMid": 0.9990270656833117,
-            "pitchGlideCents": NaN
+            "pitchGlideCents": null
           },
           "C5_medium": {
             "attackMs": 0.75,
@@ -139,7 +139,7 @@
             "early2VsRef": 1.1405048520735812,
             "early5VsRef": 1.2656539073777977,
             "bodyLowMid": 0.9929816333974693,
-            "pitchGlideCents": NaN
+            "pitchGlideCents": null
           },
           "G4_medium": {
             "attackMs": 1.25,
@@ -154,7 +154,7 @@
             "early2VsRef": 1.1402700277886944,
             "early5VsRef": 1.2580316810164074,
             "bodyLowMid": 0.9940001831177734,
-            "pitchGlideCents": NaN
+            "pitchGlideCents": null
           }
         }
       },
@@ -619,7 +619,7 @@
             "early2VsRef": 1.2209139226299868,
             "early5VsRef": 1.2764623941015545,
             "bodyLowMid": 0.9998795207969714,
-            "pitchGlideCents": NaN
+            "pitchGlideCents": null
           },
           "C4_hard": {
             "attackMs": 0.25,
@@ -634,7 +634,7 @@
             "early2VsRef": 1.2782771792535739,
             "early5VsRef": 1.3353300523191136,
             "bodyLowMid": 0.9997693246692815,
-            "pitchGlideCents": NaN
+            "pitchGlideCents": null
           },
           "C5_medium": {
             "attackMs": 1.25,
@@ -649,7 +649,7 @@
             "early2VsRef": 1.3292149046991153,
             "early5VsRef": 1.324238490951587,
             "bodyLowMid": 0.987778815354267,
-            "pitchGlideCents": NaN
+            "pitchGlideCents": null
           },
           "G4_medium": {
             "attackMs": 0.0,
@@ -664,7 +664,7 @@
             "early2VsRef": 1.3024517179706692,
             "early5VsRef": 1.3130429219437068,
             "bodyLowMid": 0.9908946983496534,
-            "pitchGlideCents": NaN
+            "pitchGlideCents": null
           }
         }
       },

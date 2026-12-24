@@ -319,6 +319,17 @@ def get(analysis: dict, instrument: str, note: str, metric: str):
     return None
 
 
+def json_safe(value):
+    """Replace non-finite floats with None so the artifact is strict JSON."""
+    if isinstance(value, dict):
+        return {key: json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [json_safe(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
 def summary(analysis: dict):
     """A few compound proxies chosen to describe the realism changes."""
     out = {}
@@ -447,7 +458,7 @@ def main():
         )
     output["summaryAfter"] = summary(after)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(output, indent=2) + "\n")
+    args.out.write_text(json.dumps(json_safe(output), indent=2, allow_nan=False) + "\n")
     print(f"Wrote {args.out}")
     for row in rows:
         b = row["before"]
