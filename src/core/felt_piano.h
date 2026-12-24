@@ -4,6 +4,7 @@
 #include "core/dsp_util.h"
 #include "core/modal_bank.h"
 #include "core/poly_instrument.h"
+#include "core/sympathetic_bus.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -28,15 +29,15 @@ struct FeltPianoParams {
     float stereoSpread = 1.0f;        // register/twin pan spread scale
     float octaveStretchCents = 0.0f;  // piano-only octave stretch, cents per octave
     float bodyScale = 1.0f;           // soundboard frequency scale (0.5-1.5)
-    float sympatheticLevel = 1.0f;    // sympathetic string mode amplitude scale (0-2)
+    float sympatheticLevel = 1.0f;    // shared sympathetic string bus level (0 = bypass, max 2)
 };
 
 // One felt-piano voice: stiff-string modal bank + detuned unison twins (the
-// free-string "chorus" and double decay of a real piano), three quiet
-// sympathetic string modes (fifth, octave, twelfth), a six-band driven wooden
-// soundboard, velocity-dependent felt hammer spectrum/contact and thump, and a
-// soft damper-release noise. Mode 1 of the main bank stays anchored at exactly
-// f0, and single-mode calibration probes stay single-mode.
+// free-string "chorus" and double decay of a real piano), a six-band driven
+// wooden soundboard, velocity-dependent felt hammer spectrum/contact and thump,
+// and a soft damper-release noise. Shared sympathetic strings live in
+// FeltPianoInstrument's SympatheticStringBus, not per voice. Mode 1 of the main
+// bank stays anchored at exactly f0, and single-mode probes stay single-mode.
 class FeltPianoVoice {
 public:
     FeltPianoVoice() = default;
@@ -46,6 +47,9 @@ public:
     void start(uint64_t noteId, int midi, float velocity, const FeltPianoParams& params,
                double pitchRatio = 1.0);
     void release();
+    // Pedal-held note: damper stays open until release() is called on pedal-up.
+    void markSustained();
+    bool isSustained() const { return sustained_; }
     void beginFadeOut(int fadeSamples);
     // Live pitch change on an active voice (table retune or per-note bend).
     void setPitchRatio(double pitchRatio);
@@ -63,9 +67,8 @@ public:
     // Diagnostics used by the gate harness and profile tool.
     int modalModeCount() const { return bank_.modeCount() + twinBank_.modeCount(); }
     int mainModeCount() const { return bank_.modeCount(); }
-    // Partner bank: unison twins plus sympathetic string modes.
+    // Partner bank: unison twins only; sympathetic strings are shared.
     int twinModeCount() const { return twinBank_.modeCount(); }
-    int sympatheticModeCount() const { return sympatheticModes_; }
     double t60Fundamental() const { return t60Fund_; }
     // Heap bytes owned outside this voice object (inline storage is counted
     // by PolyInstrument::memoryBytes via sizeof(Voice)).
@@ -87,6 +90,7 @@ private:
 
     bool active_ = false;
     bool releasing_ = false;
+    bool sustained_ = false;
     bool hammerActive_ = false;
     bool twinActive_ = false;
 
@@ -114,7 +118,6 @@ private:
     float noiseDecay_ = 0.0f;
     float noiseBrushGain_ = 0.72f;
     float noiseThumpGain_ = 0.45f;
-    int sympatheticModes_ = 0;
     float noiseLp1_ = 0.0f;
     float noiseLp2_ = 0.0f;
     float noiseA1_ = 0.0f;
@@ -138,6 +141,43 @@ private:
     int ghostFadeTotal_ = 1;
 };
 
-using FeltPianoInstrument = PolyInstrument<FeltPianoVoice, FeltPianoParams, 8>;
+// Piano instrument: polyphonic voices plus one shared sympathetic string bus
+// and CC64-style sustain pedal state. With the pedal down, note-offs mark
+// matching voices sustained and the bus stays undamped; pedal-up releases all
+// sustained voices and re-engages the bus damper. Output stays additive into
+// the caller's buffers and allocates nothing during rendering.
+class FeltPianoInstrument : public PolyInstrument<FeltPianoVoice, FeltPianoParams, 8> {
+public:
+    using Base = PolyInstrument<FeltPianoVoice, FeltPianoParams, 8>;
+
+    explicit FeltPianoInstrument(double sampleRate = 48000.0, int maxVoices = 128,
+                                 FeltPianoParams params = FeltPianoParams{});
+
+    void prepare(double sampleRate);
+    void reset();
+    void setParams(const FeltPianoParams& params);
+    // Updates the shared sympathetic bus tuning only. Active voices are
+    // retuned by PrototypeEngine (with bend state) or by direct callers through
+    // setPitchRatioForMidi(); this avoids stripping per-note bends in the engine.
+    void setBusTuningTable(TuningTable table);
+    TuningTable tuningTable() const { return bus_.tuningTable(); }
+
+    void setSustainPedal(bool down);
+    bool sustainPedalDown() const { return sustainDown_; }
+    int sustainedVoiceCount() const;
+    int noteOff(uint64_t noteId);
+    void allNotesOff(bool immediate = false);
+
+    void addSamples(float* left, float* right, int frames);
+    std::size_t memoryBytes() const;
+
+    int sympatheticStringCount() const { return bus_.stringCount(); }
+    bool sympatheticBusActive() const { return bus_.isActive(); }
+    const SympatheticStringBus& sympatheticBus() const { return bus_; }
+
+private:
+    SympatheticStringBus bus_{};
+    bool sustainDown_ = false;
+};
 
 } // namespace proto

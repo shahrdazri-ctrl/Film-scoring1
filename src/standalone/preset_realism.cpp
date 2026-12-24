@@ -1,7 +1,8 @@
 // Preset-level realism probe (Suite B). Renders factory presets 0-6 through the
 // real PrototypeEngine::applyPreset() + reset() path: blended presets 0-2 get
 // solo-lane notes dry and wet, chords, tuning references, velocity and macro
-// sweeps, repeated notes and reverb impulse responses; solo presets 3-6 get
+// sweeps, sustain-pedal/shared-bus probes, repeated notes and reverb impulse
+// responses; solo presets 3-6 get
 // notes for their enabled lane, repeated notes on that lane and a disabled-lane
 // silence probe. The legacy isolated-lane probe in realism.cpp is left
 // unchanged. Output WAVs are 32-bit float stereo for low-level spectra.
@@ -269,6 +270,21 @@ struct SilenceProbe {
     double tailSeconds = 0.1;
 };
 
+struct SustainBusProbe {
+    std::string upFile;
+    std::string downFile;
+    std::string busOffFile;
+    std::string busOnFile;
+    std::string presetName;
+    std::string tuning;
+    int presetIndex = 0;
+    int midi = 60;
+    float velocity = 0.70f;
+    double holdSeconds = 0.5;
+    double pedalUpSeconds = 1.0;
+    double durationSeconds = 1.8;
+};
+
 struct IrProbe {
     std::string space;
     std::string file;
@@ -497,6 +513,46 @@ int main(int argc, char** argv) {
                          probe.tailSeconds, fullL, fullR, fullStart);
         writeFile(probe.fullFile, fullL, fullR);
         tuningProbes.push_back(probe);
+    }
+
+    std::vector<SustainBusProbe> sustainBusProbes;
+    for (int presetIndex = 0; presetIndex < kBlendedPresetCount; ++presetIndex) {
+        SustainBusProbe probe;
+        const std::string base = "preset" + std::to_string(presetIndex);
+        probe.upFile = base + "_pedal_up.wav";
+        probe.downFile = base + "_pedal_down.wav";
+        probe.busOffFile = base + "_bus_off.wav";
+        // The bus-on render is the same preset/events as the pedal-down render.
+        probe.busOnFile = probe.downFile;
+        probe.presetName = presetName(presetIndex);
+        probe.tuning = tuningNameFor(presetIndex);
+        probe.presetIndex = presetIndex;
+        EnginePreset dryPreset = probePreset(presetIndex, false);
+        EnginePreset busOffPreset = dryPreset;
+        busOffPreset.piano.sympatheticLevel = 0.0f;
+        auto renderPedalProbe = [&](const EnginePreset& preset, bool pedalDown,
+                                    std::vector<float>& outL, std::vector<float>& outR) {
+            engine.applyPreset(preset, 0.0);
+            engine.clearEvents();
+            engine.reset();
+            if (pedalDown) {
+                engine.scheduleSustainPedal(0, true);
+                engine.scheduleSustainPedal(framesAt(probe.pedalUpSeconds), false);
+            }
+            engine.scheduleNote(0, kLanePiano, probe.midi, probe.velocity, framesAt(probe.holdSeconds));
+            const int total = static_cast<int>(framesAt(probe.durationSeconds));
+            outL.assign(static_cast<size_t>(total), 0.0f);
+            outR.assign(static_cast<size_t>(total), 0.0f);
+            renderEngineBlocks(engine, outL, outR);
+        };
+        std::vector<float> upL, upR, downL, downR, offL, offR;
+        renderPedalProbe(dryPreset, false, upL, upR);
+        writeFile(probe.upFile, upL, upR);
+        renderPedalProbe(dryPreset, true, downL, downR);
+        writeFile(probe.downFile, downL, downR);
+        renderPedalProbe(busOffPreset, true, offL, offR);
+        writeFile(probe.busOffFile, offL, offR);
+        sustainBusProbes.push_back(probe);
     }
 
     std::vector<VelocitySweep> velocitySweeps;
@@ -879,6 +935,27 @@ int main(int argc, char** argv) {
                  << (n + 1 < s.notes.size() ? "," : "") << "\n";
         }
         meta << "    ]}" << (i + 1 < macroSweeps.size() ? "," : "") << "\n";
+    }
+    meta << "  ],\n";
+
+    meta << "  \"sustainBusProbes\": [\n";
+    for (size_t i = 0; i < sustainBusProbes.size(); ++i) {
+        const SustainBusProbe& p = sustainBusProbes[i];
+        meta << "    {\"presetIndex\": " << p.presetIndex
+             << ", \"presetName\": " << harness::jsonString(p.presetName)
+             << ", \"tuning\": " << harness::jsonString(p.tuning)
+             << ", \"upFile\": " << harness::jsonString(p.upFile)
+             << ", \"downFile\": " << harness::jsonString(p.downFile)
+             << ", \"busOffFile\": " << harness::jsonString(p.busOffFile)
+             << ", \"busOnFile\": " << harness::jsonString(p.busOnFile)
+             << ", \"midi\": " << p.midi
+             << ", \"velocity\": " << harness::jsonNumber(p.velocity)
+             << ", \"holdSeconds\": " << harness::jsonNumber(p.holdSeconds)
+             << ", \"pedalUpSeconds\": " << harness::jsonNumber(p.pedalUpSeconds)
+             << ", \"durationSeconds\": " << harness::jsonNumber(p.durationSeconds)
+             << ", \"sustainWindowStart\": 0.70, \"sustainWindowEnd\": 0.95"
+             << ", \"busWindowStart\": 0.10, \"busWindowEnd\": 1.40"
+             << "}" << (i + 1 < sustainBusProbes.size() ? "," : "") << "\n";
     }
     meta << "  ],\n";
 

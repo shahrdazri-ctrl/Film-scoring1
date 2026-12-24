@@ -361,8 +361,8 @@ void testFeltPiano() {
                 voice.addSamples(l.data() + pos, r.data() + pos,
                                  std::min(128, totalFrames - pos));
             }
-            check(voice.twinModeCount() == 11 && voice.sympatheticModeCount() == 3,
-                  "default piano carries 8 twin modes plus 3 sympathetic string modes");
+            check(voice.twinModeCount() == 8,
+                  "default piano carries 8 unison twin modes");
         };
         FeltPianoParams dryBody{};
         dryBody.hammerNoise = false;
@@ -389,6 +389,330 @@ void testFeltPiano() {
         const double relativeDiff = std::sqrt(diffEnergy / std::max(refEnergy, 1.0e-30));
         check(countNonFinite(bodyL, bodyR) == 0 && bodyExact && relativeDiff > 0.01 && relativeDiff < 2.0,
               "piano twin body colour changes the output deterministically");
+    }
+}
+
+void testPianoSustainAndSympatheticBus() {
+    std::cout << "Piano sustain pedal and shared sympathetic bus\n";
+    const double sr = 48000.0;
+    {
+        SympatheticStringBus bus;
+        bus.prepare(sr);
+        check(bus.stringCount() == 24 && bus.tuningTable() == TuningTable::TwelveTet &&
+                  bus.enabled() && !bus.pedalDown(),
+              "sympathetic bus prepares 24 tuned strings with pedal up");
+
+        auto renderBus = [&](bool pedal, bool& finiteOut, double& tailRms, double& peakOut) {
+            SympatheticStringBus b;
+            b.prepare(sr);
+            b.setLevel(1.0f);
+            b.setPedal(pedal);
+            const int driveFrames = static_cast<int>(framesAt(sr, 0.30));
+            const int tailStart = driveFrames + static_cast<int>(framesAt(sr, 0.15));
+            const int totalFrames = static_cast<int>(framesAt(sr, 0.90));
+            std::vector<float> blkL(128, 0.0f);
+            std::vector<float> blkR(128, 0.0f);
+            double tailEnergy = 0.0;
+            peakOut = 0.0;
+            finiteOut = true;
+            for (int pos = 0; pos < totalFrames; pos += 128) {
+                const int n = std::min(128, totalFrames - pos);
+                for (int i = 0; i < n; ++i) {
+                    const int frame = pos + i;
+                    const double t = static_cast<double>(frame) / sr;
+                    const double drive = frame < driveFrames
+                        ? 0.1 * std::sin(kTwoPi * midiToHz(60.0) * t) : 0.0;
+                    blkL[static_cast<size_t>(i)] = static_cast<float>(drive);
+                    blkR[static_cast<size_t>(i)] = static_cast<float>(drive);
+                }
+                b.addSamples(blkL.data(), blkR.data(), n);
+                for (int i = 0; i < n; ++i) {
+                    const float l = blkL[static_cast<size_t>(i)];
+                    const float r = blkR[static_cast<size_t>(i)];
+                    finiteOut = finiteOut && std::isfinite(l) && std::isfinite(r);
+                    peakOut = std::max(peakOut, std::max(std::fabs(static_cast<double>(l)),
+                                                          std::fabs(static_cast<double>(r))));
+                    if (pos + i >= tailStart) {
+                        tailEnergy += static_cast<double>(l) * l + static_cast<double>(r) * r;
+                    }
+                }
+            }
+            tailRms = std::sqrt(tailEnergy / static_cast<double>(2 * (totalFrames - tailStart)));
+        };
+        bool finiteOpen = true;
+        bool finiteShut = true;
+        double tailOpen = 0.0;
+        double tailShut = 0.0;
+        double peakOpen = 0.0;
+        double peakShut = 0.0;
+        renderBus(true, finiteOpen, tailOpen, peakOpen);
+        renderBus(false, finiteShut, tailShut, peakShut);
+        check(finiteOpen && finiteShut && peakOpen < 0.5 && peakShut < 0.5,
+              "sympathetic bus output is finite and bounded with pedal up and down");
+        check(tailOpen > 1.0e-5 && tailOpen > tailShut * 8.0,
+              "sympathetic bus rings long with pedal down and damps with pedal up");
+        bus.reset();
+        check(bus.statePeak() == 0.0 && !bus.isActive(), "sympathetic bus reset clears string state");
+        bus.setLevel(0.0f);
+        std::vector<float> bypassL(256, 0.125f);
+        std::vector<float> bypassR(256, -0.0625f);
+        const std::vector<float> bypassOrigL = bypassL;
+        const std::vector<float> bypassOrigR = bypassR;
+        bus.addSamples(bypassL.data(), bypassR.data(), 256);
+        check(!bus.enabled() && !bus.isActive() && bypassL == bypassOrigL && bypassR == bypassOrigR,
+              "sympatheticLevel = 0 bypasses the shared bus unchanged");
+        bus.setLevel(1.0f);
+        bus.setTuningTable(TuningTable::QuarterCommaMeantone);
+        std::vector<float> tunedL(512, 0.0f);
+        std::vector<float> tunedR(512, 0.0f);
+        for (int i = 0; i < 512; ++i) {
+            const double t = static_cast<double>(i) / sr;
+            tunedL[static_cast<size_t>(i)] = static_cast<float>(0.1 * std::sin(kTwoPi * midiToHz(60.0) * t));
+            tunedR[static_cast<size_t>(i)] = tunedL[static_cast<size_t>(i)];
+        }
+        bus.addSamples(tunedL.data(), tunedR.data(), 512);
+        check(bus.tuningTable() == TuningTable::QuarterCommaMeantone && bus.isStateFinite() &&
+                  bus.statePeak() > 0.0,
+              "sympathetic bus retunes from the active tuning table");
+        auto renderTunedBus = [&](TuningTable table, std::vector<float>& l, std::vector<float>& r) {
+            SympatheticStringBus tunedBus;
+            tunedBus.prepare(sr);
+            tunedBus.setLevel(1.0f);
+            tunedBus.setPedal(true);
+            tunedBus.setTuningTable(table);
+            const int total = static_cast<int>(framesAt(sr, 0.75));
+            const int drive = static_cast<int>(framesAt(sr, 0.10));
+            l.assign(static_cast<size_t>(total), 0.0f);
+            r.assign(static_cast<size_t>(total), 0.0f);
+            for (int pos = 0; pos < total; pos += 256) {
+                const int n = std::min(256, total - pos);
+                for (int i = 0; i < n; ++i) {
+                    const int frame = pos + i;
+                    const double v = frame < drive
+                        ? 0.1 * std::sin(kTwoPi * midiToHz(60.0) * static_cast<double>(frame) / sr) : 0.0;
+                    l[static_cast<size_t>(frame)] = static_cast<float>(v);
+                    r[static_cast<size_t>(frame)] = static_cast<float>(v);
+                }
+                tunedBus.addSamples(l.data() + pos, r.data() + pos, n);
+            }
+        };
+        std::vector<float> tetL, tetR, justL, justR;
+        renderTunedBus(TuningTable::TwelveTet, tetL, tetR);
+        renderTunedBus(TuningTable::FiveLimitJust, justL, justR);
+        double tuneDiff = 0.0;
+        double tuneRef = 0.0;
+        for (size_t i = 0; i < tetL.size(); ++i) {
+            const double dl = static_cast<double>(tetL[i]) - justL[i];
+            const double dr = static_cast<double>(tetR[i]) - justR[i];
+            tuneDiff += dl * dl + dr * dr;
+            tuneRef += static_cast<double>(tetL[i]) * tetL[i] + static_cast<double>(tetR[i]) * tetR[i];
+        }
+        check(tuneRef > 0.0 && tuneDiff / std::max(tuneRef, 1.0e-30) > 1.0e-4,
+              "sympathetic bus resonance changes with the active tuning table");
+        SympatheticStringBus idleBus;
+        idleBus.prepare(sr);
+        idleBus.setLevel(1.0f);
+        idleBus.setPedal(false);
+        idleBus.reset();
+        std::vector<float> idleL(64, 0.0f), idleR(64, 0.0f);
+        for (int i = 0; i < 64; ++i) {
+            idleL[static_cast<size_t>(i)] = 0.1f * static_cast<float>(std::sin(kTwoPi * midiToHz(60.0) * i / sr));
+            idleR[static_cast<size_t>(i)] = idleL[static_cast<size_t>(i)];
+        }
+        idleBus.addSamples(idleL.data(), idleR.data(), 64);
+        const bool idleStarted = idleBus.isActive();
+        for (int chunk = 0; chunk < 3200; ++chunk) {
+            std::fill(idleL.begin(), idleL.end(), 0.0f);
+            std::fill(idleR.begin(), idleR.end(), 0.0f);
+            idleBus.addSamples(idleL.data(), idleR.data(), 64);
+        }
+        check(idleStarted && !idleBus.isActive() && idleBus.statePeak() == 0.0 && idleBus.isStateFinite(),
+              "shared bus returns to idle after its damped tail decays");
+    }
+    {
+        FeltPianoParams quietParams{};
+        quietParams.sympatheticLevel = 0.0f;
+        FeltPianoInstrument quiet(48000.0, 4, quietParams);
+        FeltPianoInstrument full(48000.0, 4, FeltPianoParams{});
+        check(quiet.sympatheticStringCount() == 24 && full.sympatheticStringCount() == 24 &&
+                  !quiet.sympatheticBus().enabled() && full.sympatheticBus().enabled(),
+              "piano instrument owns one shared 24-string sympathetic bus");
+        FeltPianoVoice quietVoice;
+        quietVoice.prepare(48000.0);
+        quietVoice.start(1, 60, 0.8f, quietParams);
+        check(quietVoice.mainModeCount() == 32 && quietVoice.twinModeCount() == 8,
+              "sympatheticLevel = 0 keeps all 8 unison twins");
+        quiet.noteOn(1, 60, 0.8f);
+        full.noteOn(1, 60, 0.8f);
+        const int totalFrames = static_cast<int>(framesAt(sr, 0.4));
+        std::vector<float> ql(totalFrames, 0.0f), qr(totalFrames, 0.0f);
+        std::vector<float> fl(totalFrames, 0.0f), fr(totalFrames, 0.0f);
+        for (int pos = 0; pos < totalFrames; pos += 256) {
+            const int n = std::min(256, totalFrames - pos);
+            quiet.addSamples(ql.data() + pos, qr.data() + pos, n);
+            full.addSamples(fl.data() + pos, fr.data() + pos, n);
+        }
+        double diffEnergy = 0.0;
+        double refEnergy = 0.0;
+        for (int i = 0; i < totalFrames; ++i) {
+            const auto ui = static_cast<size_t>(i);
+            const double dl = static_cast<double>(fl[ui]) - static_cast<double>(ql[ui]);
+            const double dr = static_cast<double>(fr[ui]) - static_cast<double>(qr[ui]);
+            diffEnergy += dl * dl + dr * dr;
+            refEnergy += static_cast<double>(fl[ui]) * fl[ui] + static_cast<double>(fr[ui]) * fr[ui];
+        }
+        check(countNonFinite(fl, fr) == 0 && countNonFinite(ql, qr) == 0 &&
+                  full.sympatheticBusActive() && !quiet.sympatheticBusActive() &&
+                  diffEnergy / std::max(refEnergy, 1.0e-30) > 1.0e-4,
+              "shared sympathetic bus changes the piano output when enabled");
+        full.setParams(quietParams);
+        check(!full.sympatheticBus().enabled(), "piano setParams updates the shared bus level");
+        full.setBusTuningTable(TuningTable::FiveLimitJust);
+        check(full.tuningTable() == TuningTable::FiveLimitJust, "piano instrument passes tuning to the bus");
+    }
+    {
+        FeltPianoInstrument inst(48000.0, 4, FeltPianoParams{});
+        inst.setSustainPedal(true);
+        inst.noteOn(7, 60, 0.8f);
+        std::vector<float> l(5120, 0.0f);
+        std::vector<float> r(5120, 0.0f);
+        for (int i = 0; i < 4; ++i) {
+            inst.addSamples(l.data(), r.data(), 512);
+        }
+        check(inst.sustainPedalDown() && inst.noteOff(7) == 1 && inst.sustainedVoiceCount() == 1 &&
+                  inst.sympatheticBus().pedalDown(),
+              "piano pedal-down note-off holds the voice");
+        for (int i = 0; i < 53; ++i) {
+            inst.addSamples(l.data(), r.data(), 512);
+        }
+        check(inst.activeVoiceCount() == 1 && inst.sustainedVoiceCount() == 1,
+              "sustained piano voice keeps sounding after its key is released");
+        inst.setSustainPedal(false);
+        check(!inst.sustainPedalDown() && inst.sustainedVoiceCount() == 0 &&
+                  !inst.sympatheticBus().pedalDown(),
+              "piano pedal-up releases sustained voices and re-damps the bus");
+        for (int i = 0; i < 100; ++i) {
+            inst.addSamples(l.data(), r.data(), 512);
+        }
+        check(inst.activeVoiceCount() == 0 && countNonFinite(l, r) == 0,
+              "piano sustained voice frees after pedal-up release");
+        inst.setBusTuningTable(TuningTable::QuarterCommaMeantone);
+        check(inst.tuningTable() == TuningTable::QuarterCommaMeantone,
+              "piano instrument tracks its tuning table for the shared bus");
+    }
+    {
+        EngineConfig cfg;
+        cfg.sampleRate = sr;
+        cfg.pianoVoices = 8;
+        cfg.reverbEnabled = false;
+        const uint64_t offFrame = framesAt(sr, 0.10);
+        const uint64_t pedalUpFrame = framesAt(sr, 0.65);
+        const uint64_t totalFrames = framesAt(sr, 1.4);
+        PrototypeEngine ped(cfg);
+        PrototypeEngine dry(cfg);
+        ped.scheduleSustainPedal(0, true);
+        ped.scheduleNote(0, kLanePiano, 60, 0.8f, offFrame);
+        ped.scheduleSustainPedal(pedalUpFrame, false);
+        dry.scheduleNote(0, kLanePiano, 60, 0.8f, offFrame);
+        std::vector<float> pl, pr, dl, dr;
+        renderEngineToVectors(ped, totalFrames, 128, pl, pr);
+        renderEngineToVectors(dry, totalFrames, 128, dl, dr);
+        const uint64_t winA = framesAt(sr, 0.25);
+        const uint64_t winB = framesAt(sr, 0.55);
+        double pedEnergy = 0.0;
+        double dryEnergy = 0.0;
+        for (uint64_t i = winA; i < winB; ++i) {
+            const auto ui = static_cast<size_t>(i);
+            pedEnergy += static_cast<double>(pl[ui]) * pl[ui] + static_cast<double>(pr[ui]) * pr[ui];
+            dryEnergy += static_cast<double>(dl[ui]) * dl[ui] + static_cast<double>(dr[ui]) * dr[ui];
+        }
+        check(ped.eventCount() == 4 && ped.pendingEventCount() == 0 &&
+                  !ped.sustainPedalDown() && !dry.sustainPedalDown(),
+              "engine applies scheduled sustain pedal events");
+        check(pedEnergy > dryEnergy * 4.0 && countNonFinite(pl, pr) == 0,
+              "engine pedal-down keeps energy after the scheduled note-off");
+        check(ped.activeVoiceCount(kLanePiano) == 0 && dry.activeVoiceCount(kLanePiano) == 0,
+              "engine frees pedal-held piano voice after pedal-up");
+
+        PrototypeEngine ped64(cfg);
+        ped64.scheduleSustainPedal(0, true);
+        ped64.scheduleNote(0, kLanePiano, 60, 0.8f, offFrame);
+        ped64.scheduleSustainPedal(pedalUpFrame, false);
+        std::vector<float> pl64, pr64;
+        renderEngineToVectors(ped64, totalFrames, 64, pl64, pr64);
+        const bool bufferExact =
+            std::memcmp(pl.data(), pl64.data(), pl.size() * sizeof(float)) == 0 &&
+            std::memcmp(pr.data(), pr64.data(), pr.size() * sizeof(float)) == 0;
+        check(bufferExact, "engine sustain pedal render is buffer-size invariant");
+
+        ped.reset();
+        std::vector<float> rl, rr;
+        renderEngineToVectors(ped, totalFrames, 128, rl, rr);
+        const bool resetExact =
+            std::memcmp(pl.data(), rl.data(), pl.size() * sizeof(float)) == 0 &&
+            std::memcmp(pr.data(), rr.data(), pr.size() * sizeof(float)) == 0;
+        check(resetExact && !ped.sustainPedalDown(), "engine reset replays scheduled pedal score bit-identically");
+
+        const uint64_t sameFrame = framesAt(sr, 0.20);
+        const uint64_t orderFrames = framesAt(sr, 0.60);
+        PrototypeEngine noteFirst(cfg);
+        PrototypeEngine pedalFirst(cfg);
+        noteFirst.scheduleNoteOn(0, kLanePiano, 60, 0.8f);
+        noteFirst.scheduleNoteOff(sameFrame, kLanePiano, 60);
+        noteFirst.scheduleSustainPedal(sameFrame, true);
+        pedalFirst.scheduleNoteOn(0, kLanePiano, 60, 0.8f);
+        pedalFirst.scheduleSustainPedal(sameFrame, true);
+        pedalFirst.scheduleNoteOff(sameFrame, kLanePiano, 60);
+        std::vector<float> nfL, nfR, pfL, pfR;
+        renderEngineToVectors(noteFirst, orderFrames, 128, nfL, nfR);
+        renderEngineToVectors(pedalFirst, orderFrames, 128, pfL, pfR);
+        double nfEnergy = 0.0;
+        double pfEnergy = 0.0;
+        for (uint64_t i = sameFrame + framesAt(sr, 0.05); i < orderFrames; ++i) {
+            const auto ui = static_cast<size_t>(i);
+            nfEnergy += static_cast<double>(nfL[ui]) * nfL[ui] + static_cast<double>(nfR[ui]) * nfR[ui];
+            pfEnergy += static_cast<double>(pfL[ui]) * pfL[ui] + static_cast<double>(pfR[ui]) * pfR[ui];
+        }
+        check(pfEnergy > nfEnergy * 4.0 && countNonFinite(nfL, nfR) == 0 &&
+                  countNonFinite(pfL, pfR) == 0,
+              "engine sustain pedal same-frame order follows schedule order");
+
+        PrototypeEngine cleared(cfg);
+        cleared.scheduleSustainPedal(0, true);
+        cleared.scheduleNote(0, kLanePiano, 60, 0.8f, offFrame);
+        std::vector<float> cl0, cr0;
+        renderEngineToVectors(cleared, framesAt(sr, 0.30), 128, cl0, cr0);
+        const bool heldBefore = cleared.sustainPedalDown() && cleared.activeVoiceCount(kLanePiano) == 1;
+        cleared.clearEvents();
+        const bool pedalCleared = !cleared.sustainPedalDown() && cleared.pendingEventCount() == 0;
+        std::vector<float> cl1, cr1;
+        renderEngineToVectors(cleared, framesAt(sr, 1.20), 128, cl1, cr1);
+        check(heldBefore && pedalCleared && cleared.activeVoiceCount(kLanePiano) == 0 &&
+                  countNonFinite(cl1, cr1) == 0,
+              "engine clearEvents returns pedal up and releases active piano voices");
+
+        PrototypeEngine busTune(cfg);
+        busTune.setTuningTable(TuningTable::FiveLimitJust);
+        const bool directTuning = busTune.pianoTuningTable() == TuningTable::FiveLimitJust &&
+                                  busTune.tuningTable() == TuningTable::FiveLimitJust;
+        busTune.applyPreset(makePreset(2), 0.0);
+        check(directTuning && busTune.pianoTuningTable() == TuningTable::QuarterCommaMeantone,
+              "engine tuning and preset application update the shared piano bus");
+
+        ped.reset();
+        std::vector<float> blkL(128, 0.0f), blkR(128, 0.0f);
+        resetTrackedAllocations();
+        setAllocationTracking(true);
+        for (uint64_t pos = 0; pos < totalFrames; pos += 128) {
+            const int n = static_cast<int>(std::min<uint64_t>(128, totalFrames - pos));
+            for (int i = 0; i < n; ++i) {
+                blkL[static_cast<size_t>(i)] = 0.0f;
+                blkR[static_cast<size_t>(i)] = 0.0f;
+            }
+            ped.renderAdd(blkL.data(), blkR.data(), n);
+        }
+        setAllocationTracking(false);
+        check(trackedAllocations() == 0, "engine sustain pedal and shared bus render allocate nothing");
     }
 }
 
@@ -504,9 +828,8 @@ void testRealismFeatures() {
         voice.prepare(48000.0);
         FeltPianoParams params{};
         voice.start(1, 60, 0.8f, params);
-        check(voice.mainModeCount() == 32 && voice.twinModeCount() == 11 &&
-                  voice.sympatheticModeCount() == 3,
-              "full piano builds 32 main partials, 8 unison twins and 3 sympathetic modes");
+        check(voice.mainModeCount() == 32 && voice.twinModeCount() == 8,
+              "full piano builds 32 main partials and 8 unison twins");
         std::vector<float> l(static_cast<size_t>(framesAt(48000.0, 0.25)), 0.0f);
         std::vector<float> r(l.size(), 0.0f);
         for (size_t pos = 0; pos < l.size(); pos += 256) {
@@ -523,26 +846,17 @@ void testRealismFeatures() {
         probe.modes = 1;
         probe.hammerNoise = false;
         voice.start(2, 60, 0.8f, probe);
-        check(voice.mainModeCount() == 1 && voice.twinModeCount() == 0 &&
-                  voice.sympatheticModeCount() == 0,
-              "single-mode piano probes stay single-mode with no twins or sympathetic modes");
-        FeltPianoParams noSympathetic{};
-        noSympathetic.sympatheticLevel = 0.0f;
-        voice.start(3, 60, 0.8f, noSympathetic);
-        check(voice.mainModeCount() == 32 && voice.twinModeCount() == 8 &&
-                  voice.sympatheticModeCount() == 0,
-              "sympatheticLevel = 0 removes sympathetic modes but keeps eight unison twins");
+        check(voice.mainModeCount() == 1 && voice.twinModeCount() == 0,
+              "single-mode piano probes stay single-mode with no twins");
         FeltPianoParams reduced{};
         reduced.modes = 2;
         voice.start(4, 60, 0.8f, reduced);
-        check(voice.mainModeCount() == 2 && voice.twinModeCount() == 5 &&
-                  voice.sympatheticModeCount() == 3,
-              "modes = 2 carries two twins plus three sympathetic modes");
+        check(voice.mainModeCount() == 2 && voice.twinModeCount() == 2,
+              "modes = 2 carries two unison twins");
         reduced.modes = 24;
         voice.start(5, 60, 0.8f, reduced);
-        check(voice.mainModeCount() == 24 && voice.twinModeCount() == 9 &&
-                  voice.sympatheticModeCount() == 3,
-              "modes = 24 caps the partner bank at nine modes");
+        check(voice.mainModeCount() == 24 && voice.twinModeCount() == 6,
+              "modes = 24 carries six unison twins for the fast path");
     }
     {
         MalletVoice soft;
@@ -4000,6 +4314,7 @@ int main(int argc, char** argv) {
     testModalBank();
     testFeltPiano();
     testRealismFeatures();
+    testPianoSustainAndSympatheticBus();
     testPercussionAndPluckBasics();
     testPluckLoopStability();
     testPluckHighRegister();

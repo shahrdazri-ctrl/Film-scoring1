@@ -273,7 +273,7 @@ CueReport renderIntimateCue(const std::string& path) {
     cfg.reverbEnabled = true;
     cfg.reverbWet = 0.18f;
     cfg.width = 0.96f;
-    cfg.outputGain = 1.159f;
+    cfg.outputGain = 1.032f;
     PrototypeEngine engine(cfg);
 
     const double bpm = 72.0;
@@ -425,7 +425,7 @@ CueReport renderTensionCue(const std::string& path) {
     cfg.reverbEnabled = true;
     cfg.reverbWet = 0.15f;
     cfg.width = 1.0f;
-    cfg.outputGain = 1.042f;
+    cfg.outputGain = 1.019f;
     PrototypeEngine engine(cfg);
 
     const double bpm = 104.0;
@@ -680,7 +680,7 @@ CueReport renderActionCue(const std::string& path) {
     cfg.reverbEnabled = true;
     cfg.reverbWet = 0.16f;
     cfg.width = 1.04f;
-    cfg.outputGain = 0.684f;
+    cfg.outputGain = 0.708f;
     PrototypeEngine engine(cfg);
 
     const double bpm = 120.0;

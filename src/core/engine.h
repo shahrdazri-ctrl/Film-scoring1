@@ -118,6 +118,14 @@ public:
     // clamped to [-48, 48]. Applies to active voices of that lane+midi and to
     // new notes on that lane+midi until the note is released.
     void schedulePitchBend(uint64_t frame, int lane, int midi, float semitones);
+    // Piano-only CC64-style sustain pedal event (type 3). While down, piano
+    // note-offs hold the matching voices and the shared sympathetic bus stays
+    // undamped; pedal-up releases all sustained voices and re-engages the bus
+    // damper. Events at the same frame apply in scheduling order.
+    void scheduleSustainPedal(uint64_t frame, bool down);
+    bool sustainPedalDown() const;
+    // Tuning table currently held by the piano instrument's shared bus.
+    TuningTable pianoTuningTable() const;
 
     // Adds rendered stereo audio into outL/outR (which must be zeroed by the
     // caller or hold audio to sum into). Allocates nothing.
@@ -142,7 +150,7 @@ private:
     struct Event {
         uint64_t frame = 0;
         uint64_t order = 0;
-        uint8_t type = 0; // 0 = note-on, 1 = note-off, 2 = pitch bend
+        uint8_t type = 0; // 0 = note-on, 1 = note-off, 2 = pitch bend, 3 = sustain pedal
         uint8_t lane = 0;
         uint8_t midi = 0;
         float velocity = 0.0f; // note velocity; pitch-bend semitones when type == 2

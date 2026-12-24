@@ -104,6 +104,7 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     config_.pluck = initial.pluck;
 
     piano_ = std::make_unique<FeltPianoInstrument>(sr, config_.pianoVoices, config_.piano);
+    piano_->setBusTuningTable(config_.tuning);
     mallet_ = std::make_unique<MalletInstrument>(sr, config_.malletVoices, config_.mallet);
     membrane_ = std::make_unique<MembraneInstrument>(sr, config_.membraneVoices, config_.membrane);
     pluck_ = std::make_unique<PluckedStringInstrument>(sr, config_.pluckVoices, config_.pluck);
@@ -232,6 +233,18 @@ void PrototypeEngine::clearEvents() {
             stack.clear();
         }
     }
+    if (piano_) {
+        piano_->setSustainPedal(false);
+        piano_->allNotesOff(false);
+    }
+}
+
+bool PrototypeEngine::sustainPedalDown() const {
+    return piano_ && piano_->sustainPedalDown();
+}
+
+TuningTable PrototypeEngine::pianoTuningTable() const {
+    return piano_ ? piano_->tuningTable() : config_.tuning;
 }
 
 EnginePreset PrototypeEngine::normalizeEnginePreset(const EnginePreset& preset) const {
@@ -327,6 +340,7 @@ void PrototypeEngine::setTuningTable(TuningTable table) {
     basePreset_.tuning = config_.tuning;
     activePreset_.tuning = config_.tuning;
     retuneActiveVoices();
+    piano_->setBusTuningTable(config_.tuning);
 }
 
 void PrototypeEngine::diagnosticToneNoteOn(double startPhaseRadians, float articulationLevel) {
@@ -381,6 +395,7 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     config_.tuning = newTuning;
     if (newTuning != oldTuning) {
         retuneActiveVoices();
+        piano_->setBusTuningTable(newTuning);
     }
 
     // Push the derived timbres to the instruments without touching basePreset_;
@@ -521,6 +536,18 @@ void PrototypeEngine::schedulePitchBend(uint64_t frame, int lane, int midi, floa
     eventsSorted_ = false;
 }
 
+void PrototypeEngine::scheduleSustainPedal(uint64_t frame, bool down) {
+    Event event;
+    event.frame = frame;
+    event.order = nextOrder_++;
+    event.type = 3;
+    event.lane = static_cast<uint8_t>(kLanePiano);
+    event.midi = 0;
+    event.velocity = down ? 1.0f : 0.0f;
+    events_.push_back(event);
+    eventsSorted_ = false;
+}
+
 void PrototypeEngine::ensureEventsSorted() {
     if (eventsSorted_) {
         return;
@@ -538,6 +565,11 @@ void PrototypeEngine::applyEvent(const Event& event) {
     const int lane = std::clamp(static_cast<int>(event.lane), 0, kLaneCount - 1);
     const int midi = std::clamp(static_cast<int>(event.midi), 0, 127);
     NoteStack& stack = noteStacks_[static_cast<size_t>(lane)][static_cast<size_t>(midi)];
+
+    if (event.type == 3) {
+        piano_->setSustainPedal(event.velocity > 0.5f);
+        return;
+    }
 
     if (event.type == 2) {
         const float semitones = std::isfinite(event.velocity) ? clampf(event.velocity, -48.0f, 48.0f) : 0.0f;

@@ -1823,6 +1823,105 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         "silence": silence_rows,
     }
 
+    # Sustain-pedal and shared-bus probes on the three blended presets.
+    sustain_bus_rows = []
+    for entry in meta.get("sustainBusProbes", []):
+        try:
+            sr_u, up_l, up_r = read_wav(probe_dir / entry["upFile"])
+            sr_d, down_l, down_r = read_wav(probe_dir / entry["downFile"])
+            sr_off, off_l, off_r = read_wav(probe_dir / entry["busOffFile"])
+            sr_on, on_l, on_r = read_wav(probe_dir / entry["busOnFile"])
+            rates_match = sr_u == sr_d == sr_off == sr_on and sr_u > 0
+            sr_use = sr_u if sr_u > 0 else sr_meta
+            s0 = float(entry.get("sustainWindowStart", 0.70))
+            s1 = float(entry.get("sustainWindowEnd", 0.95))
+            b0 = float(entry.get("busWindowStart", 0.10))
+            b1 = float(entry.get("busWindowEnd", 1.40))
+
+            def stereo_window_rms(left, right, start, end):
+                seg_l = slice_s(left, sr_use, start, end)
+                seg_r = slice_s(right, sr_use, start, end)
+                if seg_l.size == 0 or seg_r.size == 0:
+                    return 0.0, 0.0
+                n = min(seg_l.size, seg_r.size)
+                seg_l = seg_l[:n]
+                seg_r = seg_r[:n]
+                value = float(np.sqrt(0.5 * np.mean(seg_l * seg_l + seg_r * seg_r)))
+                return value, n
+
+            up_rms, _ = stereo_window_rms(up_l, up_r, s0, s1)
+            down_rms, _ = stereo_window_rms(down_l, down_r, s0, s1)
+            off_rms, n_off = stereo_window_rms(off_l, off_r, b0, b1)
+            on_rms, n_on = stereo_window_rms(on_l, on_r, b0, b1)
+            n_diff = min(n_off, n_on)
+            if n_diff > 0:
+                ol = slice_s(off_l, sr_use, b0, b1)[:n_diff]
+                orr = slice_s(off_r, sr_use, b0, b1)[:n_diff]
+                nl = slice_s(on_l, sr_use, b0, b1)[:n_diff]
+                nr = slice_s(on_r, sr_use, b0, b1)[:n_diff]
+                diff_rms = float(np.sqrt(0.5 * np.mean((nl - ol) ** 2 + (nr - orr) ** 2)))
+                diff_rel = diff_rms / max(off_rms, 1.0e-12)
+                diff_db = db(diff_rel)
+            else:
+                diff_rms = 0.0
+                diff_rel = 0.0
+                diff_db = -120.0
+            sustain_bonus_db = db(max(down_rms, 1.0e-15)) - db(max(up_rms, 1.0e-15))
+            finite_values = all(
+                math.isfinite(v)
+                for v in (up_rms, down_rms, off_rms, on_rms, diff_rms, diff_rel, diff_db, sustain_bonus_db)
+            )
+            row_pass = bool(
+                rates_match
+                and finite_values
+                and sustain_bonus_db >= 20.0
+                and diff_db >= -40.0
+                and diff_rel < 2.0
+            )
+            sustain_bus_rows.append(
+                {
+                    "presetIndex": int(entry.get("presetIndex", -1)),
+                    "presetName": entry.get("presetName"),
+                    "tuning": entry.get("tuning"),
+                    "sampleRate": int(sr_use),
+                    "sustainUpRmsDb": finite_or_none(db(max(up_rms, 1.0e-15))),
+                    "sustainDownRmsDb": finite_or_none(db(max(down_rms, 1.0e-15))),
+                    "sustainBonusDb": finite_or_none(sustain_bonus_db),
+                    "busOffRmsDb": finite_or_none(db(max(off_rms, 1.0e-15))),
+                    "busOnRmsDb": finite_or_none(db(max(on_rms, 1.0e-15))),
+                    "busDiffRmsDb": finite_or_none(db(max(diff_rms, 1.0e-15))),
+                    "busDiffRelative": finite_or_none(diff_rel),
+                    "busDiffDb": finite_or_none(diff_db),
+                    "pass": row_pass,
+                }
+            )
+        except (OSError, ValueError, KeyError) as exc:
+            sustain_bus_rows.append(
+                {
+                    "presetIndex": int(entry.get("presetIndex", -1)),
+                    "pass": False,
+                    "error": str(exc),
+                }
+            )
+    sustain_bus_ok = bool(
+        len(sustain_bus_rows) == 3
+        and [row.get("presetIndex") for row in sustain_bus_rows] == [0, 1, 2]
+        and all(row.get("pass") for row in sustain_bus_rows)
+    )
+    result["sustainBusChecks"] = {
+        "pass": sustain_bus_ok,
+        "requiredPresetCount": 3,
+        "requiredIndices": [0, 1, 2],
+        "requiredMinSustainBonusDb": 20.0,
+        "requiredMinBusDiffDb": -40.0,
+        "method": (
+            "dry C4 note-off at 0.5 s; sustainBonusDb compares RMS in 0.70-0.95 s with the pedal "
+            "held down (pedal-up at 1.0 s) against no pedal; busDiffRelative and busDiffDb compare "
+            "the pedal-held mix with the same probe rendered with sympatheticLevel = 0 over 0.10-1.40 s"
+        ),
+        "rows": sustain_bus_rows,
+    }
+
     output = clean_for_json(result)
     checks = output["selfChecks"]
     required_checks = (
@@ -1874,6 +1973,8 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         raise SystemExit("Repeat variation check failed")
     if not output["soloChecks"].get("pass"):
         raise SystemExit("Solo preset check failed")
+    if not output["sustainBusChecks"].get("pass"):
+        raise SystemExit("Sustain pedal / shared bus check failed")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # allow_nan=False makes strict JSON a hard requirement.
     text = json.dumps(output, indent=2, allow_nan=False) + "\n"
@@ -1919,6 +2020,7 @@ def analyze_directory(probe_dir: Path, out_path: Path):
         ") Solo presets:",
         output["soloChecks"]["pass"],
     )
+    print("Sustain/bus checks:", output["sustainBusChecks"]["pass"])
     return output
 
 

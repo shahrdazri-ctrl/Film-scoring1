@@ -380,6 +380,11 @@
       {"macroIndex": 6, "macro": "Weight", "value": 1, "startSeconds": 34, "holdSeconds": 0.8, "tailSeconds": 0.15, "velocity": 0.64999998, "midi": 60, "expectedHz": 263.181}
     ]}
   ],
+  "sustainBusProbes": [
+    {"presetIndex": 0, "presetName": "Felt Hall", "tuning": "12-TET", "upFile": "preset0_pedal_up.wav", "downFile": "preset0_pedal_down.wav", "busOffFile": "preset0_bus_off.wav", "busOnFile": "preset0_pedal_down.wav", "midi": 60, "velocity": 0.69999999, "holdSeconds": 0.5, "pedalUpSeconds": 1, "durationSeconds": 1.8, "sustainWindowStart": 0.70, "sustainWindowEnd": 0.95, "busWindowStart": 0.10, "busWindowEnd": 1.40},
+    {"presetIndex": 1, "presetName": "Intimate Felt", "tuning": "12-TET", "upFile": "preset1_pedal_up.wav", "downFile": "preset1_pedal_down.wav", "busOffFile": "preset1_bus_off.wav", "busOnFile": "preset1_pedal_down.wav", "midi": 60, "velocity": 0.69999999, "holdSeconds": 0.5, "pedalUpSeconds": 1, "durationSeconds": 1.8, "sustainWindowStart": 0.70, "sustainWindowEnd": 0.95, "busWindowStart": 0.10, "busWindowEnd": 1.40},
+    {"presetIndex": 2, "presetName": "Bright Meantone", "tuning": "Quarter-comma meantone", "upFile": "preset2_pedal_up.wav", "downFile": "preset2_pedal_down.wav", "busOffFile": "preset2_bus_off.wav", "busOnFile": "preset2_pedal_down.wav", "midi": 60, "velocity": 0.69999999, "holdSeconds": 0.5, "pedalUpSeconds": 1, "durationSeconds": 1.8, "sustainWindowStart": 0.70, "sustainWindowEnd": 0.95, "busWindowStart": 0.10, "busWindowEnd": 1.40}
+  ],
   "repeatProbes": [
     {"probeId": "base", "sampleRate": 48000, "file": "preset0_repeat_notes.wav", "referenceFile": "preset0_repeat_notes_base.wav", "referenceNoteVariation": 0.0, "presetIndex": 0, "presetName": "Felt Hall", "tuning": "12-TET", "lane": "piano", "midi": 72, "velocity": 0.64999998, "holdSeconds": 0.8, "tailSeconds": 0.7, "startSeconds": [0, 1.5, 3]},
     {"probeId": "96k", "sampleRate": 96000, "file": "preset0_repeat_notes_96k.wav", "referenceFile": "preset0_repeat_notes_96k_base.wav", "referenceNoteVariation": 0.0, "presetIndex": 0, "presetName": "Felt Hall", "tuning": "12-TET", "lane": "piano", "midi": 72, "velocity": 0.64999998, "holdSeconds": 0.8, "tailSeconds": 0.7, "startSeconds": [0, 1.5, 3]},

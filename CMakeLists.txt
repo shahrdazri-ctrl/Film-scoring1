@@ -19,6 +19,7 @@ endif()
 
 add_library(filmcore STATIC
   src/core/modal_bank.cpp
+  src/core/sympathetic_bus.cpp
   src/core/felt_piano.cpp
   src/core/percussion.cpp
   src/core/plucked_string.cpp

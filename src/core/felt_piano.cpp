@@ -24,8 +24,6 @@ constexpr BodyResonanceSpec kPianoBodyUpper[] = {
 };
 constexpr int kPianoBodyCount = 6;
 constexpr int kPianoTwinCount = 8;
-constexpr int kPianoSympatheticCount = 3;
-constexpr int kPianoPartnerCount = kPianoTwinCount + kPianoSympatheticCount;
 } // namespace
 
 double FeltPianoVoice::fundamentalT60Design(int midi) {
@@ -49,6 +47,7 @@ void FeltPianoVoice::prepare(double sampleRate) {
     twinBody_.configure(defaultBody, kPianoBodyCount, 0.125f);
     active_ = false;
     releasing_ = false;
+    sustained_ = false;
     hammerActive_ = false;
     twinActive_ = false;
     ghostFadeRemaining_ = 0;
@@ -75,7 +74,6 @@ void FeltPianoVoice::prepare(double sampleRate) {
     noiseDecay_ = 1.0f;
     noiseBrushGain_ = 0.72f;
     noiseThumpGain_ = 0.45f;
-    sympatheticModes_ = 0;
     noiseLp1_ = noiseLp2_ = 0.0f;
     noiseA1_ = noiseA2_ = 0.0f;
     noiseAttackRemaining_ = 0;
@@ -94,6 +92,7 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
                            double pitchRatio) {
     active_ = true;
     releasing_ = false;
+    sustained_ = false;
     hammerActive_ = false;
     twinActive_ = false;
     ghostFadeRemaining_ = 0;
@@ -106,8 +105,6 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     const float bodyMix = clampf(params.bodyMix, 0.0f, 1.0f);
     const double bodyScale = clampd(
         std::isfinite(params.bodyScale) ? static_cast<double>(params.bodyScale) : 1.0, 0.5, 1.5);
-    const double sympatheticLevel = clampd(
-        std::isfinite(params.sympatheticLevel) ? static_cast<double>(params.sympatheticLevel) : 1.0, 0.0, 2.0);
     const double registerPos = clampd((static_cast<double>(midi_) - 36.0) / 60.0, 0.0, 1.0);
     BodyResonanceSpec bodySpecs[kPianoBodyCount];
     BodyResonanceSpec twinBodySpecs[kPianoBodyCount];
@@ -153,16 +150,16 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     const double outputLevel = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0);
 
     const int requested = std::clamp(params.modes, 1, kMaxModalModes);
-    // Full 32+ mode voices carry 8 unison twins plus 3 sympathetic string
-    // modes (11 partner modes); reduced-mode voices carry up to 6 twins plus
-    // 3 sympathetic modes (at most 9 partners) so the low-mode 20-instance
-    // patch keeps its CPU budget without losing the audible beating.
+    // Full 32+ mode voices carry 8 unison twins; reduced-mode voices carry up
+    // to 6 twins (the 6-mode bank takes ModalBank's fast path) so the low-mode
+    // 20-instance patch keeps its CPU budget without losing audible beating.
+    // Sympathetic strings are shared in FeltPianoInstrument's bus.
     const int twinCap = requested >= 32 ? kPianoTwinCount : std::min(6, kPianoTwinCount);
     const int twinCount = requested >= 2 ? std::min(twinCap, requested) : 0;
     ModeSpec specs[kMaxModalModes];
     double weights[kMaxModalModes];
-    ModeSpec twinSpecs[kPianoPartnerCount];
-    double twinWeights[kPianoPartnerCount];
+    ModeSpec twinSpecs[kPianoTwinCount];
+    double twinWeights[kPianoTwinCount];
     int n = 0;
     int tn = 0;
     double sumAbs = 0.0;
@@ -218,29 +215,6 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
             }
         }
     }
-
-    // Quiet sympathetic string modes coupled to the struck note: fifth, octave
-    // and twelfth. They bloom after the attack and decay slower than the
-    // fundamental, adding piano-like sustain without a separate bus.
-    int sympatheticModes = 0;
-    if (requested >= 2 && sympatheticLevel > 1.0e-6) {
-        constexpr double kSympatheticRatios[kPianoSympatheticCount] = {1.5, 2.0, 3.0};
-        const double sympGain = 0.045 * sympatheticLevel * (0.65 + 0.35 * registerPos);
-        for (int s = 0; s < kPianoSympatheticCount && tn < kPianoPartnerCount; ++s) {
-            const double detuneCents = 0.35 + 0.25 * static_cast<double>(s);
-            const double fn = f0 * kSympatheticRatios[s] * std::exp2(detuneCents / 1200.0);
-            if (fn >= 0.45 * sr) {
-                continue;
-            }
-            twinSpecs[tn].frequencyHz = fn;
-            twinSpecs[tn].t60Seconds = std::max(0.05, t60Fund_ * (1.38 - 0.08 * static_cast<double>(s)));
-            twinSpecs[tn].amplitude = 0.0;
-            twinWeights[tn] = sympGain;
-            ++tn;
-            ++sympatheticModes;
-        }
-    }
-    sympatheticModes_ = sympatheticModes;
 
     if (n == 0) {
         specs[0].frequencyHz = std::min(f0, 0.44 * sr);
@@ -348,8 +322,15 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     }
 }
 
+void FeltPianoVoice::markSustained() {
+    if (active_ && ghostFadeRemaining_ == 0 && !releasing_) {
+        sustained_ = true;
+    }
+}
+
 void FeltPianoVoice::release() {
     if (active_ && ghostFadeRemaining_ == 0 && !releasing_) {
+        sustained_ = false;
         releasing_ = true;
         if (releaseNoiseLevel_ > 0.0f) {
             releaseNoiseActive_ = true;
@@ -371,6 +352,7 @@ void FeltPianoVoice::beginFadeOut(int fadeSamples) {
     const int fade = std::max(1, fadeSamples);
     ghostFadeRemaining_ = fade;
     ghostFadeTotal_ = fade;
+    sustained_ = false;
     active_ = true;
 }
 
@@ -550,6 +532,121 @@ void FeltPianoVoice::addSamples(float* left, float* right, int frames) {
                 return;
             }
     }
+}
+
+FeltPianoInstrument::FeltPianoInstrument(double sampleRate, int maxVoices, FeltPianoParams params)
+    : Base(sampleRate, maxVoices, params) {
+    bus_.prepare(this->sampleRate());
+    bus_.setTuningTable(TuningTable::TwelveTet);
+    bus_.setLevel(this->params().sympatheticLevel);
+    bus_.setPedal(false);
+}
+
+void FeltPianoInstrument::prepare(double sampleRate) {
+    Base::prepare(sampleRate);
+    bus_.prepare(this->sampleRate());
+    bus_.setLevel(this->params().sympatheticLevel);
+    bus_.setPedal(false);
+    sustainDown_ = false;
+}
+
+void FeltPianoInstrument::reset() {
+    Base::reset();
+    bus_.reset();
+    bus_.setPedal(false);
+    sustainDown_ = false;
+}
+
+void FeltPianoInstrument::setParams(const FeltPianoParams& params) {
+    Base::setParams(params);
+    bus_.setLevel(this->params().sympatheticLevel);
+}
+
+void FeltPianoInstrument::setBusTuningTable(TuningTable table) {
+    bus_.setTuningTable(table);
+}
+
+void FeltPianoInstrument::setSustainPedal(bool down) {
+    if (sustainDown_ == down) {
+        return;
+    }
+    sustainDown_ = down;
+    bus_.setPedal(down);
+    if (!down) {
+        for (auto& voice : voices_) {
+            if (voice.isActive() && voice.isSustained()) {
+                voice.release();
+            }
+        }
+    }
+}
+
+int FeltPianoInstrument::sustainedVoiceCount() const {
+    int count = 0;
+    for (const auto& voice : voices_) {
+        if (voice.isActive() && voice.isSustained()) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+int FeltPianoInstrument::noteOff(uint64_t noteId) {
+    if (!sustainDown_) {
+        return Base::noteOff(noteId);
+    }
+    int held = 0;
+    for (auto& voice : voices_) {
+        if (voice.isActive() && voice.noteId() == noteId && !voice.isReleasing()) {
+            voice.markSustained();
+            ++held;
+        }
+    }
+    return held;
+}
+
+void FeltPianoInstrument::allNotesOff(bool immediate) {
+    Base::allNotesOff(immediate);
+    if (immediate) {
+        bus_.reset();
+    }
+}
+
+void FeltPianoInstrument::addSamples(float* left, float* right, int frames) {
+    if (frames <= 0) {
+        return;
+    }
+    if (activeVoiceCount() == 0 && activeGhostCount() == 0 && !bus_.isActive()) {
+        return;
+    }
+    if (!bus_.enabled()) {
+        Base::addSamples(left, right, frames);
+        return;
+    }
+    constexpr int kChunk = 256;
+    alignas(32) float dryL[kChunk];
+    alignas(32) float dryR[kChunk];
+    int offset = 0;
+    while (offset < frames) {
+        const int n = std::min(kChunk, frames - offset);
+        for (int i = 0; i < n; ++i) {
+            dryL[i] = 0.0f;
+            dryR[i] = 0.0f;
+        }
+        Base::addSamples(dryL, dryR, n);
+        if (bus_.enabled()) {
+            bus_.addSamples(dryL, dryR, n);
+        }
+        for (int i = 0; i < n; ++i) {
+            left[offset + i] += dryL[i];
+            right[offset + i] += dryR[i];
+        }
+        offset += n;
+    }
+}
+
+std::size_t FeltPianoInstrument::memoryBytes() const {
+    return Base::memoryBytes() + (sizeof(FeltPianoInstrument) - sizeof(Base));
 }
 
 } // namespace proto
