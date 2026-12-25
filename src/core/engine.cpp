@@ -57,6 +57,7 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     config_.malletVoices = std::clamp(config_.malletVoices, 1, 128);
     config_.membraneVoices = std::clamp(config_.membraneVoices, 1, 128);
     config_.pluckVoices = std::clamp(config_.pluckVoices, 1, 128);
+    config_.cinematicVoices = std::clamp(config_.cinematicVoices, 1, 64);
     config_.reverbWet = static_cast<float>(
         clampd(std::isfinite(config_.reverbWet) ? static_cast<double>(config_.reverbWet) : 0.0, 0.0, 2.0));
     config_.outputGain = std::isfinite(config_.outputGain) ? clampf(config_.outputGain, 0.0f, 4.0f) : 1.0f;
@@ -86,6 +87,8 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     initial.mallet = config_.mallet;
     initial.membrane = config_.membrane;
     initial.pluck = config_.pluck;
+    initial.cinematic = config_.cinematic;
+    initial.master = config_.master;
     initial.macros.fill(0.5f);
     initial = normalizeEnginePreset(initial);
     config_.tuning = initial.tuning;
@@ -102,12 +105,17 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     config_.mallet = initial.mallet;
     config_.membrane = initial.membrane;
     config_.pluck = initial.pluck;
+    config_.cinematic = initial.cinematic;
+    config_.master = initial.master;
 
     piano_ = std::make_unique<FeltPianoInstrument>(sr, config_.pianoVoices, config_.piano);
     piano_->setBusTuningTable(config_.tuning);
     mallet_ = std::make_unique<MalletInstrument>(sr, config_.malletVoices, config_.mallet);
     membrane_ = std::make_unique<MembraneInstrument>(sr, config_.membraneVoices, config_.membrane);
     pluck_ = std::make_unique<PluckedStringInstrument>(sr, config_.pluckVoices, config_.pluck);
+    cinematic_ = std::make_unique<CinematicInstrument>(sr, config_.cinematicVoices, config_.cinematic);
+    master_.prepare(sr);
+    master_.setConfig(initial.master);
 
     DiagnosticToneConfig& toneCfg = config_.diagnosticTone;
     toneCfg.frequencyHz = (std::isfinite(toneCfg.frequencyHz) && toneCfg.frequencyHz > 0.0f)
@@ -135,6 +143,7 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     reverb_.setConfig(initial.reverb);
     basePreset_ = initial;
     activePreset_ = initial;
+    cinematicActive_ = initial.cinematic.enabled;
 
     gainRamp_.snap(initial.outputGain);
     wetRamp_.snap(initial.reverbEnabled ? initial.reverbWet : 0.0f);
@@ -194,6 +203,8 @@ void PrototypeEngine::reset() {
     mallet_->reset();
     membrane_->reset();
     pluck_->reset();
+    cinematic_->reset();
+    master_.reset();
     if (tone_) {
         tone_->reset();
     }
@@ -236,6 +247,9 @@ void PrototypeEngine::clearEvents() {
     if (piano_) {
         piano_->setSustainPedal(false);
         piano_->allNotesOff(false);
+    }
+    if (cinematic_) {
+        cinematic_->reset();
     }
 }
 
@@ -319,7 +333,11 @@ void PrototypeEngine::retuneActiveVoices() {
             const double ratio = tuningRatio(config_.tuning, midi) * std::exp2(bend / 12.0);
             switch (lane) {
             case kLanePiano:
-                piano_->setPitchRatioForMidi(midi, ratio);
+                if (cinematicActive_) {
+                    cinematic_->setPitchRatioForMidi(midi, ratio);
+                } else {
+                    piano_->setPitchRatioForMidi(midi, ratio);
+                }
                 break;
             case kLaneMallet:
                 mallet_->setPitchRatioForMidi(midi, ratio);
@@ -432,6 +450,26 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     activePreset_.motionDepth = motionTarget;
     activePreset_.noteVariation = variation;
     activePreset_.lanes = lanes;
+
+    // Cinematic lane and master chain state. Switching the cinematic lane on
+    // or off clears leftover cinematic voices. The master config resets the
+    // chain only when a field actually differs; the five cinematic presets
+    // share one config, so switching between them is seamless.
+    const CinematicParams cinematic = normalizeCinematicParams(preset.cinematic);
+    const MasterChainConfig master = normalizeMasterChain(preset.master);
+    const bool newCinematicActive = cinematic.enabled;
+    if (newCinematicActive != cinematicActive_) {
+        cinematic_->reset();
+        cinematicActive_ = newCinematicActive;
+    }
+    cinematic_->setParams(cinematic);
+    if (!masterChainConfigsEqual(master, master_.config())) {
+        master_.setConfig(master);
+    }
+    config_.cinematic = cinematic;
+    config_.master = master;
+    activePreset_.cinematic = cinematic;
+    activePreset_.master = master;
 
     const double sr = config_.sampleRate;
     int fadeSamples = 0;
@@ -578,7 +616,11 @@ void PrototypeEngine::applyEvent(const Event& event) {
                              std::exp2(static_cast<double>(semitones) / 12.0);
         switch (lane) {
         case kLanePiano:
-            piano_->setPitchRatioForMidi(midi, ratio);
+            if (cinematicActive_) {
+                cinematic_->setPitchRatioForMidi(midi, ratio);
+            } else {
+                piano_->setPitchRatioForMidi(midi, ratio);
+            }
             break;
         case kLaneMallet:
             mallet_->setPitchRatioForMidi(midi, ratio);
@@ -609,7 +651,9 @@ void PrototypeEngine::applyEvent(const Event& event) {
         const float variation = clampNoteVariation(config_.noteVariation);
         switch (lane) {
         case kLanePiano:
-            if (variation > 0.0f) {
+            if (cinematicActive_) {
+                cinematic_->noteOn(noteId, midi, velocity, ratio);
+            } else if (variation > 0.0f) {
                 piano_->noteOnWithParams(noteId, midi, velocity, ratio,
                                          varyFeltPianoParams(config_.piano, variation, noteId, midi));
             } else {
@@ -651,7 +695,11 @@ void PrototypeEngine::applyEvent(const Event& event) {
         }
         switch (lane) {
         case kLanePiano:
-            piano_->noteOff(noteId);
+            if (cinematicActive_) {
+                cinematic_->noteOff(noteId);
+            } else {
+                piano_->noteOff(noteId);
+            }
             break;
         case kLaneMallet:
             mallet_->noteOff(noteId);
@@ -679,7 +727,7 @@ bool PrototypeEngine::laneRampsActive() const {
     return false;
 }
 
-void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
+void PrototypeEngine::renderDryWetChunk(int frames, float* outL, float* outR) {
     if (frames <= 0) {
         return;
     }
@@ -696,7 +744,11 @@ void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
             dryL_[static_cast<size_t>(i)] = 0.0f;
             dryR_[static_cast<size_t>(i)] = 0.0f;
         }
-        piano_->addSamples(dryL_.data(), dryR_.data(), frames);
+        if (cinematicActive_) {
+            cinematic_->addSamples(dryL_.data(), dryR_.data(), frames);
+        } else {
+            piano_->addSamples(dryL_.data(), dryR_.data(), frames);
+        }
         mallet_->addSamples(dryL_.data(), dryR_.data(), frames);
         membrane_->addSamples(dryL_.data(), dryR_.data(), frames);
         pluck_->addSamples(dryL_.data(), dryR_.data(), frames);
@@ -731,7 +783,11 @@ void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
                 sendR_[ui] += r * s;
             }
         };
-        mixLane(static_cast<size_t>(kLanePiano), *piano_);
+        if (cinematicActive_) {
+            mixLane(static_cast<size_t>(kLanePiano), *cinematic_);
+        } else {
+            mixLane(static_cast<size_t>(kLanePiano), *piano_);
+        }
         mixLane(static_cast<size_t>(kLaneMallet), *mallet_);
         mixLane(static_cast<size_t>(kLaneMembrane), *membrane_);
         mixLane(static_cast<size_t>(kLanePluck), *pluck_);
@@ -882,6 +938,31 @@ void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
     }
 }
 
+void PrototypeEngine::renderChunk(int frames, float* outL, float* outR) {
+    if (frames <= 0) {
+        return;
+    }
+    if (!master_.enabled()) {
+        renderDryWetChunk(frames, outL, outR);
+        return;
+    }
+    // Render the dry + wet + master-control mix into scratch first, then run the
+    // master chain and add the mastered audio into the caller's buffers. Audio
+    // already present in the caller's buffers never enters the master chain.
+    for (int i = 0; i < frames; ++i) {
+        const auto ui = static_cast<size_t>(i);
+        mixL_[ui] = 0.0f;
+        mixR_[ui] = 0.0f;
+    }
+    renderDryWetChunk(frames, mixL_.data(), mixR_.data());
+    master_.process(mixL_.data(), mixR_.data(), frames);
+    for (int i = 0; i < frames; ++i) {
+        const auto ui = static_cast<size_t>(i);
+        outL[i] += mixL_[ui];
+        outR[i] += mixR_[ui];
+    }
+}
+
 void PrototypeEngine::renderAdd(float* outL, float* outR, int frames) {
     if (outL == nullptr || outR == nullptr || frames <= 0) {
         return;
@@ -918,7 +999,7 @@ void PrototypeEngine::renderAdd(float* outL, float* outR, int frames) {
 int PrototypeEngine::activeVoiceCount(int lane) const {
     switch (lane) {
     case kLanePiano:
-        return piano_->activeVoiceCount();
+        return cinematicActive_ ? cinematic_->activeVoiceCount() : piano_->activeVoiceCount();
     case kLaneMallet:
         return mallet_->activeVoiceCount();
     case kLaneMembrane:
@@ -933,7 +1014,7 @@ int PrototypeEngine::activeVoiceCount(int lane) const {
 int PrototypeEngine::activeGhostCount(int lane) const {
     switch (lane) {
     case kLanePiano:
-        return piano_->activeGhostCount();
+        return cinematicActive_ ? cinematic_->activeGhostCount() : piano_->activeGhostCount();
     case kLaneMallet:
         return mallet_->activeGhostCount();
     case kLaneMembrane:
@@ -948,7 +1029,7 @@ int PrototypeEngine::activeGhostCount(int lane) const {
 uint64_t PrototypeEngine::stealCount(int lane) const {
     switch (lane) {
     case kLanePiano:
-        return piano_->stealCount();
+        return cinematicActive_ ? cinematic_->stealCount() : piano_->stealCount();
     case kLaneMallet:
         return mallet_->stealCount();
     case kLaneMembrane:
@@ -963,14 +1044,14 @@ uint64_t PrototypeEngine::stealCount(int lane) const {
 std::size_t PrototypeEngine::memoryBytes() const {
     return sizeof(*this) + laneMemoryBytes(kLanePiano) + laneMemoryBytes(kLaneMallet) +
            laneMemoryBytes(kLaneMembrane) + laneMemoryBytes(kLanePluck) +
-           (tone_ ? tone_->memoryBytes() : 0) + reverb_.memoryBytes() +
+           (tone_ ? tone_->memoryBytes() : 0) + reverb_.memoryBytes() + master_.memoryBytes() +
            events_.capacity() * sizeof(Event);
 }
 
 std::size_t PrototypeEngine::laneMemoryBytes(int lane) const {
     switch (lane) {
     case kLanePiano:
-        return piano_->memoryBytes();
+        return piano_->memoryBytes() + (cinematic_ ? cinematic_->memoryBytes() : 0);
     case kLaneMallet:
         return mallet_->memoryBytes();
     case kLaneMembrane:

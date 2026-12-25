@@ -2,7 +2,9 @@
 
 #include "core/fdn16.h"
 #include "core/felt_piano.h"
+#include "core/cinematic.h"
 #include "core/lane.h"
+#include "core/master_chain.h"
 #include "core/percussion.h"
 #include "core/plucked_string.h"
 #include "core/preset.h"
@@ -50,6 +52,11 @@ struct EngineConfig {
     float motionDepth = 0.0f;
     float noteVariation = 0.0f;
     std::array<LaneOptions, kLaneCount> lanes{};
+    // Initial cinematic voice and master chain state. Both are disabled by
+    // default so the legacy engine path is unchanged.
+    CinematicParams cinematic{};
+    MasterChainConfig master{};
+    int cinematicVoices = 16;
     DiagnosticToneConfig diagnosticTone{};
 };
 
@@ -106,6 +113,15 @@ public:
     // Number of audible reverb config swaps applied by preset loads (fade-wet-
     // to-zero swaps, immediate swaps and superseded pending swaps).
     uint64_t reverbConfigSwaps() const { return reverbConfigSwaps_; }
+
+    // True when the active preset routes the primary lane to the cinematic
+    // voice instead of the felt piano.
+    bool cinematicActive() const { return cinematicActive_; }
+    // Output latency in samples introduced by the master limiter (0 when the
+    // master chain is bypassed). Mastered renders are delayed by this amount.
+    int outputLatencySamples() const { return master_.latencySamples(); }
+    const MasterChain& masterChain() const { return master_; }
+    const CinematicInstrument* cinematicInstrument() const { return cinematic_.get(); }
 
     void clearEvents();
 
@@ -230,6 +246,9 @@ private:
 
     void ensureEventsSorted();
     void applyEvent(const Event& event);
+    // Renders dry + wet + width/gain/motion into outL/outR (summing into any
+    // existing content). The master chain is applied by renderChunk.
+    void renderDryWetChunk(int frames, float* outL, float* outR);
     void renderChunk(int frames, float* outL, float* outR);
     EnginePreset normalizeEnginePreset(const EnginePreset& preset) const;
     void applyBasePreset(double fadeSeconds);
@@ -245,8 +264,11 @@ private:
     std::unique_ptr<MalletInstrument> mallet_{};
     std::unique_ptr<MembraneInstrument> membrane_{};
     std::unique_ptr<PluckedStringInstrument> pluck_{};
+    std::unique_ptr<CinematicInstrument> cinematic_{};
     std::unique_ptr<TestToneInstrument> tone_{};
     FdnReverb16 reverb_{};
+    MasterChain master_{};
+    bool cinematicActive_ = false;
     uint64_t toneNoteId_ = 0;
     uint64_t reverbConfigSwaps_ = 0;
 
@@ -280,6 +302,8 @@ private:
     std::array<float, 256> laneR_{};
     std::array<float, 256> sendL_{};
     std::array<float, 256> sendR_{};
+    std::array<float, 256> mixL_{};
+    std::array<float, 256> mixR_{};
 };
 
 } // namespace proto

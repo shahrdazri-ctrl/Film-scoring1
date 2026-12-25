@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import struct
@@ -1148,7 +1149,7 @@ def main():
             "events are engine-level events, not a MIDI/MPE input parser. Control calls are serialized between render blocks on one "
             "thread, so a TSan-clean run does not prove cross-thread safety; TSan binaries need setarch -R in this VM. Allocation "
             "hooks are compiled out under sanitizer builds, so the zero-allocation proof is release-only. The minimal preset layer "
-            "has 3 presets and 7 macros. Real-host xruns cannot be verified in an unpaced offline harness; see cpu_callback_deadlines "
+            "has 12 presets (7 legacy + 5 cinematic) and 7 macros. Real-host xruns cannot be verified in an unpaced offline harness; see cpu_callback_deadlines "
             "and the unrun 30-minute soak. A 52 s dense soak and the stress bursts are reported in measured."
         )
     else:
@@ -1279,7 +1280,7 @@ def main():
     if determinism_status == "PASS":
         det_note += (
             f"Preset recall is sample-identical when the same preset is loaded from different prior histories (hash {preset_hash}), "
-            "and the second release process reproduced the same preset-recall hash. The built preset layer stores 3 presets and 7 macros; "
+            "and the second release process reproduced the same preset-recall hash. The built preset layer stores 12 presets (7 legacy + 5 cinematic) and 7 macros; "
             "a factory preset library, UI and serialization file format are not built."
         )
     elif determinism_status == "PARTIAL":
@@ -1534,7 +1535,7 @@ def main():
             f"PASS (release build): idle memory {memory['rssAfterIdleEngineMb']:.2f} MB (< 250 MB), engine delta "
             f"{memory['idleEngineDeltaMb']:.2f} MB, zero global allocations during a 3 s dense render (allocation hooks are compiled out "
             f"under sanitizer builds, so this proof is release-only), and RSS growth {soak.get('rssGrowthMb', 0.0):.3f} MB over the "
-            f"10,000-note soak (limit +5 MB). Preset load: {preset_load_count} loads of the 3 built presets averaged "
+            f"10,000-note soak (limit +5 MB). Preset load: {preset_load_count} loads across the 12 built presets averaged "
             f"{float(preset_load_mean):.4f} ms (max {float(preset_load_max):.4f} ms), under the {preset_load_limit:.0f} ms limit; this is the "
             "control-thread preset-apply time; the audible gain/wet/width/motion/reverb-config crossfade completes in about 10 ms "
             "of audio, so load-to-settled is well below the 100 ms limit. "
@@ -1558,13 +1559,120 @@ def main():
         memory_measured,
         memory_notes,
     )
+    cinematic_audit = load_optional_json(ART / "cinematic_audit.json")
+    cinematic_probe_path = ART / "cinematic_probe.json"
+    cinematic_probe = load_optional_json(cinematic_probe_path)
+    probe_meta_sha = (
+        hashlib.sha256(cinematic_probe_path.read_bytes()).hexdigest()
+        if cinematic_probe is not None and cinematic_probe_path.is_file()
+        else None
+    )
+    loudness_base = {
+        "demos": demos,
+        "reverbMono": [{"name": r.get("name"), "stereoCorrelation": r.get("stereoCorrelation"), "monoFoldDownLossDb": r.get("monoFoldDownLossDb")} for r in reverb["irs"]],
+    }
+    loudness_status = "NOT RUN"
+    loudness_measured = dict(loudness_base)
+    loudness_notes = "Cinematic audit evidence is missing. Run film_cinematic_probe and tools/audit_cinematic.py before analysis."
+    if cinematic_audit is not None and cinematic_audit.get("generatedBy") == "tools/audit_cinematic.py":
+        raw_gates = cinematic_audit.get("gates", {})
+        if isinstance(raw_gates, dict):
+            audit_gates = raw_gates
+        elif isinstance(raw_gates, list):
+            audit_gates = {g.get("id"): g for g in raw_gates if isinstance(g, dict)}
+        else:
+            audit_gates = {}
+        required = ("probe_integrity", "loudness_matching", "headroom_and_true_peak",
+                    "master_chain_activity", "stereo_and_mono_compatibility")
+        failures = []
+        probe_perf = {
+            int(clip.get("presetIndex", -1)): clip
+            for clip in (cinematic_probe or {}).get("clips", [])
+            if clip.get("kind") == "performance"
+        }
+        audit_fresh = (
+            cinematic_probe is not None
+            and probe_meta_sha is not None
+            and cinematic_audit.get("probeMetaSha256") == probe_meta_sha
+            and cinematic_audit.get("probeGeneratedBy") == cinematic_probe.get("generatedBy")
+            and int(cinematic_audit.get("sampleRate", -1) or -1) == int(cinematic_probe.get("sampleRate", -2) or -2)
+        )
+        if not audit_fresh:
+            failures.append(
+                "cinematic_audit.json does not match the current cinematic_probe.json "
+                "(missing or stale probeMetaSha256/sampleRate); rerun tools/audit_cinematic.py"
+            )
+        else:
+            for pid in range(7, 12):
+                audit_perf = (cinematic_audit.get("presets", {}).get(str(pid), {}) or {}).get("performance", {}) or {}
+                probe_clip = probe_perf.get(pid, {})
+                if audit_perf.get("file") != probe_clip.get("file") or audit_perf.get("frames") != probe_clip.get("frames"):
+                    failures.append(
+                        f"preset {pid}: audit performance file/frames do not match the current probe metadata"
+                    )
+        audit_ok = bool(cinematic_audit.get("passed")) and all(
+            g in audit_gates and audit_gates[g].get("pass") is True for g in required
+        ) and int(cinematic_audit.get("gatesPassed", -1)) == int(cinematic_audit.get("gateCount", -2)) and audit_fresh
+        for gate_id in required:
+            gate = audit_gates.get(gate_id, {})
+            if gate.get("pass") is not True:
+                failures.extend(f"{gate_id}: {item}" for item in gate.get("failures", ["missing or failed gate"]))
+        loudness_metrics = audit_gates.get("loudness_matching", {}).get("metrics", {})
+        headroom_presets = audit_gates.get("headroom_and_true_peak", {}).get("metrics", {}).get("presets", {})
+        stereo_presets = audit_gates.get("stereo_and_mono_compatibility", {}).get("metrics", {}).get("presets", {})
+        chain_metrics = audit_gates.get("master_chain_activity", {}).get("metrics", {})
+        loudness_measured.update({
+            "sourceFile": "artifacts/prototype/cinematic_audit.json",
+            "scope": "cinematic factory presets 7-11 through the shared master chain; legacy presets 0-6 bypass the master chain",
+            "auditPassed": bool(cinematic_audit.get("passed")),
+            "auditFresh": audit_fresh,
+            "probeMetaSha256": probe_meta_sha,
+            "gateCount": cinematic_audit.get("gateCount"),
+            "gatesPassed": cinematic_audit.get("gatesPassed"),
+            "medianLufs": loudness_metrics.get("medianLufs"),
+            "presetLufs": loudness_metrics.get("presetLufs"),
+            "maxAbsDeviationLu": loudness_metrics.get("maxAbsDeviationLu"),
+            "loudnessLimitLu": loudness_metrics.get("limitLu"),
+            "defaultSamplePeakDbfs": {k: v.get("defaultSamplePeakDbfs") for k, v in headroom_presets.items()},
+            "defaultTruePeak8xDbfs": {k: v.get("defaultTruePeak8xDbfs") for k, v in headroom_presets.items()},
+            "pushedTruePeak8xDbfs": {k: v.get("pushedTruePeak8xDbfs") for k, v in headroom_presets.items()},
+            "stereoCorrelation": {k: v.get("correlation") for k, v in stereo_presets.items()},
+            "foldDownLossDb": {k: v.get("foldDownLossDb") for k, v in stereo_presets.items()},
+            "subSideToMidDb": {k: v.get("subSideMidRatioDb") for k, v in stereo_presets.items()},
+            "masterLatencySamples": chain_metrics.get("latencySamples"),
+            "pushedLimiterReductionDb": chain_metrics.get("pushedLimiterReductionDb"),
+            "pushedCompressorReductionDb": chain_metrics.get("pushedCompressorReductionDb"),
+            "auditFailures": failures,
+        })
+        if audit_ok:
+            loudness_status = "PARTIAL"
+            worst_tp = max(v.get("pushedTruePeak8xDbfs", -999.0) for v in headroom_presets.values())
+            loudness_notes = (
+                "PARTIAL: the five cinematic factory presets 7-11 with the shared master chain pass every per-preset "
+                f"objective check in artifacts/prototype/cinematic_audit.json ({cinematic_audit.get('gatesPassed')}/"
+                f"{cinematic_audit.get('gateCount')} gates): integrated loudness median "
+                f"{float(loudness_metrics.get('medianLufs', float('nan'))):.2f} LUFS with worst offset "
+                f"{float(loudness_metrics.get('maxAbsDeviationLu', float('nan'))):.2f} LU (limit 1.5 LU); pushed 8x true peak "
+                f"worst {worst_tp:.2f} dBTP (limit <= -1.0 dBTP); limiter and compressor active under push; mono-bass crossover "
+                "measured as sub side/mid <= -15 dB; stereo correlation >= 0.5 and fold-down loss <= 3 dB on all five. "
+                "Remaining scope gap: legacy factory presets 0-6 stay intentionally unmastered for bit-exact legacy renders, "
+                "so 'all factory presets' is not literally covered. This objective gate does not replace listening tests; "
+                "no human listener forms exist yet (docs/listening-protocol.md)."
+            )
+        else:
+            loudness_status = "FAIL"
+            loudness_notes = (
+                "Cinematic audit evidence is present but does not pass the required loudness/headroom/mono/master gates: "
+                + ("; ".join(failures) if failures else "auditPassed is false or gate totals disagree")
+                + ". See artifacts/prototype/cinematic_audit.json."
+            )
     add(
         "loudness_and_mono",
         "Loudness and mono",
-        "NOT APPLICABLE",
+        loudness_status,
         "ITU-R BS.1770/EBU R128 loudness of all factory presets within +/-1.5 LU of median; limiter ceiling <= -1 dBTP; sub below 120 Hz mono; pad fold-down loss <= 3 dB and correlation >= 0.5",
-        {"demos": demos, "reverbMono": [{"name": r.get("name"), "stereoCorrelation": r.get("stereoCorrelation"), "monoFoldDownLossDb": r.get("monoFoldDownLossDb")} for r in reverb["irs"]]},
-        "No factory preset library, master limiter or sub-summing bus exists yet, so the release gate is out of scope. Demo/reverb peak, RMS and stereo statistics are informational only.",
+        loudness_measured,
+        loudness_notes,
     )
 
     # Extra prototype sanity checks (not blueprint release gates).
@@ -1629,7 +1737,7 @@ def main():
 
     output = {
         "generatedBy": "tools/analyze_prototype.py",
-        "scope": "6-8 week feasibility prototype: felt piano, mallet, membrane, waveguide pluck, 16-line FDN reverb, offline engine/harness",
+        "scope": "6-8 week feasibility prototype plus cinematic expansion: felt piano, mallet, membrane, waveguide pluck, shared sympathetic bus, five cinematic presets, master chain, FDN reverb, listening pack and offline engine/harness",
         "counts": counts,
         "gates": gates,
         "measurements": {

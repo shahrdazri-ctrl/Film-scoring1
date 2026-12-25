@@ -1,8 +1,10 @@
 #pragma once
 
+#include "core/cinematic.h"
 #include "core/fdn16.h"
 #include "core/felt_piano.h"
 #include "core/lane.h"
+#include "core/master_chain.h"
 #include "core/percussion.h"
 #include "core/plucked_string.h"
 #include "core/tuning.h"
@@ -26,10 +28,15 @@ enum class MacroId : int {
 };
 
 inline constexpr int kMacroCount = 7;
-// Presets 0..2 are the original four-lane blends; presets 3..kPresetCount-1
-// are solo presets that enable exactly one lane.
-inline constexpr int kPresetCount = 7;
+// Presets 0..2 are the original four-lane blends; presets 3..6 are legacy solo
+// presets; presets 7..11 are the five cinematic sound-design presets, which
+// route the cinematic voice through the enabled primary lane with the master
+// output chain active.
+inline constexpr int kPresetCount = 12;
+inline constexpr int kLegacyPresetCount = 7;
 inline constexpr int kBlendedPresetCount = 3;
+inline constexpr int kCinematicPresetStart = 7;
+inline constexpr int kCinematicPresetCount = kPresetCount - kCinematicPresetStart;
 
 constexpr float kMinVelocityExponent = 0.25f;
 constexpr float kMaxVelocityExponent = 4.0f;
@@ -73,6 +80,12 @@ struct EnginePreset {
     MalletParams mallet{};
     MembraneParams membrane{};
     PluckedStringParams pluck{};
+    // Cinematic lane: disabled for presets 0-6, enabled and routed through the
+    // primary (piano) lane for presets 7-11.
+    CinematicParams cinematic{};
+    // Master output chain: bypassed for presets 0-6 so their renders stay
+    // bit-exact; enabled for presets 7-11.
+    MasterChainConfig master{};
     std::array<float, kMacroCount> macros{0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f}; // 0..1; 0.5 = neutral
 };
 
@@ -87,6 +100,8 @@ struct PresetInfo {
     const char* spaceSubtitle = "";
     const char* tuningCaveat = "";
     const char* keyGuidance = "";
+    const char* family = "";
+    const char* articulation = "";
 };
 
 // Human-readable preset name. presetIndex is clamped to [0, kPresetCount-1].

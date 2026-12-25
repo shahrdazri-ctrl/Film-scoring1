@@ -13,7 +13,7 @@
     {"key": "action", "title": "Action", "file": "cue_action.wav", "description": "Thirty-six-bar action cue in D minor: plucked sixteenth-note pulse, membrane groove, mallet accents and rhythmic felt-piano chords and melody that build through B-flat, F, C, G minor and A7 to a final D minor hit.", "instruments": "felt piano, mallet, membrane, plucked waveguide, FDN Plate reverb", "durationSeconds": 72.45, "peak": 0.46775153, "rms": 0.056216829, "notes": 1591, "tempoBpm": 120, "reverb": "plate", "reverbWet": 0.16}
   ],
   "reverbIRs": [
-    {"name": "room", "file": "reverb_room_ir.wav", "rt60Config": 0.62, "durationSeconds": 4, "peak": 0.10170775, "tailPeakLastSecond": 4.1956295e-17},
+    {"name": "room", "file": "reverb_room_ir.wav", "rt60Config": 0.62, "durationSeconds": 4, "peak": 0.10170775, "tailPeakLastSecond": 4.1956288e-17},
     {"name": "plate", "file": "reverb_plate_ir.wav", "rt60Config": 1.55, "durationSeconds": 6.5, "peak": 0.060274914, "tailPeakLastSecond": 2.7294562e-13},
     {"name": "hall", "file": "reverb_hall_ir.wav", "rt60Config": 2.7, "durationSeconds": 9, "peak": 0.057515085, "tailPeakLastSecond": 9.2103313e-12}
   ],

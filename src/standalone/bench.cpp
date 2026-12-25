@@ -296,6 +296,38 @@ BenchResult runWholeInstanceCase(const std::string& name, int pianoVoices, int p
     return result;
 }
 
+BenchResult runCinematicCase(const std::string& name, int presetIndex, int voices, int buffer,
+                             double timedSeconds) {
+    EngineConfig cfg;
+    cfg.sampleRate = kSr;
+    PrototypeEngine engine(cfg);
+    engine.applyPreset(makePreset(presetIndex));
+    for (int i = 0; i < voices; ++i) {
+        engine.scheduleNoteOn(0, kLanePiano, 36 + (i % 24), 0.8f);
+    }
+    warmupEngine(engine, kSr, buffer, 0.15);
+    const TimedStats stats = timeEngine(engine, kSr, buffer, timedSeconds);
+
+    BenchResult result;
+    result.name = name;
+    result.category = "cinematic";
+    result.detail = std::string("1 x preset ") + std::to_string(presetIndex) + " " + presetName(presetIndex) +
+                    "; cinematic voice + shared master chain";
+    result.sampleRate = kSr;
+    result.bufferSize = buffer;
+    result.audioSeconds = timedSeconds;
+    result.voices = voices;
+    result.instances = 1;
+    result.activeVoicesAtEnd = engine.activeVoiceCount(kLanePiano) + engine.activeVoiceCount(kLaneMallet) +
+                               engine.activeVoiceCount(kLaneMembrane) + engine.activeVoiceCount(kLanePluck);
+    result.steals = engine.stealCount(kLanePiano) + engine.stealCount(kLaneMallet) +
+                    engine.stealCount(kLaneMembrane) + engine.stealCount(kLanePluck);
+    result.hasCpuTarget = false;
+    result.cpuTargetPercent = 0.0;
+    fillStats(result, stats, timedSeconds);
+    return result;
+}
+
 BenchResult runReverbCase(const std::string& name, const ReverbConfig& reverbConfig, double sampleRate,
                           int buffer, double timedSeconds, bool hasTarget, double targetPercent) {
     std::vector<float> inputL(1024, 0.0f);
@@ -385,6 +417,7 @@ struct TwentyConfig {
     int pianoModes = 24;
     bool hasCpuTarget = true;
     std::string detail;
+    int cinematicPreset = -1; // >= 7 selects a cinematic preset on lane 0
 };
 
 // One 20-instance scenario: all 20 engines process the same 0.8 s audio window
@@ -414,6 +447,18 @@ BenchResult runTwentyInstancesCase(const TwentyConfig& c) {
     std::vector<std::unique_ptr<PrototypeEngine>> engines;
     engines.reserve(kInstances);
     for (int n = 0; n < kInstances; ++n) {
+        if (c.cinematicPreset >= 0) {
+            EngineConfig cinematicCfg;
+            cinematicCfg.sampleRate = kSr;
+            engines.push_back(std::make_unique<PrototypeEngine>(cinematicCfg));
+            PrototypeEngine& engine = *engines.back();
+            engine.applyPreset(makePreset(c.cinematicPreset));
+            for (int i = 0; i < pianoVoices; ++i) {
+                engine.scheduleNoteOn(0, kLanePiano, 36 + (i % 24), 0.8f);
+            }
+            warmupEngine(engine, kSr, kBuffer, kWarmupSeconds);
+            continue;
+        }
         engines.push_back(std::make_unique<PrototypeEngine>(cfg));
         PrototypeEngine& engine = *engines.back();
         for (int i = 0; i < pianoVoices; ++i) {
@@ -567,6 +612,18 @@ std::vector<std::unique_ptr<PrototypeEngine>> makeProfileEngines(const TwentyCon
     std::vector<std::unique_ptr<PrototypeEngine>> engines;
     engines.reserve(kInstances);
     for (int n = 0; n < kInstances; ++n) {
+        if (c.cinematicPreset >= 0) {
+            EngineConfig cinematicCfg;
+            cinematicCfg.sampleRate = kSr;
+            engines.push_back(std::make_unique<PrototypeEngine>(cinematicCfg));
+            PrototypeEngine& engine = *engines.back();
+            engine.applyPreset(makePreset(c.cinematicPreset));
+            for (int i = 0; i < c.pianoVoices; ++i) {
+                engine.scheduleNoteOn(0, kLanePiano, 36 + (i % 24), 0.8f);
+            }
+            warmupEngine(engine, kSr, kBuffer, 0.15);
+            continue;
+        }
         engines.push_back(std::make_unique<PrototypeEngine>(cfg));
         PrototypeEngine& engine = *engines.back();
         if (activeLane == -1 || activeLane == 0) {
@@ -772,6 +829,17 @@ int runBench(const std::string& outFile) {
     results.push_back(runWholeInstanceCase("whole_subset_64p16p_b128", 64, 16, 128, 1.5, true, 60.0));
     results.push_back(runWholeInstanceCase("whole_subset_96p16p_b128", 96, 16, 128, 1.5, true, 60.0));
 
+    // Cinematic presets 7-11: procedural voice + shared master chain. The
+    // sustained Drone preset carries the 16-voice single-instance row and the
+    // 20-instance host-block row; all five presets get an 8-voice row.
+    const char* cinematicSlugs[5] = {"black_tide", "suspended_floor", "ascent_engine", "passing_front", "monolith_fall"};
+    for (int offset = 0; offset < 5; ++offset) {
+        const int presetIndex = 7 + offset;
+        results.push_back(runCinematicCase(std::string("cinematic_") + cinematicSlugs[offset] + "_8v_b128",
+                                           presetIndex, 8, 128, 2.0));
+    }
+    results.push_back(runCinematicCase("cinematic_black_tide_16v_b128", 7, 16, 128, 2.0));
+
     // 20 instances at 256 samples: a realistic dense-cue preset per instance
     // (42 voices) is the target; the former 56-voice fleet stays as a stress
     // comparison row (informational).
@@ -781,8 +849,12 @@ int runBench(const std::string& outFile) {
     const TwentyConfig stressTwenty{
         "twenty_instances_56v_stress_b256", 32, 8, 32, false,
         "Stress comparison: 20 x (32 piano @ 32 modes + 8 mallet + 8 membrane + 8 pluck + Hall); 56 voices/instance, 1120 active voices"};
+    const TwentyConfig cinematicTwenty{
+        "cinematic_twenty_instances_b256", 16, 0, 24, false,
+        "20 x preset 7 Black Tide (Drone), 16 held voices/instance through the cinematic voice and shared master chain; 320 active voices", 7};
     results.push_back(runTwentyInstancesCase(targetTwenty));
     results.push_back(runTwentyInstancesCase(stressTwenty));
+    results.push_back(runTwentyInstancesCase(cinematicTwenty));
 
     std::error_code ec;
     const std::filesystem::path path(outFile);
@@ -921,6 +993,10 @@ int runProfile(const std::string& outFile) {
                   << jsonNumber(stats.p999CallbackUs, 1) << " us  misses " << stats.cpuTimeDeadlineMisses << "/"
                   << stats.callbacks << "  rtf " << jsonNumber(stats.realtimeFactor, 3) << "\n";
     };
+    const TwentyConfig cinematic{
+        "cinematic_twenty_instances_b256", 16, 0, 24, false,
+        "20 x preset 7 Black Tide (Drone), 16 held voices/instance through the cinematic voice and shared master chain; 320 active voices", 7};
+    addScenario("interleaved_cinematic_black_tide_16v", "interleaved", cinematic, -1);
     addScenario("interleaved_target_42v_24m_hall", "interleaved", target, -1);
     addScenario("pooled_target_42v_24m_hall", "pooled", target, -1);
     addScenario("interleaved_stress_56v_32m_hall", "interleaved", stress, -1);
@@ -1014,6 +1090,7 @@ int runProfile(const std::string& outFile) {
             << ", \"detail\": " << jsonString(detail)
             << ", \"instances\": 20"
             << ", \"voicesPerInstance\": " << voices
+            << ", \"cinematicPreset\": " << s.config.cinematicPreset
             << ", \"pianoVoices\": " << s.config.pianoVoices
             << ", \"pianoModes\": " << s.config.pianoModes
             << ", \"percVoicesEach\": " << s.config.percVoices

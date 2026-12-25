@@ -149,8 +149,18 @@ const char* presetName(int presetIndex) {
         return "Solo Mallet";
     case 5:
         return "Solo Drum";
-    default:
+    case 6:
         return "Solo Pluck";
+    case 7:
+        return "Black Tide";
+    case 8:
+        return "Suspended Floor";
+    case 9:
+        return "Ascent Engine";
+    case 10:
+        return "Passing Front";
+    default:
+        return "Monolith Fall";
     }
 }
 
@@ -168,6 +178,8 @@ PresetInfo presetInfo(int presetIndex) {
         info.spaceSubtitle = "Hall";
         info.tuningCaveat = "12-TET at A4 = 440 Hz.";
         info.keyGuidance = "All keys.";
+        info.family = "Acoustic-adjacent";
+        info.articulation = "Sustained, Struck, Pluck";
         break;
     case 1:
         info.id = 1;
@@ -180,6 +192,8 @@ PresetInfo presetInfo(int presetIndex) {
         info.spaceSubtitle = "Room";
         info.tuningCaveat = "12-TET at A4 = 440 Hz.";
         info.keyGuidance = "All keys.";
+        info.family = "Acoustic-adjacent";
+        info.articulation = "Sustained, Struck, Pluck";
         break;
     case 2:
         info.id = 2;
@@ -194,6 +208,8 @@ PresetInfo presetInfo(int presetIndex) {
             "Quarter-comma meantone at A4 = 440 Hz. Major thirds are pure near the central keys; "
             "the G#-Eb wolf fifth (737.64 cents) makes Ab/Db-type keys unsuitable.";
         info.keyGuidance = "Use central keys; avoid Ab/Db-type keys.";
+        info.family = "Acoustic-adjacent";
+        info.articulation = "Sustained, Struck, Pluck";
         break;
     case 3:
         info.id = 3;
@@ -206,6 +222,8 @@ PresetInfo presetInfo(int presetIndex) {
         info.spaceSubtitle = "Hall";
         info.tuningCaveat = "12-TET at A4 = 440 Hz.";
         info.keyGuidance = "All keys.";
+        info.family = "Acoustic-adjacent";
+        info.articulation = "Sustained, Struck, Pluck";
         break;
     case 4:
         info.id = 4;
@@ -217,6 +235,8 @@ PresetInfo presetInfo(int presetIndex) {
         info.spaceSubtitle = "Room";
         info.tuningCaveat = "12-TET at A4 = 440 Hz.";
         info.keyGuidance = "All keys.";
+        info.family = "Acoustic-adjacent";
+        info.articulation = "Sustained, Struck, Pluck";
         break;
     case 5:
         info.id = 5;
@@ -228,8 +248,10 @@ PresetInfo presetInfo(int presetIndex) {
         info.spaceSubtitle = "Room";
         info.tuningCaveat = "12-TET at A4 = 440 Hz.";
         info.keyGuidance = "All keys.";
+        info.family = "Acoustic-adjacent";
+        info.articulation = "Sustained, Struck, Pluck";
         break;
-    default:
+    case 6:
         info.id = 6;
         info.name = "Solo Pluck";
         info.role = "Solo plucked string";
@@ -239,6 +261,78 @@ PresetInfo presetInfo(int presetIndex) {
         info.spaceSubtitle = "Room";
         info.tuningCaveat = "12-TET at A4 = 440 Hz.";
         info.keyGuidance = "All keys.";
+        info.family = "Acoustic-adjacent";
+        info.articulation = "Sustained, Struck, Pluck";
+        break;
+    case 7:
+        info.id = 7;
+        info.name = "Black Tide";
+        info.role = "Evolving dark drone bed";
+        info.description =
+            "Low evolving drone with slowly detuned band-limited saws, a mono sub, a centred "
+            "fundamental, octave/fifth colour and slow filtered air; procedural Hall, master chain on.";
+        info.space = "Hall";
+        info.spaceSubtitle = "Hall - dark drone bed";
+        info.tuningCaveat = "12-TET at A4 = 440 Hz.";
+        info.keyGuidance = "Low register (about C1-C3); tracks pitch.";
+        info.family = "Hybrid/Noise";
+        info.articulation = "Sustained";
+        break;
+    case 8:
+        info.id = 8;
+        info.name = "Suspended Floor";
+        info.role = "Suspenseful tension bed with pulse";
+        info.description =
+            "Tension bed: low drone, minor-second and tritone partial clusters, an air band and a "
+            "tempo-synced metallic pulse (2 Hz default); procedural Hall, master chain on.";
+        info.space = "Hall";
+        info.spaceSubtitle = "Hall - tension bed and pulse";
+        info.tuningCaveat = "12-TET at A4 = 440 Hz.";
+        info.keyGuidance = "Low and low-mid keys; each held note layers a cluster.";
+        info.family = "Hybrid/Noise";
+        info.articulation = "Sustained, Sequenced";
+        break;
+    case 9:
+        info.id = 9;
+        info.name = "Ascent Engine";
+        info.role = "Tonal/noise riser";
+        info.description =
+            "Riser: detuned saw cluster rising one octave into an opening filter, band-pass noise "
+            "sweeping from 160 Hz toward 9.5 kHz, widening image and a small sub lift; hold to rise.";
+        info.space = "Hall";
+        info.spaceSubtitle = "Hall - riser";
+        info.tuningCaveat = "12-TET at A4 = 440 Hz.";
+        info.keyGuidance = "Hold a low-mid note; an 8 s hold completes the rise, release drops the tail.";
+        info.family = "Hybrid/Noise";
+        info.articulation = "Swell, Transition";
+        break;
+    case 10:
+        info.id = 10;
+        info.name = "Passing Front";
+        info.role = "Stereo transition whoosh";
+        info.description =
+            "Stereo whoosh: three parallel band-pass noise paths sweep up and back with a pan travel "
+            "from left to right, plus a quiet gliding tonal layer; each note triggers one pass.";
+        info.space = "Plate";
+        info.spaceSubtitle = "Plate - transition whoosh";
+        info.tuningCaveat = "12-TET at A4 = 440 Hz.";
+        info.keyGuidance = "Any key; lower notes put the sweep centre lower. Each note is a 2.8 s pass.";
+        info.family = "Hybrid/Noise";
+        info.articulation = "One-shot, Transition";
+        break;
+    default:
+        info.id = 11;
+        info.name = "Monolith Fall";
+        info.role = "Layered trailer impact with sub drop";
+        info.description =
+            "Trailer impact: aligned mono sub drop, low-mid growl, eight-mode inharmonic metal cluster, "
+            "filtered noise transient and air tail; each low note is a complete 5 s hit.";
+        info.space = "Hall";
+        info.spaceSubtitle = "Hall - layered impact";
+        info.tuningCaveat = "12-TET at A4 = 440 Hz.";
+        info.keyGuidance = "Low register (about C1-C2); each note triggers a complete hit and rings out.";
+        info.family = "Hybrid/Noise";
+        info.articulation = "One-shot, Impact";
         break;
     }
     return info;
@@ -255,6 +349,192 @@ EnginePreset makePreset(int presetIndex) {
     // Neutral lane defaults; each preset sets its own trims below.
     for (LaneOptions& lane : preset.lanes) {
         lane = LaneOptions{};
+    }
+
+    if (index >= kCinematicPresetStart) {
+        // Cinematic presets 7..11. They share one master-chain setting so
+        // switching between them does not reconfigure or reset the shared
+        // output stage. The cinematic voice is routed through lane 0 only.
+        preset = makePreset(0);
+        preset.id = index;
+        preset.reverbEnabled = true;
+        preset.tuning = TuningTable::TwelveTet;
+        preset.velocityCurve.exponent = 1.0f;
+        preset.noteVariation = 0.30f;
+        preset.lanes = {{{true, 1.00f, 1.0f}, {false, 1.0f, 1.0f}, {false, 1.0f, 1.0f}, {false, 1.0f, 1.0f}}};
+
+        MasterChainConfig master;
+        master.enabled = true;
+        master.highPassHz = 24.0f;
+        master.lowShelfHz = 110.0f;
+        master.lowShelfGainDb = 1.5f;
+        master.midHz = 330.0f;
+        master.midQ = 0.9f;
+        master.midGainDb = -1.5f;
+        master.highShelfHz = 9000.0f;
+        master.highShelfGainDb = 0.5f;
+        master.compressorEnabled = true;
+        master.compressorThresholdDb = -14.0f;
+        master.compressorRatio = 2.0f;
+        master.compressorAttackMs = 30.0f;
+        master.compressorReleaseMs = 200.0f;
+        master.compressorKneeDb = 6.0f;
+        master.compressorMakeupDb = 2.0f;
+        master.monoBassEnabled = true;
+        master.monoBassHz = 160.0f;
+        master.limiterEnabled = true;
+        master.limiterCeilingDb = -1.0f;
+        master.limiterLookaheadMs = 2.5f;
+        master.limiterReleaseMs = 90.0f;
+        master.outputTrimDb = 0.0f;
+        preset.master = master;
+
+        CinematicParams& c = preset.cinematic;
+        c.enabled = true;
+        c.attackSeconds = 1.0f;
+        c.releaseSeconds = 1.4f;
+        c.durationSeconds = 6.0f;
+        c.rateHz = 1.0f;
+        c.clusterSemitones = 0.0f;
+        c.detuneCents = 10.0f;
+        c.pitchStartSemitones = 0.0f;
+        c.pitchEndSemitones = 12.0f;
+        c.sweepStartHz = 180.0f;
+        c.sweepEndHz = 8000.0f;
+        c.formantHz = 850.0f;
+        c.panTravel = 0.0f;
+
+        switch (index) {
+        case 7: // Black Tide: evolving dark drone bed.
+            preset.reverb = makeHallConfig();
+            preset.reverbWet = 0.28f;
+            preset.outputGain = 0.38f;
+            preset.width = 0.95f;
+            c.mode = CinematicMode::Drone;
+            c.outputLevel = 0.55f;
+            c.brightness = 0.62f;
+            c.motion = 0.55f;
+            c.noiseMix = 0.34f;
+            c.subMix = 0.28f;
+            c.metallicMix = 0.0f;
+            c.drive = 0.24f;
+            c.width = 0.90f;
+            c.attackSeconds = 1.6f;
+            c.releaseSeconds = 2.4f;
+            c.durationSeconds = 6.0f;
+            c.rateHz = 0.8f;
+            c.clusterSemitones = 0.0f;
+            c.detuneCents = 11.0f;
+            c.sweepStartHz = 140.0f;
+            c.sweepEndHz = 1800.0f;
+            break;
+        case 8: // Suspended Floor: tension bed with tempo-synced pulse.
+            preset.reverb = makeHallConfig();
+            preset.reverbWet = 0.24f;
+            preset.outputGain = 0.443f;
+            preset.width = 0.95f;
+            c.mode = CinematicMode::Tension;
+            c.outputLevel = 0.52f;
+            c.brightness = 0.72f;
+            c.motion = 0.48f;
+            c.noiseMix = 0.45f;
+            c.subMix = 0.16f;
+            c.metallicMix = 0.72f;
+            c.drive = 0.18f;
+            c.width = 0.90f;
+            c.attackSeconds = 0.8f;
+            c.releaseSeconds = 1.1f;
+            c.durationSeconds = 5.0f;
+            c.rateHz = 2.0f;
+            c.clusterSemitones = 1.0f;
+            c.detuneCents = 9.0f;
+            c.sweepStartHz = 520.0f;
+            c.sweepEndHz = 3600.0f;
+            c.formantHz = 1100.0f;
+            break;
+        case 9: // Ascent Engine: tonal/noise riser.
+            preset.reverb = makeHallConfig();
+            preset.reverbWet = 0.22f;
+            preset.outputGain = 0.40f;
+            preset.width = 0.90f;
+            preset.velocityCurve.exponent = 0.90f;
+            c.mode = CinematicMode::Riser;
+            c.outputLevel = 0.50f;
+            c.brightness = 0.60f;
+            c.motion = 0.45f;
+            c.noiseMix = 0.55f;
+            c.subMix = 0.18f;
+            c.metallicMix = 0.0f;
+            c.drive = 0.20f;
+            c.width = 0.85f;
+            c.attackSeconds = 0.20f;
+            c.releaseSeconds = 0.90f;
+            c.durationSeconds = 8.0f;
+            c.rateHz = 2.0f;
+            c.clusterSemitones = 0.0f;
+            c.detuneCents = 18.0f;
+            c.pitchStartSemitones = 0.0f;
+            c.pitchEndSemitones = 12.0f;
+            c.sweepStartHz = 160.0f;
+            c.sweepEndHz = 9500.0f;
+            break;
+        case 10: // Passing Front: pan-travelling transition whoosh.
+            preset.reverb = makePlateConfig();
+            preset.reverbWet = 0.18f;
+            preset.outputGain = 0.58f;
+            preset.width = 1.00f;
+            c.mode = CinematicMode::Whoosh;
+            c.outputLevel = 0.35f;
+            c.brightness = 0.50f;
+            c.motion = 0.35f;
+            c.noiseMix = 0.82f;
+            c.subMix = 0.05f;
+            c.metallicMix = 0.0f;
+            c.drive = 0.10f;
+            c.width = 1.00f;
+            c.attackSeconds = 0.05f;
+            c.releaseSeconds = 0.25f;
+            c.durationSeconds = 2.8f;
+            c.rateHz = 1.0f;
+            c.clusterSemitones = 0.0f;
+            c.detuneCents = 0.0f;
+            c.pitchStartSemitones = 0.0f;
+            c.pitchEndSemitones = 0.0f;
+            c.sweepStartHz = 180.0f;
+            c.sweepEndHz = 5600.0f;
+            c.formantHz = 1000.0f;
+            c.panTravel = 1.0f;
+            break;
+        default: // 11: Monolith Fall: layered trailer impact.
+            preset.reverb = makeHallConfig();
+            preset.reverbWet = 0.22f;
+            preset.outputGain = 0.64f;
+            preset.width = 0.90f;
+            preset.velocityCurve.exponent = 0.90f;
+            c.mode = CinematicMode::Impact;
+            c.outputLevel = 0.55f;
+            c.brightness = 0.68f;
+            c.motion = 0.25f;
+            c.noiseMix = 0.68f;
+            c.subMix = 0.72f;
+            c.metallicMix = 0.80f;
+            c.drive = 0.50f;
+            c.width = 0.85f;
+            c.attackSeconds = 0.002f;
+            c.releaseSeconds = 0.05f;
+            c.durationSeconds = 5.0f;
+            c.rateHz = 1.0f;
+            c.clusterSemitones = 0.0f;
+            c.detuneCents = 6.0f;
+            c.pitchStartSemitones = 11.0f;
+            c.pitchEndSemitones = -5.0f;
+            c.sweepStartHz = 100.0f;
+            c.sweepEndHz = 6000.0f;
+            c.formantHz = 900.0f;
+            c.panTravel = 0.0f;
+            break;
+        }
+        return preset;
     }
 
     if (index == 0) {
@@ -579,6 +859,11 @@ EnginePreset presetWithMacros(const EnginePreset& base, const std::array<float, 
     out.membrane.contactSeconds =
         clamped(scaleAround(base.membrane.contactSeconds, timbre, 1.35f, 0.65f), 0.0f, 0.05f);
     out.pluck.damping = clamped(unitSpanAround(base.pluck.damping, timbre, false), 0.0f, 1.0f);
+    out.cinematic.brightness = clamped(offsetAround(base.cinematic.brightness, timbre, -0.22f, 0.25f), 0.0f, 1.0f);
+    out.cinematic.metallicMix =
+        clamped(scaleAround(base.cinematic.metallicMix, timbre, 0.60f, 1.50f), 0.0f, 1.5f);
+    out.cinematic.formantHz =
+        clamped(scaleAround(base.cinematic.formantHz, timbre, 0.80f, 1.30f), 150.0f, 4000.0f);
 
     // Air: noise/pick levels multiply around the base by 0.25x to 2x. The
     // physical pluck position is not moved.
@@ -590,10 +875,12 @@ EnginePreset presetWithMacros(const EnginePreset& base, const std::array<float, 
     out.membrane.noiseLevel = clamped(scaleAround(base.membrane.noiseLevel, air, 0.25f, 2.0f), 0.0f, 2.0f);
     out.pluck.pickNoiseMix = clamped(scaleAround(base.pluck.pickNoiseMix, air, 0.25f, 2.0f), 0.0f, 1.0f);
     out.pluck.pickToneScale = clamped(scaleAround(base.pluck.pickToneScale, air, 0.25f, 2.0f), 0.05f, 4.0f);
+    out.cinematic.noiseMix = clamped(scaleAround(base.cinematic.noiseMix, air, 0.25f, 2.0f), 0.0f, 1.5f);
 
     // Motion: global tremolo depth around the base value (base 0 in presets).
     const float motion = m[static_cast<size_t>(MacroId::Motion)];
     out.motionDepth = clamped(offsetAround(base.motionDepth, motion, -0.10f, 0.25f), 0.0f, 1.0f);
+    out.cinematic.motion = clamped(offsetAround(base.cinematic.motion, motion, -0.10f, 0.25f), 0.0f, 1.0f);
 
     // Space: wet send around the base value. The reverb config (RT60, delays)
     // is never moved, so macro moves trigger no config swaps.
@@ -620,6 +907,10 @@ EnginePreset presetWithMacros(const EnginePreset& base, const std::array<float, 
         clamped(scaleAround(base.membrane.thumpLevelScale, weight, 0.80f, 1.20f), 0.0f, 4.0f);
     out.pluck.bodyMix = clamped(scaleAround(base.pluck.bodyMix, weight, 0.75f, 1.25f), 0.0f, 1.0f);
     out.pluck.bodyScale = clamped(scaleAround(base.pluck.bodyScale, weight, 0.85f, 1.15f), 0.25f, 4.0f);
+    out.cinematic.outputLevel =
+        clamped(scaleAround(base.cinematic.outputLevel, weight, 0.85f, 1.15f), 0.0f, 2.0f);
+    out.cinematic.subMix = clamped(scaleAround(base.cinematic.subMix, weight, 0.75f, 1.25f), 0.0f, 1.5f);
+    out.cinematic.drive = clamped(scaleAround(base.cinematic.drive, weight, 0.75f, 1.25f), 0.0f, 1.0f);
 
     return out;
 }
@@ -728,6 +1019,8 @@ EnginePreset normalizePreset(const EnginePreset& preset) {
     out.pluck.stereoSpread = finiteClamped(preset.pluck.stereoSpread, 0.0f, 1.0f, pluckDefaults.stereoSpread);
     out.pluck.releaseSeconds =
         finiteClampedD(preset.pluck.releaseSeconds, 0.005, 2.0, pluckDefaults.releaseSeconds);
+    out.cinematic = normalizeCinematicParams(preset.cinematic);
+    out.master = normalizeMasterChain(preset.master);
     return out;
 }
 

@@ -1,0 +1,15 @@
+#EXTM3U
+#EXTINF:14,clip_01
+clips/clip_01.wav
+#EXTINF:14,clip_02
+clips/clip_02.wav
+#EXTINF:14,clip_03
+clips/clip_03.wav
+#EXTINF:12,clip_04
+clips/clip_04.wav
+#EXTINF:14,clip_05
+clips/clip_05.wav
+#EXTINF:12,clip_06
+clips/clip_06.wav
+#EXTINF:10,clip_07
+clips/clip_07.wav

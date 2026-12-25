@@ -1,7 +1,9 @@
 #include "core/alloc_tracker.h"
 #include "core/engine.h"
 #include "core/fdn16.h"
+#include "core/cinematic.h"
 #include "core/felt_piano.h"
+#include "core/master_chain.h"
 #include "core/modal_bank.h"
 #include "core/percussion.h"
 #include "core/plucked_string.h"
@@ -2505,6 +2507,7 @@ bool presetsBitEqual(const EnginePreset& a, const EnginePreset& b) {
          sameFloatBits(la.bodyMix, lb.bodyMix) && sameFloatBits(la.bodyScale, lb.bodyScale) &&
          sameFloatBits(la.stereoSpread, lb.stereoSpread) &&
          sameDoubleBits(la.releaseSeconds, lb.releaseSeconds);
+    ok = ok && cinematicParamsEqual(a.cinematic, b.cinematic) && masterChainConfigsEqual(a.master, b.master);
     return ok;
 }
 
@@ -2514,8 +2517,13 @@ void testPresetsAndMacros() {
               std::string(presetName(1)) == "Intimate Felt" && std::string(presetName(2)) == "Bright Meantone" &&
               std::string(presetName(3)) == "Solo Felt" && std::string(presetName(4)) == "Solo Mallet" &&
               std::string(presetName(5)) == "Solo Drum" && std::string(presetName(6)) == "Solo Pluck" &&
-              std::string(presetName(99)) == "Solo Pluck",
-          "preset names and index clamping cover blended and solo presets");
+              std::string(presetName(7)) == "Black Tide" &&
+              std::string(presetName(8)) == "Suspended Floor" &&
+              std::string(presetName(9)) == "Ascent Engine" &&
+              std::string(presetName(10)) == "Passing Front" &&
+              std::string(presetName(11)) == "Monolith Fall" &&
+              std::string(presetName(99)) == "Monolith Fall",
+          "preset names and index clamping cover blended, solo and cinematic presets");
     check(std::string(macroName(MacroId::Dynamics)) == "Dynamics" &&
               std::string(macroName(MacroId::Timbre)) == "Timbre" &&
               std::string(macroName(MacroId::Air)) == "Air" &&
@@ -2564,7 +2572,14 @@ void testPresetsAndMacros() {
               std::string(i2.tuningCaveat).find("737.64") != std::string::npos &&
               std::string(i2.keyGuidance).find("Ab/Db") != std::string::npos &&
               std::string(i1.description).find("shorter-decay") != std::string::npos &&
-              presetInfo(-1).id == 0 && presetInfo(99).id == 6,
+              presetInfo(-1).id == 0 && presetInfo(99).id == 11 &&
+              std::string(presetInfo(7).name) == "Black Tide" &&
+              std::string(presetInfo(8).name) == "Suspended Floor" &&
+              std::string(presetInfo(9).name) == "Ascent Engine" &&
+              std::string(presetInfo(10).name) == "Passing Front" &&
+              std::string(presetInfo(11).name) == "Monolith Fall" &&
+              std::string(presetInfo(11).family) == "Hybrid/Noise" &&
+              std::string(presetInfo(11).articulation) == "One-shot, Impact",
           "preset metadata exposes honest descriptions, tuning caveat and key guidance");
 
     bool neutralOk = true;
@@ -2948,7 +2963,8 @@ void testMacroBaseRelativeIdentity() {
             const bool spectrumDiff = a.piano.felt != b.piano.felt || a.mallet.hardness != b.mallet.hardness ||
                                       a.pluck.damping != b.pluck.damping ||
                                       a.membrane.damping != b.membrane.damping ||
-                                      a.piano.modes != b.piano.modes || a.tuning != b.tuning;
+                                      a.piano.modes != b.piano.modes || a.tuning != b.tuning ||
+                                      !cinematicParamsEqual(a.cinematic, b.cinematic);
             const bool decayDiff = a.piano.decayScale != b.piano.decayScale ||
                                    a.mallet.decaySeconds != b.mallet.decaySeconds ||
                                    a.membrane.decaySeconds != b.membrane.decaySeconds ||
@@ -2967,8 +2983,10 @@ void testMacroBaseRelativeIdentity() {
                 const auto idx = static_cast<size_t>(lane);
                 laneMaskDiff = laneMaskDiff || a.lanes[idx].enabled != b.lanes[idx].enabled;
             }
+            const bool masterDiff = !masterChainConfigsEqual(a.master, b.master);
             const int dims = (spectrumDiff ? 1 : 0) + (decayDiff ? 1 : 0) + (stereoDiff ? 1 : 0) +
-                             (spaceDiff ? 1 : 0) + (laneMaskDiff ? 1 : 0) + (levelDiff ? 1 : 0);
+                             (spaceDiff ? 1 : 0) + (laneMaskDiff ? 1 : 0) + (levelDiff ? 1 : 0) +
+                             (masterDiff ? 1 : 0);
             pairsOk = pairsOk && dims >= 2;
         }
     }
@@ -3163,7 +3181,7 @@ void testSoloPresetsAndNoteVariation() {
     const char* expectedNames[4] = {"Solo Felt", "Solo Mallet", "Solo Drum", "Solo Pluck"};
     bool soloMetaOk = true;
     bool soloMasksOk = true;
-    for (int idx = kBlendedPresetCount; idx < kPresetCount; ++idx) {
+    for (int idx = kBlendedPresetCount; idx < kLegacyPresetCount; ++idx) {
         const EnginePreset p = makePreset(idx);
         const PresetInfo info = presetInfo(idx);
         const int primary = idx - kBlendedPresetCount;
@@ -3200,7 +3218,7 @@ void testSoloPresetsAndNoteVariation() {
     cfg.reverbWet = 0.0f;
     bool audibleOk = true;
     bool silentOk = true;
-    for (int idx = kBlendedPresetCount; idx < kPresetCount; ++idx) {
+    for (int idx = kBlendedPresetCount; idx < kLegacyPresetCount; ++idx) {
         const int primary = idx - kBlendedPresetCount;
         for (int lane = 0; lane < kLaneCount; ++lane) {
             for (int mode = 0; mode < 2; ++mode) {
@@ -4301,6 +4319,1016 @@ void testBitExactFastPaths() {
     }
 }
 
+struct RenderedStereo {
+    std::vector<float> left;
+    std::vector<float> right;
+    bool voiceActiveAtEnd = false;
+};
+
+RenderedStereo renderCinematicVoice(const CinematicParams& params, int midi, float velocity, int frames,
+                                     int chunk, int releaseFrame = -1) {
+    RenderedStereo out;
+    out.left.assign(static_cast<size_t>(frames), 0.0f);
+    out.right.assign(static_cast<size_t>(frames), 0.0f);
+    CinematicVoice voice;
+    voice.prepare(48000.0);
+    voice.start(77, midi, velocity, params, 1.0);
+    bool released = false;
+    int pos = 0;
+    while (pos < frames) {
+        if (releaseFrame >= 0 && !released && pos >= releaseFrame) {
+            voice.release();
+            released = true;
+        }
+        const int n = std::min(chunk, frames - pos);
+        voice.addSamples(out.left.data() + pos, out.right.data() + pos, n);
+        pos += n;
+    }
+    out.voiceActiveAtEnd = voice.isActive();
+    return out;
+}
+
+double stereoRms(const std::vector<float>& left, const std::vector<float>& right, int begin, int end,
+                 bool leftOnly = false, bool rightOnly = false) {
+    double sum = 0.0;
+    const int n = std::max(0, end - begin);
+    if (n == 0) {
+        return 0.0;
+    }
+    for (int i = begin; i < end; ++i) {
+        if (leftOnly) {
+            sum += static_cast<double>(left[static_cast<size_t>(i)]) * left[static_cast<size_t>(i)];
+        } else if (rightOnly) {
+            sum += static_cast<double>(right[static_cast<size_t>(i)]) * right[static_cast<size_t>(i)];
+        } else {
+            sum += static_cast<double>(left[static_cast<size_t>(i)]) * left[static_cast<size_t>(i)];
+            sum += static_cast<double>(right[static_cast<size_t>(i)]) * right[static_cast<size_t>(i)];
+        }
+    }
+    const double denom = leftOnly || rightOnly ? static_cast<double>(n) : static_cast<double>(2 * n);
+    return std::sqrt(sum / denom);
+}
+
+double stereoZeroCrossHz(const std::vector<float>& left, const std::vector<float>& right, int begin, int end,
+                         double sampleRate) {
+    int crossings = 0;
+    for (int i = begin + 1; i < end; ++i) {
+        const double prev = 0.5 * (static_cast<double>(left[static_cast<size_t>(i - 1)]) +
+                                   static_cast<double>(right[static_cast<size_t>(i - 1)]));
+        const double cur = 0.5 * (static_cast<double>(left[static_cast<size_t>(i)]) +
+                                  static_cast<double>(right[static_cast<size_t>(i)]));
+        if ((prev < 0.0 && cur >= 0.0) || (prev >= 0.0 && cur < 0.0)) {
+            ++crossings;
+        }
+    }
+    const double seconds = static_cast<double>(end - begin) / sampleRate;
+    return seconds > 0.0 ? static_cast<double>(crossings) / (2.0 * seconds) : 0.0;
+}
+
+void processMasterChain(MasterChain& chain, std::vector<float>& left, std::vector<float>& right, int chunk) {
+    const size_t frames = left.size();
+    size_t pos = 0;
+    while (pos < frames) {
+        const int n = static_cast<int>(std::min<size_t>(static_cast<size_t>(chunk), frames - pos));
+        chain.process(left.data() + pos, right.data() + pos, n);
+        pos += static_cast<size_t>(n);
+    }
+}
+
+std::vector<float> sineVector(size_t frames, double sampleRate, double hz, double amplitude) {
+    std::vector<float> out(frames, 0.0f);
+    for (size_t i = 0; i < frames; ++i) {
+        out[i] = static_cast<float>(amplitude * std::sin(2.0 * 3.14159265358979323846 * hz *
+                                                        static_cast<double>(i) / sampleRate));
+    }
+    return out;
+}
+
+void testMasterChainStandalone() {
+    {
+        MasterChainConfig bad;
+        bad.enabled = true;
+        bad.highPassHz = -5.0f;
+        bad.lowShelfHz = 0.0f;
+        bad.lowShelfGainDb = std::numeric_limits<float>::quiet_NaN();
+        bad.midHz = 100000.0f;
+        bad.midQ = 0.0f;
+        bad.midGainDb = 100.0f;
+        bad.highShelfHz = 20.0f;
+        bad.highShelfGainDb = -100.0f;
+        bad.compressorThresholdDb = -200.0f;
+        bad.compressorRatio = 0.1f;
+        bad.compressorAttackMs = 0.0f;
+        bad.compressorReleaseMs = -1.0f;
+        bad.compressorKneeDb = 100.0f;
+        bad.compressorMakeupDb = 100.0f;
+        bad.monoBassHz = -10.0f;
+        bad.limiterCeilingDb = 10.0f;
+        bad.limiterLookaheadMs = 0.0f;
+        bad.limiterReleaseMs = 0.0f;
+        bad.outputTrimDb = 100.0f;
+        const MasterChainConfig clean = normalizeMasterChain(bad);
+        const MasterChainConfig defaults{};
+        check(clean.enabled, "normalizeMasterChain keeps enabled flag");
+        check(clean.highPassHz >= 10.0f && clean.highPassHz <= 80.0f, "normalizeMasterChain clamps high-pass cutoff");
+        check(std::isfinite(clean.lowShelfGainDb) && clean.lowShelfGainDb >= -18.0f &&
+                  clean.lowShelfGainDb <= 18.0f,
+              "normalizeMasterChain sanitizes NaN shelf gain");
+        check(clean.midHz >= 80.0f && clean.midHz <= 2000.0f, "normalizeMasterChain clamps mid frequency");
+        check(clean.midQ >= 0.2f && clean.midQ <= 8.0f, "normalizeMasterChain clamps mid Q");
+        check(clean.highShelfHz >= 2000.0f && clean.highShelfHz <= 16000.0f,
+              "normalizeMasterChain clamps high shelf frequency");
+        check(clean.compressorThresholdDb >= -60.0f && clean.compressorThresholdDb <= 0.0f,
+              "normalizeMasterChain clamps compressor threshold");
+        check(clean.compressorRatio >= 1.0f && clean.compressorRatio <= 20.0f,
+              "normalizeMasterChain clamps compressor ratio");
+        check(clean.compressorAttackMs >= 0.1f && clean.compressorReleaseMs >= 5.0f,
+              "normalizeMasterChain clamps compressor timing");
+        check(clean.monoBassHz >= 40.0f && clean.monoBassHz <= 500.0f,
+              "normalizeMasterChain clamps mono-bass crossover");
+        check(clean.limiterCeilingDb >= -12.0f && clean.limiterCeilingDb <= 0.0f,
+              "normalizeMasterChain clamps limiter ceiling");
+        check(clean.limiterLookaheadMs >= 0.2f && clean.limiterLookaheadMs <= 10.0f,
+              "normalizeMasterChain clamps limiter look-ahead");
+        check(clean.outputTrimDb >= -24.0f && clean.outputTrimDb <= 12.0f,
+              "normalizeMasterChain clamps output trim");
+        check(masterChainConfigsEqual(clean, normalizeMasterChain(clean)),
+              "normalizeMasterChain is idempotent");
+        check(!masterChainConfigsEqual(clean, defaults) && masterChainConfigsEqual(defaults, defaults),
+              "masterChainConfigsEqual distinguishes and matches configs");
+        MasterChainConfig other = defaults;
+        other.lowShelfHz += 0.01f;
+        check(!masterChainConfigsEqual(defaults, other), "masterChainConfigsEqual detects a one-field change");
+    }
+
+    // Disabled chain: exact identity, zero latency, and no allocation.
+    {
+        MasterChain chain;
+        chain.prepare(48000.0);
+        MasterChainConfig off{};
+        chain.setConfig(off);
+        check(!chain.enabled() && chain.latencySamples() == 0, "disabled master chain reports bypass and zero latency");
+        std::vector<float> l(512), r(512);
+        for (int i = 0; i < 512; ++i) {
+            l[static_cast<size_t>(i)] = static_cast<float>(i) * 0.001f - 0.25f;
+            r[static_cast<size_t>(i)] = -0.5f * l[static_cast<size_t>(i)] + 0.125f;
+        }
+        const std::vector<float> inL = l;
+        const std::vector<float> inR = r;
+        chain.process(l.data(), r.data(), 512);
+        check(std::memcmp(inL.data(), l.data(), 512 * sizeof(float)) == 0 &&
+                  std::memcmp(inR.data(), r.data(), 512 * sizeof(float)) == 0,
+              "disabled master chain leaves buffers bit-exact");
+        check(chain.memoryBytes() > 0, "prepared master chain reports its buffer memory");
+    }
+
+    // Configuration supplied before prepare() must survive prepare().
+    {
+        MasterChainConfig cfg;
+        cfg.enabled = true;
+        cfg.lowShelfGainDb = 1.5f;
+        cfg.compressorEnabled = true;
+        cfg.limiterEnabled = true;
+        cfg.limiterCeilingDb = -1.0f;
+        const MasterChainConfig normalized = normalizeMasterChain(cfg);
+        MasterChain early;
+        early.setConfig(cfg);
+        check(early.enabled(), "setConfig before prepare reports enabled");
+        early.prepare(48000.0);
+        check(early.enabled() && masterChainConfigsEqual(early.config(), normalized),
+              "prepare preserves a preconfigured master chain");
+        check(early.latencySamples() > 0, "preconfigured master chain keeps limiter latency after prepare");
+        const size_t frames = 4800;
+        std::vector<float> earlyL(frames), earlyR(frames), laterL(frames), laterR(frames);
+        for (size_t i = 0; i < frames; ++i) {
+            const float sample = static_cast<float>(0.4 * std::sin(2.0 * 3.14159265358979323846 * 220.0 * static_cast<double>(i) / 48000.0));
+            earlyL[i] = laterL[i] = sample;
+            earlyR[i] = laterR[i] = 0.7f * sample;
+        }
+        MasterChain later;
+        later.prepare(48000.0);
+        later.setConfig(cfg);
+        early.process(earlyL.data(), earlyR.data(), static_cast<int>(frames));
+        later.process(laterL.data(), laterR.data(), static_cast<int>(frames));
+        check(std::memcmp(earlyL.data(), laterL.data(), frames * sizeof(float)) == 0 &&
+                  std::memcmp(earlyR.data(), laterR.data(), frames * sizeof(float)) == 0,
+              "setConfig-before-prepare renders bit-identically to prepare-then-setConfig");
+    }
+
+    // Chunk invariance, determinism, reset completeness and allocation-free render.
+    {
+        MasterChainConfig cfg;
+        cfg.enabled = true;
+        cfg.lowShelfGainDb = 2.0f;
+        cfg.midGainDb = -2.0f;
+        cfg.highShelfGainDb = 1.5f;
+        cfg.compressorEnabled = true;
+        cfg.compressorThresholdDb = -18.0f;
+        cfg.compressorRatio = 3.0f;
+        cfg.compressorMakeupDb = 2.0f;
+        cfg.monoBassEnabled = true;
+        cfg.monoBassHz = 120.0f;
+        cfg.limiterEnabled = true;
+        cfg.limiterCeilingDb = -1.0f;
+        cfg.limiterLookaheadMs = 2.5f;
+        const size_t frames = 24000;
+        std::vector<float> baseL(frames);
+        std::vector<float> baseR(frames);
+        SplitMix64 rng(0x51A7EULL);
+        for (size_t i = 0; i < frames; ++i) {
+            const double t = static_cast<double>(i) / 48000.0;
+            const double s = 0.55 * std::sin(2.0 * 3.14159265358979323846 * 55.0 * t) +
+                             0.45 * std::sin(2.0 * 3.14159265358979323846 * 440.0 * t) +
+                             (rng.unipolar() - 0.5) * 0.2;
+            baseL[i] = static_cast<float>(s);
+            baseR[i] = static_cast<float>(0.4 * s + 0.25 * std::sin(2.0 * 3.14159265358979323846 * 190.0 * t));
+        }
+        MasterChain small;
+        small.prepare(48000.0);
+        small.setConfig(cfg);
+        MasterChain large;
+        large.prepare(48000.0);
+        large.setConfig(cfg);
+        std::vector<float> lSmall = baseL;
+        std::vector<float> rSmall = baseR;
+        std::vector<float> lLarge = baseL;
+        std::vector<float> rLarge = baseR;
+        processMasterChain(small, lSmall, rSmall, 17);
+        processMasterChain(large, lLarge, rLarge, 128);
+        check(std::memcmp(lSmall.data(), lLarge.data(), frames * sizeof(float)) == 0 &&
+                  std::memcmp(rSmall.data(), rLarge.data(), frames * sizeof(float)) == 0,
+              "master chain output is bit-identical across chunk sizes");
+        check(countNonFinite(lSmall, rSmall) == 0 && countNonFinite(lLarge, rLarge) == 0,
+              "master chain output is finite");
+        check(small.maxLimiterReductionDb() == large.maxLimiterReductionDb() &&
+                  small.maxLimiterReductionDb() > 0.2,
+              "master chain limiter reduction is chunk-independent and active");
+        check(small.maxCompressorReductionDb() > 0.5, "master chain compressor reduction is active");
+        check(small.latencySamples() == 372 && large.latencySamples() == 372,
+              "default master chain latency is 372 samples at 48 kHz");
+
+        // Reset must reproduce identical output and clear meters.
+        std::vector<float> l2 = baseL;
+        std::vector<float> r2 = baseR;
+        small.reset();
+        check(small.maxLimiterReductionDb() == 0.0 && small.maxCompressorReductionDb() == 0.0,
+              "master chain reset clears reduction meters");
+        check(masterChainConfigsEqual(small.config(), cfg), "master chain reset keeps configuration");
+        processMasterChain(small, l2, r2, 128);
+        check(std::memcmp(lSmall.data(), l2.data(), frames * sizeof(float)) == 0 &&
+                  std::memcmp(rSmall.data(), r2.data(), frames * sizeof(float)) == 0,
+              "master chain reset restores bit-identical output");
+
+        // Render path allocates nothing after prepare/setConfig.
+        std::vector<float> l3 = baseL;
+        std::vector<float> r3 = baseR;
+        MasterChain preallocated;
+        preallocated.prepare(48000.0);
+        preallocated.setConfig(cfg);
+        resetTrackedAllocations();
+        setAllocationTracking(true);
+        processMasterChain(preallocated, l3, r3, 64);
+        setAllocationTracking(false);
+        check(trackedAllocations() == 0, "master chain process allocates nothing");
+    }
+
+    // Tone shaping: HP blocks subsonic sine, shelves/bell boost their bands.
+    {
+        MasterChainConfig flat;
+        flat.enabled = true;
+        flat.highPassHz = 24.0f;
+        MasterChainConfig shaped = flat;
+        shaped.lowShelfHz = 110.0f;
+        shaped.lowShelfGainDb = 6.0f;
+        shaped.midHz = 350.0f;
+        shaped.midQ = 0.9f;
+        shaped.midGainDb = 6.0f;
+        shaped.highShelfHz = 8500.0f;
+        shaped.highShelfGainDb = 6.0f;
+        const size_t frames = 48000;
+        auto shapedGainDb = [&](double hz) {
+            std::vector<float> a = sineVector(frames, 48000.0, hz, 0.25);
+            std::vector<float> b = sineVector(frames, 48000.0, hz, 0.25);
+            std::vector<float> ar = a;
+            std::vector<float> br = b;
+            MasterChain flatChain;
+            flatChain.prepare(48000.0);
+            flatChain.setConfig(flat);
+            MasterChain shapedChain;
+            shapedChain.prepare(48000.0);
+            shapedChain.setConfig(shaped);
+            processMasterChain(flatChain, a, ar, 128);
+            processMasterChain(shapedChain, b, br, 128);
+            const double flatRms = stereoRms(a, ar, 12000, 40000, true);
+            const double shapedRms = stereoRms(b, br, 12000, 40000, true);
+            return 20.0 * std::log10(std::max(shapedRms, 1.0e-12) / std::max(flatRms, 1.0e-12));
+        };
+        check(shapedGainDb(60.0) > 3.5, "master low shelf boosts 60 Hz by more than 3.5 dB");
+        check(shapedGainDb(350.0) > 4.0, "master mid bell boosts 350 Hz by more than 4 dB");
+        check(shapedGainDb(10000.0) > 3.5, "master high shelf boosts 10 kHz by more than 3.5 dB");
+
+        std::vector<float> input = sineVector(frames, 48000.0, 5.0, 0.25);
+        std::vector<float> l = input;
+        std::vector<float> r = input;
+        MasterChain chain;
+        chain.prepare(48000.0);
+        chain.setConfig(flat);
+        processMasterChain(chain, l, r, 128);
+        const double inRms = stereoRms(input, input, 12000, 40000, true);
+        const double outRms = stereoRms(l, r, 12000, 40000, true);
+        check(outRms < inRms * 0.1, "master high-pass attenuates a 5 Hz sine by more than 20 dB");
+    }
+
+    // Compressor, mono bass and limiter isolated checks.
+    {
+        const size_t frames = 96000;
+        std::vector<float> inL = sineVector(frames, 48000.0, 1000.0, 0.5);
+        std::vector<float> inR = inL;
+        {
+            MasterChainConfig cfg;
+            cfg.enabled = true;
+            cfg.compressorEnabled = true;
+            cfg.compressorThresholdDb = -20.0f;
+            cfg.compressorRatio = 4.0f;
+            cfg.compressorAttackMs = 1.0f;
+            cfg.compressorReleaseMs = 50.0f;
+            cfg.compressorKneeDb = 0.0f;
+            cfg.compressorMakeupDb = 0.0f;
+            MasterChain chain;
+            chain.prepare(48000.0);
+            chain.setConfig(cfg);
+            std::vector<float> l = inL;
+            std::vector<float> r = inR;
+            processMasterChain(chain, l, r, 128);
+            const double inRms = stereoRms(inL, inR, 48000, 90000, true);
+            const double outRms = stereoRms(l, r, 48000, 90000, true);
+            const double reduction = 20.0 * std::log10(inRms / std::max(outRms, 1.0e-12));
+            check(reduction > 6.0, "master compressor reduces a -6 dBFS 1 kHz sine by more than 6 dB");
+            check(chain.maxCompressorReductionDb() > 8.0, "master compressor meter records the gain reduction");
+            check(chain.maxLimiterReductionDb() == 0.0, "master limiter stays idle when disabled");
+        }
+        {
+            MasterChainConfig cfg;
+            cfg.enabled = true;
+            cfg.compressorEnabled = true;
+            cfg.compressorThresholdDb = -20.0f;
+            cfg.compressorRatio = 4.0f;
+            cfg.compressorAttackMs = 1.0f;
+            cfg.compressorReleaseMs = 50.0f;
+            cfg.compressorKneeDb = 0.0f;
+            MasterChain chain;
+            chain.prepare(48000.0);
+            chain.setConfig(cfg);
+            std::vector<float> l = inL;
+            std::vector<float> r = inR;
+            processMasterChain(chain, l, r, 128);
+            // After the signal falls to a low level, the detector releases.
+            std::vector<float> quietL = sineVector(48000, 48000.0, 1000.0, 0.01);
+            std::vector<float> quietR = quietL;
+            processMasterChain(chain, quietL, quietR, 128);
+            const double quietRms = stereoRms(quietL, quietR, 43000, 48000, true);
+            const double expected = 0.01 / std::sqrt(2.0);
+            const double errorDb = 20.0 * std::log10(quietRms / expected);
+            check(std::fabs(errorDb) < 0.8, "master compressor releases back to unity on a quiet sine");
+        }
+        {
+            MasterChainConfig cfg;
+            cfg.enabled = true;
+            cfg.monoBassEnabled = true;
+            cfg.monoBassHz = 120.0f;
+            const double amp = 0.4;
+            std::vector<float> low = sineVector(frames, 48000.0, 60.0, amp);
+            std::vector<float> sideL = low;
+            std::vector<float> sideR(frames);
+            for (size_t i = 0; i < frames; ++i) {
+                sideR[i] = -low[i];
+            }
+            MasterChain chain;
+            chain.prepare(48000.0);
+            chain.setConfig(cfg);
+            processMasterChain(chain, sideL, sideR, 128);
+            auto sideRms = [&](const std::vector<float>& l, const std::vector<float>& r, int a, int b) {
+                double sum = 0.0;
+                for (int i = a; i < b; ++i) {
+                    const double s = 0.5 * (static_cast<double>(l[static_cast<size_t>(i)]) -
+                                            static_cast<double>(r[static_cast<size_t>(i)]));
+                    sum += s * s;
+                }
+                return std::sqrt(sum / static_cast<double>(b - a));
+            };
+            const double lowSideIn = sideRms(low, sideR, 48000, 90000);
+            const double lowSideOut = sideRms(sideL, sideR, 48000, 90000);
+            check(lowSideOut < lowSideIn * 0.2, "master mono bass attenuates 60 Hz side by more than 14 dB");
+
+            std::vector<float> high = sineVector(frames, 48000.0, 2000.0, amp);
+            std::vector<float> highL = high;
+            std::vector<float> highR(frames);
+            for (size_t i = 0; i < frames; ++i) {
+                highR[i] = -high[i];
+            }
+            MasterChain chain2;
+            chain2.prepare(48000.0);
+            chain2.setConfig(cfg);
+            processMasterChain(chain2, highL, highR, 128);
+            const double highSideIn = sideRms(high, highR, 48000, 90000);
+            const double highSideOut = sideRms(highL, highR, 48000, 90000);
+            check(highSideOut > highSideIn * 0.9, "master mono bass leaves a 2 kHz side signal unchanged");
+
+            std::vector<float> midL = low;
+            std::vector<float> midR = low;
+            MasterChain chain3;
+            chain3.prepare(48000.0);
+            chain3.setConfig(cfg);
+            processMasterChain(chain3, midL, midR, 128);
+            check(std::fabs(stereoRms(midL, midR, 48000, 90000, true) - amp / std::sqrt(2.0)) < 0.01,
+                  "master mono bass keeps the 60 Hz mid signal intact");
+        }
+        {
+            MasterChainConfig cfg;
+            cfg.enabled = true;
+            cfg.limiterEnabled = true;
+            cfg.limiterCeilingDb = -1.0f;
+            cfg.limiterLookaheadMs = 2.5f;
+            cfg.limiterReleaseMs = 80.0f;
+            std::vector<float> l = sineVector(96000, 48000.0, 997.0, 1.5);
+            std::vector<float> r = l;
+            MasterChain chain;
+            chain.prepare(48000.0);
+            chain.setConfig(cfg);
+            processMasterChain(chain, l, r, 128);
+            const double peak = peakBoth(l, r);
+            const double ceilingLin = std::pow(10.0, -1.0 / 20.0);
+            check(peak <= ceilingLin * 1.01, "master limiter keeps sample peak at or below the ceiling");
+            check(peak > 0.7, "master limiter output stays musically loud");
+            check(chain.maxLimiterReductionDb() > 3.0, "master limiter meter records gain reduction");
+            check(chain.maxCompressorReductionDb() == 0.0, "master compressor stays idle when disabled");
+            check(countNonFinite(l, r) == 0, "master limiter output is finite");
+        }
+        {
+            MasterChainConfig cfg;
+            cfg.enabled = true;
+            cfg.outputTrimDb = -6.0f;
+            std::vector<float> l = sineVector(frames, 48000.0, 1000.0, 0.25);
+            std::vector<float> r = l;
+            MasterChain chain;
+            chain.prepare(48000.0);
+            chain.setConfig(cfg);
+            processMasterChain(chain, l, r, 128);
+            const double ratio = stereoRms(l, r, 48000, 90000, true) / (0.25 / std::sqrt(2.0));
+            check(std::fabs(ratio - 0.5) < 0.02, "master output trim applies -6 dB");
+        }
+    }
+
+    // Latency scales with sample rate and limiter toggle.
+    {
+        for (double rate : {44100.0, 48000.0, 96000.0}) {
+            MasterChainConfig cfg;
+            cfg.enabled = true;
+            cfg.limiterEnabled = true;
+            cfg.limiterLookaheadMs = 2.5f;
+            MasterChain chain;
+            chain.prepare(rate);
+            chain.setConfig(cfg);
+            const int look = static_cast<int>(std::lround(2.5e-3 * rate));
+            check(chain.latencySamples() == 3 * look + 12, "master limiter latency matches the look-ahead formula at each rate");
+            std::vector<float> l(4096, 0.5f);
+            std::vector<float> r = l;
+            chain.process(l.data(), r.data(), 4096);
+            check(countNonFinite(l, r) == 0, "master chain runs finite at each supported sample rate");
+            cfg.limiterEnabled = false;
+            chain.setConfig(cfg);
+            check(chain.latencySamples() == 0, "master latency returns to zero when the limiter is disabled");
+        }
+    }
+}
+
+void testCinematicVoiceAndModes() {
+    {
+        CinematicParams bad;
+        bad.enabled = true;
+        bad.mode = static_cast<CinematicMode>(99);
+        bad.outputLevel = -2.0f;
+        bad.brightness = std::numeric_limits<float>::quiet_NaN();
+        bad.motion = 5.0f;
+        bad.noiseMix = -1.0f;
+        bad.subMix = 5.0f;
+        bad.metallicMix = -1.0f;
+        bad.drive = 5.0f;
+        bad.width = 3.0f;
+        bad.attackSeconds = -1.0f;
+        bad.releaseSeconds = 0.0f;
+        bad.durationSeconds = 100.0f;
+        bad.rateHz = 0.0f;
+        bad.clusterSemitones = 50.0f;
+        bad.detuneCents = 10000.0f;
+        bad.pitchStartSemitones = 100.0f;
+        bad.pitchEndSemitones = -100.0f;
+        bad.sweepStartHz = 1.0f;
+        bad.sweepEndHz = 1.0e7f;
+        bad.formantHz = 1.0f;
+        bad.panTravel = 5.0f;
+        const CinematicParams clean = normalizeCinematicParams(bad);
+        check(clean.enabled, "normalizeCinematicParams keeps enabled flag");
+        check(std::isfinite(clean.brightness) && clean.brightness >= 0.0f && clean.brightness <= 1.0f,
+              "normalizeCinematicParams sanitizes NaN brightness");
+        check(clean.motion >= 0.0f && clean.motion <= 1.0f, "normalizeCinematicParams clamps motion");
+        check(clean.noiseMix >= 0.0f && clean.noiseMix <= 1.5f, "normalizeCinematicParams clamps noise mix");
+        check(clean.subMix >= 0.0f && clean.subMix <= 1.5f, "normalizeCinematicParams clamps sub mix");
+        check(clean.drive >= 0.0f && clean.drive <= 1.0f, "normalizeCinematicParams clamps drive");
+        check(clean.width >= 0.0f && clean.width <= 2.0f, "normalizeCinematicParams clamps width");
+        check(clean.attackSeconds >= 0.0f && clean.releaseSeconds >= 0.01f && clean.durationSeconds <= 20.0f,
+              "normalizeCinematicParams clamps envelope times");
+        check(clean.rateHz >= 0.25f && clean.rateHz <= 8.0f, "normalizeCinematicParams clamps pulse rate");
+        check(clean.clusterSemitones >= -12.0f && clean.clusterSemitones <= 12.0f,
+              "normalizeCinematicParams clamps cluster spread");
+        check(clean.detuneCents >= 0.0f && clean.detuneCents <= 100.0f, "normalizeCinematicParams clamps detune");
+        check(clean.pitchStartSemitones >= -24.0f && clean.pitchStartSemitones <= 24.0f &&
+                  clean.pitchEndSemitones >= -36.0f && clean.pitchEndSemitones <= 36.0f,
+              "normalizeCinematicParams clamps pitch sweep");
+        check(clean.sweepStartHz >= 20.0f && clean.sweepEndHz <= 18000.0f, "normalizeCinematicParams clamps sweep range");
+        check(clean.formantHz >= 150.0f && clean.formantHz <= 4000.0f, "normalizeCinematicParams clamps formant");
+        check(clean.panTravel >= 0.0f && clean.panTravel <= 1.0f, "normalizeCinematicParams clamps pan travel");
+        check(clean.mode == CinematicMode::Drone, "normalizeCinematicParams repairs an invalid mode");
+        check(cinematicParamsEqual(clean, normalizeCinematicParams(clean)), "normalizeCinematicParams is idempotent");
+        const CinematicParams defaults{};
+        check(!cinematicParamsEqual(clean, defaults), "cinematicParamsEqual detects differences");
+
+        std::array<std::string, kCinematicModeCount> names{};
+        bool namesUnique = true;
+        for (int i = 0; i < kCinematicModeCount; ++i) {
+            names[static_cast<size_t>(i)] = cinematicModeName(static_cast<CinematicMode>(i));
+            if (names[static_cast<size_t>(i)].empty()) {
+                namesUnique = false;
+            }
+            for (int j = 0; j < i; ++j) {
+                if (names[static_cast<size_t>(i)] == names[static_cast<size_t>(j)]) {
+                    namesUnique = false;
+                }
+            }
+        }
+        check(namesUnique, "every cinematic mode has a unique non-empty name");
+        check(std::string(cinematicModeName(static_cast<CinematicMode>(99))) == "Drone",
+              "unknown cinematic mode falls back to the safe Drone name");
+    }
+
+    // Every mode renders finite, audible audio; one-shots end and sustained
+    // modes release cleanly. Modes are waveform-distinct.
+    struct ModeCase {
+        CinematicMode mode;
+        int midi;
+        bool oneShot;
+    };
+    const ModeCase cases[] = {{CinematicMode::Drone, 36, false},   {CinematicMode::Tension, 38, false},
+                              {CinematicMode::Riser, 48, false},   {CinematicMode::Whoosh, 60, true},
+                              {CinematicMode::Impact, 26, true},   {CinematicMode::Braam, 36, false}};
+    const int sampleRate = 48000;
+    const int frames = 2 * sampleRate;
+    std::vector<std::vector<float>> modeMono(static_cast<size_t>(kCinematicModeCount));
+    for (int m = 0; m < kCinematicModeCount; ++m) {
+        const ModeCase& c = cases[m];
+        CinematicParams p;
+        p.enabled = true;
+        p.mode = c.mode;
+        p.outputLevel = 0.65f;
+        p.noiseMix = 0.55f;
+        p.subMix = 0.45f;
+        p.metallicMix = 0.45f;
+        p.drive = 0.20f;
+        p.width = 0.85f;
+        p.attackSeconds = 0.02f;
+        p.releaseSeconds = 0.25f;
+        p.durationSeconds = 1.5f;
+        p.rateHz = 2.0f;
+        p.sweepStartHz = 200.0f;
+        p.sweepEndHz = 6000.0f;
+        p.formantHz = 900.0f;
+        p.pitchStartSemitones = c.mode == CinematicMode::Impact ? 11.0f : 0.0f;
+        p.pitchEndSemitones = c.mode == CinematicMode::Impact ? -5.0f : 12.0f;
+        p.panTravel = c.mode == CinematicMode::Whoosh ? 1.0f : 0.0f;
+        p = normalizeCinematicParams(p);
+
+        CinematicVoice voice;
+        voice.prepare(48000.0);
+        voice.start(123, c.midi, 0.9f, p, 1.0);
+        std::vector<float> l(static_cast<size_t>(frames), 0.0f);
+        std::vector<float> r(static_cast<size_t>(frames), 0.0f);
+        const int releaseAt = c.oneShot ? -1 : sampleRate;
+        bool released = false;
+        int pos = 0;
+        while (pos < frames) {
+            if (!c.oneShot && !released && pos >= releaseAt) {
+                voice.release();
+                released = true;
+            }
+            const int n = std::min(64, frames - pos);
+            voice.addSamples(l.data() + pos, r.data() + pos, n);
+            pos += n;
+        }
+        const double peak = peakBoth(l, r);
+        check(countNonFinite(l, r) == 0, std::string("cinematic mode renders finite audio: ") + cinematicModeName(c.mode));
+        check(peak > 0.01 && peak < 8.0, std::string("cinematic mode is audible without runaway level: ") + cinematicModeName(c.mode));
+        if (c.oneShot) {
+            check(!voice.isActive(), std::string("cinematic one-shot ends by itself: ") + cinematicModeName(c.mode));
+        } else {
+            check(!voice.isActive(), std::string("cinematic sustained mode releases to silence: ") + cinematicModeName(c.mode));
+            check(std::fabs(stereoRms(l, r, frames - sampleRate / 4, frames)) < 0.002,
+                  std::string("cinematic sustained release tail is silent: ") + cinematicModeName(c.mode));
+        }
+        modeMono[static_cast<size_t>(m)].resize(static_cast<size_t>(sampleRate));
+        for (int i = 0; i < sampleRate; ++i) {
+            modeMono[static_cast<size_t>(m)][static_cast<size_t>(i)] =
+                0.5f * (l[static_cast<size_t>(i)] + r[static_cast<size_t>(i)]);
+        }
+    }
+    bool distinct = true;
+    for (int a = 0; a < kCinematicModeCount; ++a) {
+        for (int b = a + 1; b < kCinematicModeCount; ++b) {
+            double diff = 0.0;
+            double energy = 0.0;
+            for (int i = 0; i < sampleRate; ++i) {
+                const double x = modeMono[static_cast<size_t>(a)][static_cast<size_t>(i)];
+                const double y = modeMono[static_cast<size_t>(b)][static_cast<size_t>(i)];
+                diff += (x - y) * (x - y);
+                energy += x * x;
+            }
+            if (diff < 0.05 * std::max(energy, 1.0e-9)) {
+                distinct = false;
+            }
+        }
+    }
+    check(distinct, "all six cinematic modes are waveform-distinct");
+
+    // Chunk invariance and determinism for a sustained voice.
+    {
+        CinematicParams p = CinematicParams{};
+        p.enabled = true;
+        p.mode = CinematicMode::Drone;
+        p.durationSeconds = 3.0f;
+        p.width = 0.8f;
+        p = normalizeCinematicParams(p);
+        const int smallFrames = 36000;
+        const RenderedStereo a = renderCinematicVoice(p, 36, 0.85f, smallFrames, 29);
+        const RenderedStereo b = renderCinematicVoice(p, 36, 0.85f, smallFrames, 256);
+        const RenderedStereo c = renderCinematicVoice(p, 36, 0.85f, smallFrames, 64);
+        check(std::memcmp(a.left.data(), b.left.data(), static_cast<size_t>(smallFrames) * sizeof(float)) == 0 &&
+                  std::memcmp(a.right.data(), b.right.data(), static_cast<size_t>(smallFrames) * sizeof(float)) == 0,
+              "cinematic voice is bit-identical across chunk sizes");
+        check(std::memcmp(a.left.data(), c.left.data(), static_cast<size_t>(smallFrames) * sizeof(float)) == 0,
+              "cinematic voice is deterministic across instances");
+        CinematicVoice pitchVoice;
+        pitchVoice.prepare(48000.0);
+        CinematicParams pp = p;
+        pp.mode = CinematicMode::Drone;
+        pitchVoice.start(5, 48, 0.8f, pp, 1.0);
+        pitchVoice.setPitchRatio(2.0);
+        check(std::fabs(pitchVoice.pitchRatio() - 2.0) < 1.0e-9 && pitchVoice.progress() >= 0.0f &&
+                  pitchVoice.progress() <= 1.0f && pitchVoice.memoryBytes() == 0,
+              "cinematic voice exposes pitch ratio, progress and zero per-voice backing memory");
+    }
+
+    // Mode-specific motion: whoosh pan travel, impact pitch drop and decay,
+    // riser growth, tension pulse.
+    {
+        CinematicParams p;
+        p.enabled = true;
+        p.mode = CinematicMode::Whoosh;
+        p.durationSeconds = 2.8f;
+        p.attackSeconds = 0.05f;
+        p.releaseSeconds = 0.25f;
+        p.outputLevel = 0.65f;
+        p.noiseMix = 0.8f;
+        p.panTravel = 1.0f;
+        const RenderedStereo pan = renderCinematicVoice(normalizeCinematicParams(p), 60, 0.85f, 134400, 64);
+        const double earlyL = stereoRms(pan.left, pan.right, 9600, 43200, true);
+        const double earlyR = stereoRms(pan.left, pan.right, 9600, 43200, false, true);
+        const double lateL = stereoRms(pan.left, pan.right, 91200, 124800, true);
+        const double lateR = stereoRms(pan.left, pan.right, 91200, 124800, false, true);
+        check(earlyL > earlyR * 1.15, "whoosh begins on the left side");
+        check(lateR > lateL * 1.15, "whoosh travels to the right side");
+    }
+    {
+        CinematicParams p;
+        p.enabled = true;
+        p.mode = CinematicMode::Impact;
+        p.durationSeconds = 3.0f;
+        p.attackSeconds = 0.002f;
+        p.releaseSeconds = 0.05f;
+        p.outputLevel = 0.75f;
+        p.subMix = 0.75f;
+        p.noiseMix = 0.5f;
+        p.metallicMix = 0.6f;
+        p.drive = 0.45f;
+        p.pitchStartSemitones = 11.0f;
+        p.pitchEndSemitones = -5.0f;
+        const RenderedStereo hit = renderCinematicVoice(normalizeCinematicParams(p), 26, 0.95f, 96000, 64);
+        const double earlyZc = stereoZeroCrossHz(hit.left, hit.right, 960, 5760, 48000.0);
+        const double lateZc = stereoZeroCrossHz(hit.left, hit.right, 24000, 43200, 48000.0);
+        const double earlyRms = stereoRms(hit.left, hit.right, 960, 9600);
+        const double lateRms = stereoRms(hit.left, hit.right, 57600, 86400);
+        check(earlyZc > lateZc * 1.15, "impact pitch falls across the first hit");
+        check(earlyRms > lateRms * 2.0, "impact envelope decays from hit to ring tail");
+    }
+    {
+        CinematicParams p;
+        p.enabled = true;
+        p.mode = CinematicMode::Riser;
+        p.durationSeconds = 4.0f;
+        p.attackSeconds = 0.08f;
+        p.releaseSeconds = 0.30f;
+        p.outputLevel = 0.6f;
+        p.brightness = 0.6f;
+        p.noiseMix = 0.55f;
+        const RenderedStereo rise = renderCinematicVoice(normalizeCinematicParams(p), 48, 0.85f, 120000, 64);
+        const double early = stereoRms(rise.left, rise.right, 4800, 19200);
+        const double late = stereoRms(rise.left, rise.right, 86400, 115200);
+        check(late > early * 2.0, "riser grows by at least 6 dB over its first 2.4 seconds");
+        check(rise.voiceActiveAtEnd, "riser stays active while held");
+    }
+    {
+        CinematicParams p;
+        p.enabled = true;
+        p.mode = CinematicMode::Tension;
+        p.durationSeconds = 4.0f;
+        p.attackSeconds = 0.15f;
+        p.releaseSeconds = 0.25f;
+        p.outputLevel = 0.65f;
+        p.metallicMix = 0.72f;
+        p.noiseMix = 0.45f;
+        p.rateHz = 2.0f;
+        const RenderedStereo bed = renderCinematicVoice(normalizeCinematicParams(p), 38, 0.85f, 144000, 64);
+        std::vector<double> windows;
+        for (int start = 24000; start + 1200 <= 120000; start += 1200) {
+            windows.push_back(stereoRms(bed.left, bed.right, start, start + 1200));
+        }
+        std::vector<double> sorted = windows;
+        std::sort(sorted.begin(), sorted.end());
+        const double median = sorted[sorted.size() / 2];
+        const double peakWindow = sorted.back();
+        check(peakWindow > median * 1.25, "tension pulse creates a clear 2 Hz envelope modulation");
+    }
+}
+
+void testCinematicPresetsAndMacros() {
+    const std::array<float, kMacroCount> neutral = [] {
+        std::array<float, kMacroCount> m{};
+        m.fill(0.5f);
+        return m;
+    }();
+    for (int index = kCinematicPresetStart; index < kPresetCount; ++index) {
+        const EnginePreset base = makePreset(index);
+        const std::string label = presetName(index);
+        check(base.id == index && base.cinematic.enabled && base.master.enabled,
+              "cinematic preset enables its voice and master chain: " + label);
+        check(base.master.limiterEnabled && base.master.compressorEnabled && base.master.monoBassEnabled,
+              "cinematic preset enables compression, mono bass and limiting: " + label);
+        check(presetsBitEqual(base, normalizePreset(base)), "cinematic preset is normalized at the factory: " + label);
+        check(presetsBitEqual(presetWithMacros(base, neutral), base),
+              "neutral macros leave a cinematic preset bit-exact: " + label);
+        std::array<float, kMacroCount> nans{};
+        nans.fill(std::numeric_limits<float>::quiet_NaN());
+        check(presetsBitEqual(presetWithMacros(base, nans), base),
+              "NaN macros fall back to neutral on a cinematic preset: " + label);
+
+        auto lowHigh = [&](MacroId id) {
+            const size_t k = static_cast<size_t>(id);
+            std::array<float, kMacroCount> a = neutral;
+            std::array<float, kMacroCount> b = neutral;
+            a[k] = 0.0f;
+            b[k] = 1.0f;
+            return std::pair<EnginePreset, EnginePreset>{presetWithMacros(base, a), presetWithMacros(base, b)};
+        };
+        {
+            const auto [l, h] = lowHigh(MacroId::Dynamics);
+            check(l.velocityCurve.exponent < base.velocityCurve.exponent &&
+                      h.velocityCurve.exponent > base.velocityCurve.exponent,
+                  "Dynamics macro moves the velocity exponent on cinematic preset: " + label);
+        }
+        {
+            const auto [l, h] = lowHigh(MacroId::Timbre);
+            check(l.cinematic.brightness < base.cinematic.brightness &&
+                      h.cinematic.brightness > base.cinematic.brightness,
+                  "Timbre macro moves cinematic brightness: " + label);
+            check(l.cinematic.formantHz < base.cinematic.formantHz &&
+                      h.cinematic.formantHz > base.cinematic.formantHz,
+                  "Timbre macro moves cinematic formant: " + label);
+            check(l.cinematic.metallicMix <= base.cinematic.metallicMix &&
+                      h.cinematic.metallicMix >= base.cinematic.metallicMix,
+                  "Timbre macro moves cinematic metallic mix without inversion: " + label);
+        }
+        {
+            const auto [l, h] = lowHigh(MacroId::Air);
+            check(l.cinematic.noiseMix < base.cinematic.noiseMix && h.cinematic.noiseMix > base.cinematic.noiseMix,
+                  "Air macro moves cinematic noise mix: " + label);
+        }
+        {
+            const auto [l, h] = lowHigh(MacroId::Motion);
+            check(l.cinematic.motion < base.cinematic.motion && h.cinematic.motion > base.cinematic.motion,
+                  "Motion macro moves cinematic motion: " + label);
+            check(l.motionDepth <= base.motionDepth && h.motionDepth > base.motionDepth,
+                  "Motion macro moves global tremolo depth: " + label);
+        }
+        {
+            const auto [l, h] = lowHigh(MacroId::Space);
+            check(l.reverbWet < base.reverbWet && h.reverbWet > base.reverbWet,
+                  "Space macro moves the wet send: " + label);
+        }
+        {
+            const auto [l, h] = lowHigh(MacroId::Width);
+            check(l.width < base.width && h.width > base.width, "Width macro moves stereo width: " + label);
+        }
+        {
+            const auto [l, h] = lowHigh(MacroId::Weight);
+            check(l.cinematic.outputLevel < base.cinematic.outputLevel &&
+                      h.cinematic.outputLevel > base.cinematic.outputLevel,
+                  "Weight macro moves cinematic output level: " + label);
+            check(l.cinematic.subMix < base.cinematic.subMix && h.cinematic.subMix > base.cinematic.subMix,
+                  "Weight macro moves cinematic sub mix: " + label);
+            check(l.cinematic.drive < base.cinematic.drive && h.cinematic.drive > base.cinematic.drive,
+                  "Weight macro moves cinematic drive: " + label);
+        }
+    }
+
+    // Factory presets 7-11 differ in name, family, mode and parameters.
+    bool uniqueNames = true;
+    bool uniqueModes = true;
+    for (int a = kCinematicPresetStart; a < kPresetCount; ++a) {
+        const PresetInfo infoA = presetInfo(a);
+        const bool infoTextOk = infoA.name != nullptr && infoA.name[0] != '\0' && infoA.family != nullptr &&
+                                infoA.family[0] != '\0' && infoA.articulation != nullptr && infoA.articulation[0] != '\0';
+        check(infoTextOk,
+              std::string("cinematic preset exposes name, family and articulation: ") + presetName(a));
+        for (int b = a + 1; b < kPresetCount; ++b) {
+            if (makePreset(a).cinematic.mode == makePreset(b).cinematic.mode) {
+                uniqueModes = false;
+            }
+            if (std::string(presetName(a)) == presetName(b)) {
+                uniqueNames = false;
+            }
+        }
+    }
+    check(uniqueNames && uniqueModes, "cinematic presets have unique names and unique modes");
+
+    // Legacy presets stay outside the cinematic/master path.
+    for (int index = 0; index < kLegacyPresetCount; ++index) {
+        const EnginePreset p = makePreset(index);
+        check(!p.cinematic.enabled && !p.master.enabled,
+              "legacy preset keeps cinematic and master bypassed: " + std::string(presetName(index)));
+    }
+
+    // Normalization of raw cinematic/master fields, including ownership-safe clamping.
+    {
+        EnginePreset raw = makePreset(7);
+        raw.cinematic.brightness = 9.0f;
+        raw.cinematic.noiseMix = std::numeric_limits<float>::quiet_NaN();
+        raw.cinematic.mode = static_cast<CinematicMode>(42);
+        raw.master.highPassHz = 0.0f;
+        raw.master.limiterCeilingDb = 5.0f;
+        raw.master.outputTrimDb = -100.0f;
+        raw.master.monoBassHz = 0.0f;
+        const EnginePreset norm = normalizePreset(raw);
+        check(norm.cinematic.brightness >= 0.0f && norm.cinematic.brightness <= 1.0f,
+              "normalizePreset clamps out-of-range cinematic brightness");
+        check(std::isfinite(norm.cinematic.noiseMix), "normalizePreset sanitizes NaN cinematic noise mix");
+        check(norm.cinematic.mode == CinematicMode::Drone, "normalizePreset repairs an invalid cinematic mode");
+        check(norm.master.highPassHz >= 10.0f, "normalizePreset clamps master high-pass");
+        check(norm.master.limiterCeilingDb >= -12.0f && norm.master.limiterCeilingDb <= 0.0f,
+              "normalizePreset clamps master limiter ceiling");
+        check(norm.master.outputTrimDb >= -24.0f && norm.master.outputTrimDb <= 12.0f,
+              "normalizePreset clamps master trim");
+        check(norm.master.monoBassHz >= 40.0f, "normalizePreset clamps master mono-bass crossover");
+        check(presetsBitEqual(norm, normalizePreset(norm)), "normalizePreset remains idempotent for cinematic fields");
+    }
+}
+
+void testCinematicEngineIntegration() {
+    const auto makeCinematicEngine = [](double sampleRate) {
+        EngineConfig cfg = smallEngineConfig(sampleRate);
+        return std::make_unique<PrototypeEngine>(cfg);
+    };
+
+    // Preset routing, shared master configuration and bypass on legacy presets.
+    {
+        auto engine = makeCinematicEngine(48000.0);
+        engine->applyPreset(makePreset(7), 0.0);
+        check(engine->cinematicActive() && engine->masterChain().enabled(),
+              "preset 7 routes lane 0 to the cinematic voice and enables the master chain");
+        check(engine->outputLatencySamples() == 372, "cinematic preset reports 372-sample master latency");
+        const MasterChainConfig shared = engine->masterChain().config();
+        bool sharedOk = true;
+        bool latencyOk = true;
+        bool activeOk = true;
+        for (int index = 8; index < kPresetCount; ++index) {
+            engine->applyPreset(makePreset(index), 0.0);
+            sharedOk = sharedOk && masterChainConfigsEqual(shared, engine->masterChain().config());
+            latencyOk = latencyOk && engine->outputLatencySamples() == 372;
+            activeOk = activeOk && engine->cinematicActive() && engine->masterChain().enabled();
+        }
+        check(sharedOk, "all five cinematic presets share one master chain configuration");
+        check(latencyOk, "all five cinematic presets keep the master latency constant");
+        check(activeOk, "all five cinematic presets enable cinematic routing and master processing");
+        engine->applyPreset(makePreset(0), 0.0);
+        check(!engine->cinematicActive() && !engine->masterChain().enabled() && engine->outputLatencySamples() == 0,
+              "legacy preset bypasses the cinematic voice and master chain");
+        check(engine->cinematicInstrument() != nullptr, "engine exposes its cinematic instrument for diagnostics");
+    }
+
+    // Impact render: latency floor, audible transient, one-shot end and finite output.
+    {
+        auto engine = makeCinematicEngine(48000.0);
+        engine->applyPreset(makePreset(11), 0.0);
+        engine->scheduleNote(0, 0, 26, 0.95f, 2 * 48000);
+        std::vector<float> l;
+        std::vector<float> r;
+        renderEngineToVectors(*engine, 8 * 48000, 128, l, r);
+        check(countNonFinite(l, r) == 0, "cinematic engine render is finite");
+        const double peak = peakBoth(l, r);
+        check(peak > 0.05 && peak < 1.0, "mastered cinematic impact renders at a controlled level");
+        bool zeroBeforeLatency = true;
+        for (int i = 0; i < 360; ++i) {
+            if (l[static_cast<size_t>(i)] != 0.0f || r[static_cast<size_t>(i)] != 0.0f) {
+                zeroBeforeLatency = false;
+            }
+        }
+        check(zeroBeforeLatency, "mastered output is silent before the reported latency");
+        bool audibleAfterLatency = false;
+        for (int i = 372; i < 4800; ++i) {
+            if (std::fabs(static_cast<double>(l[static_cast<size_t>(i)])) > 1.0e-4) {
+                audibleAfterLatency = true;
+            }
+        }
+        check(audibleAfterLatency, "impact starts immediately after the latency window");
+        check(engine->activeVoiceCount(0) == 0, "cinematic one-shot voice ends and leaves the voice pool");
+        check(engine->cinematicInstrument()->stealCount() == 0, "single impact note needs no voice steal");
+        double tailPeak = 0.0;
+        for (size_t i = 7 * 48000; i < l.size(); ++i) {
+            tailPeak = std::max(tailPeak, static_cast<double>(std::fabs(l[i])));
+            tailPeak = std::max(tailPeak, static_cast<double>(std::fabs(r[i])));
+        }
+        check(tailPeak < 0.01, "cinematic impact has decayed after seven seconds");
+    }
+
+    // Buffer-size invariance, reset determinism and prefilled destination buffers.
+    {
+        auto engine = makeCinematicEngine(48000.0);
+        engine->applyPreset(makePreset(9), 0.0);
+        engine->scheduleNote(0, 0, 48, 0.85f, 2 * 48000);
+        const uint64_t frames = 3 * 48000;
+        std::vector<float> aL;
+        std::vector<float> aR;
+        renderEngineToVectors(*engine, frames, 37, aL, aR);
+        engine->reset();
+        std::vector<float> bL;
+        std::vector<float> bR;
+        renderEngineToVectors(*engine, frames, 256, bL, bR);
+        check(std::memcmp(aL.data(), bL.data(), frames * sizeof(float)) == 0 &&
+                  std::memcmp(aR.data(), bR.data(), frames * sizeof(float)) == 0,
+              "mastered cinematic engine output is bit-identical across buffer sizes");
+        check(countNonFinite(aL, aR) == 0 && peakBoth(aL, aR) > 0.01,
+              "mastered cinematic riser renders finite and audible");
+
+        engine->reset();
+        std::vector<float> zL(512, 0.0f);
+        std::vector<float> zR(512, 0.0f);
+        engine->renderAdd(zL.data(), zR.data(), 512);
+        engine->reset();
+        std::vector<float> pL(512, 5.0f);
+        std::vector<float> pR(512, -4.0f);
+        engine->renderAdd(pL.data(), pR.data(), 512);
+        bool prefilledExact = true;
+        for (int i = 0; i < 512; ++i) {
+            const float expectedL = zL[static_cast<size_t>(i)];
+            const float actualL = pL[static_cast<size_t>(i)] - 5.0f;
+            const float expectedR = zR[static_cast<size_t>(i)];
+            const float actualR = pR[static_cast<size_t>(i)] + 4.0f;
+            if (std::fabs(actualL - expectedL) > 2.0e-6f || std::fabs(actualR - expectedR) > 2.0e-6f) {
+                prefilledExact = false;
+            }
+        }
+        check(prefilledExact, "prefilled engine buffers are not processed by the master chain");
+    }
+
+    // Polyphony cap and stealing on the cinematic instrument.
+    {
+        CinematicParams p;
+        p.enabled = true;
+        p.mode = CinematicMode::Drone;
+        CinematicInstrument instrument(48000.0, 4, p);
+        std::vector<float> l(128, 0.0f);
+        std::vector<float> r(128, 0.0f);
+        for (int i = 0; i < 4; ++i) {
+            instrument.noteOn(static_cast<uint64_t>(i + 1), 36 + i, 0.8f);
+            instrument.addSamples(l.data(), r.data(), 128);
+        }
+        check(instrument.activeVoiceCount() == 4 && instrument.stealCount() == 0,
+              "cinematic instrument fills its voice pool without stealing");
+        instrument.noteOn(99, 48, 0.8f);
+        instrument.addSamples(l.data(), r.data(), 128);
+        check(instrument.activeVoiceCount() == 4 && instrument.stealCount() == 1,
+              "cinematic instrument steals the oldest voice past its polyphony cap");
+        check(countNonFinite(l, r) == 0, "cinematic voice stealing stays finite");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -4341,6 +5369,10 @@ int main(int argc, char** argv) {
     testFdnRestartFade();
     testEngineDiagnosticTonePath();
     testBitExactFastPaths();
+    testMasterChainStandalone();
+    testCinematicVoiceAndModes();
+    testCinematicPresetsAndMacros();
+    testCinematicEngineIntegration();
 
     std::cout << (gFailed == 0 ? "PASSED" : "FAILED") << ": " << gPassed << " checks passed, " << gFailed
               << " failed\n";

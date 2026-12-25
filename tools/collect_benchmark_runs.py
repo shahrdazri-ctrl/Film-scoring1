@@ -18,6 +18,13 @@ import shutil
 from pathlib import Path
 
 KEPT_ROWS = [
+    "cinematic_twenty_instances_b256",
+    "cinematic_black_tide_16v_b128",
+    "cinematic_black_tide_8v_b128",
+    "cinematic_suspended_floor_8v_b128",
+    "cinematic_ascent_engine_8v_b128",
+    "cinematic_passing_front_8v_b128",
+    "cinematic_monolith_fall_8v_b128",
     "twenty_instances_b256",
     "twenty_instances_56v_stress_b256",
     "whole_subset_64p16p_b128",

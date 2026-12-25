@@ -3,6 +3,11 @@ build-sanitize/
 build-tsan/
 build-profile/
 artifacts/prototype/preset_realism/*.wav
+artifacts/prototype/cinematic/*.wav
+artifacts/prototype/listening_cinematic/*.wav
+artifacts/prototype/listening_cinematic/reviewer_forms/
+artifacts/prototype/listening_cinematic/scores.json
+artifacts/prototype/listening_cinematic/reviewer/clips/*.wav
 .venv/
 __pycache__/
 *.pyc

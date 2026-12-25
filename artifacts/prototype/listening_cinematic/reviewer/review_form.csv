@@ -1,0 +1,18 @@
+reviewer_code,clip_id,overall_impression_0to100,cinematic_effectiveness_0to100,sound_design_quality_0to100,mix_balance_space_0to100,usable_professionally_0to100,strongest_element,weakest_or_most_artificial,other_comments
+,clip_01,,,,,,,,
+,clip_02,,,,,,,,
+,clip_03,,,,,,,,
+,clip_04,,,,,,,,
+,clip_05,,,,,,,,
+,clip_06,,,,,,,,
+,clip_07,,,,,,,,
+
+question_id,question,answer
+single_best_clip_paid_cue,"Which clip would you choose first for a paid cue? (clip id, or NONE)",
+library_preference,Would you choose this pack over your current sample library for similar work? (No / Maybe / Yes),
+one_change_to_raise_score,What one change would raise your rating most?,
+reviewer_role,"Role (composer, sound designer, mixer, other):",
+years_experience,Years of professional experience:,
+monitoring,Monitoring used (headphones model / monitors / room):,
+listening_level,Listening level or SPL if known:,
+time_spent_minutes,Approximate time spent listening and rating (minutes):,

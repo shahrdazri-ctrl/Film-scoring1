@@ -24,6 +24,8 @@ add_library(filmcore STATIC
   src/core/percussion.cpp
   src/core/plucked_string.cpp
   src/core/fdn16.cpp
+  src/core/master_chain.cpp
+  src/core/cinematic.cpp
   src/core/tuning.cpp
   src/core/preset.cpp
   src/core/engine.cpp
@@ -79,6 +81,13 @@ target_link_libraries(film_preset_probe PRIVATE filmcore)
 target_compile_options(film_preset_probe PRIVATE -Wall -Wextra -Wpedantic -Werror $<$<CONFIG:Release>:-O3>)
 if(FILM_PROTOTYPE_NATIVE)
   target_compile_options(film_preset_probe PRIVATE -march=native)
+endif()
+
+add_executable(film_cinematic_probe src/standalone/cinematic_probe.cpp)
+target_link_libraries(film_cinematic_probe PRIVATE filmcore)
+target_compile_options(film_cinematic_probe PRIVATE -Wall -Wextra -Wpedantic -Werror $<$<CONFIG:Release>:-O3>)
+if(FILM_PROTOTYPE_NATIVE)
+  target_compile_options(film_cinematic_probe PRIVATE -march=native)
 endif()
 
 add_executable(film_core_tests tests/core_tests.cpp)

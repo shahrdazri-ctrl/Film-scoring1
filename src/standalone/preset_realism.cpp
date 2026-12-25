@@ -380,7 +380,7 @@ int main(int argc, char** argv) {
     const char* velocityNames[3] = {"soft", "medium", "hard"};
     const float velocities[3] = {0.30f, 0.65f, 0.90f};
 
-    for (int presetIndex = 0; presetIndex < kPresetCount; ++presetIndex) {
+    for (int presetIndex = 0; presetIndex < kLegacyPresetCount; ++presetIndex) {
         const EnginePreset preset = makePreset(presetIndex);
         for (int modeIndex = 0; modeIndex < 2; ++modeIndex) {
             const bool wet = modeIndex == 1;
@@ -650,7 +650,7 @@ int main(int argc, char** argv) {
         }
         renderEngineBlocks(localEngine, outL, outR);
     };
-    for (int presetIndex = 0; presetIndex < kPresetCount; ++presetIndex) {
+    for (int presetIndex = 0; presetIndex < kLegacyPresetCount; ++presetIndex) {
         const EnginePreset preset = makePreset(presetIndex);
         int primaryLane = kLanePiano;
         for (int lane = 0; lane < kLaneCount; ++lane) {
@@ -710,7 +710,7 @@ int main(int argc, char** argv) {
     // Solo presets: a note on a disabled lane must be exactly silent through
     // the built preset path, including its reverb.
     std::vector<SilenceProbe> silenceProbes;
-    for (int presetIndex = kBlendedPresetCount; presetIndex < kPresetCount; ++presetIndex) {
+    for (int presetIndex = kBlendedPresetCount; presetIndex < kLegacyPresetCount; ++presetIndex) {
         const EnginePreset preset = makePreset(presetIndex);
         int disabledLane = -1;
         for (int lane = 0; lane < kLaneCount; ++lane) {
@@ -795,7 +795,7 @@ int main(int argc, char** argv) {
     meta << "  \"enginePath\": \"PrototypeEngine::applyPreset\",\n";
     meta << "  \"method\": \"Suite B preset probes rendered through PrototypeEngine::applyPreset() and reset(); presets 0-2 are the blended presets (chords, tuning, velocity and macro sweeps on the piano lane) and presets 3-6 are solo presets (enabled-lane notes and repeats plus a disabled-lane silence probe through the built preset with reverb); each preset has base (48 kHz), 96 kHz and high-register (one octave above base) repeat probes, each with a reference render of the same events and note ids with noteVariation set to 0 so variation can be measured apart from note-id-driven voice randomness; dry uses reverb-disabled preset copies, wet uses unmodified built presets; macro sweeps trigger a four-lane mix; 32-bit float stereo.\",\n";
     meta << "  \"presets\": [\n";
-    for (int i = 0; i < kPresetCount; ++i) {
+    for (int i = 0; i < kLegacyPresetCount; ++i) {
         const EnginePreset p = makePreset(i);
         const PresetInfo info = presetInfo(i);
         meta << "    {\"index\": " << i << ", \"name\": " << harness::jsonString(presetName(i))
@@ -821,7 +821,7 @@ int main(int argc, char** argv) {
         }
         meta << "], \"reverb\": ";
         writeReverbJson(meta, p.reverb);
-        meta << "}" << (i + 1 < kPresetCount ? "," : "") << "\n";
+        meta << "}" << (i + 1 < kLegacyPresetCount ? "," : "") << "\n";
     }
     meta << "  ],\n";
 
