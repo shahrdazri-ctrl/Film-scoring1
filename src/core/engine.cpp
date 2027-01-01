@@ -133,6 +133,7 @@ void PrototypeEngine::prepare(const EngineConfig& config) {
     reverbConfigSwaps_ = 0;
 
     reverb_.setConfig(initial.reverb);
+    clearRoomAfterFade_ = false;
     basePreset_ = initial;
     activePreset_ = initial;
 
@@ -200,6 +201,7 @@ void PrototypeEngine::reset() {
     toneNoteId_ = 0;
     reverbConfigSwaps_ = 0;
     reverb_.reset();
+    clearRoomAfterFade_ = false;
     for (auto& laneStacks : noteStacks_) {
         for (auto& stack : laneStacks) {
             stack.clear();
@@ -208,6 +210,7 @@ void PrototypeEngine::reset() {
     eventIndex_ = 0;
     frame_ = 0;
     nextNoteId_ = 0;
+    strikes_ = {};
     dryL_.fill(0.0f);
     dryR_.fill(0.0f);
     wetL_.fill(0.0f);
@@ -225,6 +228,7 @@ void PrototypeEngine::clearEvents() {
     eventIndex_ = 0;
     frame_ = 0;
     nextNoteId_ = 0;
+    strikes_ = {};
     for (auto& laneBends : bendSemitones_) {
         laneBends.fill(0.0f);
     }
@@ -236,6 +240,9 @@ void PrototypeEngine::clearEvents() {
     if (piano_) {
         piano_->setSustainPedal(false);
         piano_->allNotesOff(false);
+        mallet_->allNotesOff(false);
+        membrane_->allNotesOff(false);
+        pluck_->allNotesOff(false);
     }
 }
 
@@ -280,7 +287,7 @@ void PrototypeEngine::setReverb(const ReverbConfig& reverb, bool enabled, float 
     basePreset_.reverb = reverb;
     basePreset_.reverbEnabled = enabled;
     basePreset_.reverbWet = std::isfinite(wet) ? clampf(wet, 0.0f, 2.0f) : 0.0f;
-    applyBasePreset(0.0);
+    applyBasePreset(enabled ? 0.0 : 0.010);
 }
 
 void PrototypeEngine::setReverbWet(float wet, bool enabled) {
@@ -294,7 +301,7 @@ void PrototypeEngine::setReverbWet(float wet, bool enabled) {
     }
     basePreset_.reverbEnabled = enabled;
     basePreset_.reverbWet = std::isfinite(wet) ? clampf(wet, 0.0f, 2.0f) : 0.0f;
-    applyBasePreset(0.0);
+    applyBasePreset(enabled ? 0.0 : 0.010);
 }
 
 void PrototypeEngine::applyPreset(const EnginePreset& preset, double fadeSeconds) {
@@ -307,7 +314,9 @@ void PrototypeEngine::setMacro(MacroId id, float value) {
     if (index < 0 || index >= kMacroCount) {
         return;
     }
-    basePreset_.macros[static_cast<size_t>(index)] = sanitizeUnit(value, 0.5f);
+    value = sanitizeUnit(value, 0.5f);
+    if (basePreset_.macros[static_cast<size_t>(index)] == value) return;
+    basePreset_.macros[static_cast<size_t>(index)] = value;
     applyBasePreset(0.010);
 }
 
@@ -382,14 +391,15 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     const float variation = clampNoteVariation(preset.noteVariation);
     const VelocityCurve velocityCurve = normalizeVelocityCurve(preset.velocityCurve);
     const std::array<LaneOptions, kLaneCount> lanes = normalizeLaneSet(preset.lanes);
+    activePreset_.performanceTrim = preset.performanceTrim;
     std::array<float, kLaneCount> trimTargets{};
     std::array<float, kLaneCount> sendTargets{};
     for (int lane = 0; lane < kLaneCount; ++lane) {
         const auto index = static_cast<size_t>(lane);
-        trimTargets[index] = lanes[index].enabled ? lanes[index].trimGain : 0.0f;
+        trimTargets[index] = lanes[index].enabled ? lanes[index].trimGain * preset.performanceTrim : 0.0f;
         sendTargets[index] = lanes[index].enabled ? lanes[index].reverbSend : 0.0f;
     }
-    const bool neutralLanesTarget = laneOptionsNeutral(lanes);
+    const bool neutralLanesTarget = preset.performanceTrim == 1.f && laneOptionsNeutral(lanes);
 
     const TuningTable oldTuning = config_.tuning;
     config_.tuning = newTuning;
@@ -413,6 +423,8 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
     activePreset_.membrane = preset.membrane;
     activePreset_.pluck = preset.pluck;
     const ReverbConfig reverbConfig = reverb_.normalizedConfig(preset.reverb);
+    if (config_.reverbEnabled && !preset.reverbEnabled) clearRoomAfterFade_ = true;
+    if (preset.reverbEnabled) clearRoomAfterFade_ = false;
     config_.reverbEnabled = preset.reverbEnabled;
     config_.reverbWet = wetTarget;
     config_.reverb = reverbConfig;
@@ -471,6 +483,11 @@ void PrototypeEngine::applyResolvedPreset(const EnginePreset& preset, double fad
 
     const bool configDiffers = !reverbConfigsEqual(reverbConfig, reverb_.config());
     if (configDiffers) {
+        if (swapPending_ && reverbConfigsEqual(reverbConfig, swapConfig_)) {
+            // Automation may arrive faster than the two halves of the fade.
+            postSwapWetTarget_ = wetTarget;
+            return;
+        }
         if (wetRamp_.value == 0.0f && wetRamp_.remaining == 0 && wetTarget == 0.0f) {
             // Nothing audible depends on the reverb config, so swap now; the
             // input fade-in keeps any restart smooth if wet returns soon.
@@ -603,46 +620,42 @@ void PrototypeEngine::applyEvent(const Event& event) {
             return;
         }
         const float velocity = clampf(applyVelocityCurve(config_.velocityCurve, event.velocity), 0.001f, 1.0f);
+        const auto seed = config_.variationSeed + ++strikes_[lane][midi];
         const double bend = static_cast<double>(
             bendSemitones_[static_cast<size_t>(lane)][static_cast<size_t>(midi)]);
         const double ratio = tuningRatio(config_.tuning, midi) * std::exp2(bend / 12.0);
         const float variation = clampNoteVariation(config_.noteVariation);
+        // Event ownership is global. Each instrument/key has an independent
+        // sequence so editing another stem cannot revoice this note.
         switch (lane) {
-        case kLanePiano:
-            if (variation > 0.0f) {
-                piano_->noteOnWithParams(noteId, midi, velocity, ratio,
-                                         varyFeltPianoParams(config_.piano, variation, noteId, midi));
-            } else {
-                piano_->noteOn(noteId, midi, velocity, ratio);
-            }
+        case kLanePiano: {
+            auto p = varyFeltPianoParams(config_.piano, variation, seed, midi);
+            p.strikeSeed = seed;
+            piano_->noteOnWithParams(noteId, midi, velocity, ratio, p);
             break;
-        case kLaneMallet:
-            if (variation > 0.0f) {
-                MalletParams varied = varyMalletParams(config_.mallet, variation, noteId, midi);
-                const double levelGain =
-                    malletVariationLevelGain(config_.mallet, varied, midi, velocity, config_.sampleRate);
-                varied.outputLevel = clampf(static_cast<float>(varied.outputLevel * levelGain), 0.0f, 2.0f);
-                mallet_->noteOnWithParams(noteId, midi, velocity, ratio, varied);
-            } else {
-                mallet_->noteOn(noteId, midi, velocity, ratio);
+        }
+        case kLaneMallet: {
+            auto p = varyMalletParams(config_.mallet, variation, seed, midi);
+            if (variation > 0) {
+                const double gain = malletVariationLevelGain(config_.mallet, p, midi, velocity, config_.sampleRate);
+                p.outputLevel = clampf(static_cast<float>(p.outputLevel * gain), 0.f, 2.f);
             }
+            p.strikeSeed = seed;
+            mallet_->noteOnWithParams(noteId, midi, velocity, ratio, p);
             break;
-        case kLaneMembrane:
-            if (variation > 0.0f) {
-                membrane_->noteOnWithParams(noteId, midi, velocity, ratio,
-                                            varyMembraneParams(config_.membrane, variation, noteId, midi));
-            } else {
-                membrane_->noteOn(noteId, midi, velocity, ratio);
-            }
+        }
+        case kLaneMembrane: {
+            auto p = varyMembraneParams(config_.membrane, variation, seed, midi);
+            p.strikeSeed = seed;
+            membrane_->noteOnWithParams(noteId, midi, velocity, ratio, p);
             break;
-        default:
-            if (variation > 0.0f) {
-                pluck_->noteOnWithParams(noteId, midi, velocity, ratio,
-                                         varyPluckedStringParams(config_.pluck, variation, noteId, midi));
-            } else {
-                pluck_->noteOn(noteId, midi, velocity, ratio);
-            }
+        }
+        default: {
+            auto p = varyPluckedStringParams(config_.pluck, variation, seed, midi);
+            p.strikeSeed = seed;
+            pluck_->noteOnWithParams(noteId, midi, velocity, ratio, p);
             break;
+        }
         }
     } else {
         const uint64_t noteId = stack.pop();
@@ -909,6 +922,10 @@ void PrototypeEngine::renderAdd(float* outL, float* outR, int frames) {
         }
 
         renderChunk(chunk, outL + offset, outR + offset);
+        if (clearRoomAfterFade_ && !wetRamp_.active() && wetRamp_.value == 0.f) {
+            reverb_.reset();
+            clearRoomAfterFade_ = false;
+        }
         offset += chunk;
         remaining -= chunk;
         frame_ += static_cast<uint64_t>(chunk);

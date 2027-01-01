@@ -11,6 +11,8 @@
 
 namespace proto {
 
+enum class BarMaterial { Wood, Alloy, Glass, Legacy };
+
 struct MalletParams {
     float hardness = 0.62f;     // 0 = soft mallet, 1 = hard mallet
     float decaySeconds = 1.15f; // T60 scale at C4
@@ -23,6 +25,8 @@ struct MalletParams {
     float bodyScale = 1.0f;
     double releaseSeconds = 0.045;
     float stereoSpread = 0.0f;      // 0 = original pan; >0 widens pan spread
+    uint64_t strikeSeed = 0; // zero uses the owning note ID
+    BarMaterial material = BarMaterial::Legacy;
 };
 
 // Ratio of mono modal levels for two mallet parameter sets at the same note
@@ -116,6 +120,9 @@ struct MembraneParams {
     float bodyScale = 1.0f;
     double releaseSeconds = 0.04;
     float stereoSpread = 0.0f;        // 0 = original pan; >0 widens pan spread
+    uint64_t strikeSeed = 0; // zero uses the owning note ID
+    bool radialModes = false;
+    float azimuth = .57f; // radians from the first shell axis
 };
 
 // Struck membrane / hand-drum voice: circular-membrane mode series with split
@@ -198,6 +205,7 @@ private:
     int contactTotal_ = 1;
 
     // Sub-octave kettle/air-cavity mode.
+    float airDrive_ = 0, airState_ = 0, airRate_ = 0;
     double cavityPhase_ = 0.0;
     double cavityFrequencyHz_ = 0.0;
     float cavityAmp_ = 0.0f;

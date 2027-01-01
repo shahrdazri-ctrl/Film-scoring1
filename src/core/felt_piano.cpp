@@ -139,7 +139,7 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     // Stiffer strings in the treble: B grows with pitch, giving realistic
     // stretched upper partials. Mode 1 stays at exactly f0.
     const double stiffness = 0.00008 + 0.00030 * std::pow(f0 / 440.0, 1.3);
-    const double hammerPosition = 0.118; // fraction of speaking length
+    const double hammerPosition = params.coupledHammer ? .128 - .033 * registerPos : .118;
     // Felt lowers the hammer spectrum's corner; velocity opens it again.
     // A faster, stiffer strike also tilts the spectrum brighter at high velocity.
     const double hammerCornerHz = params.coupledHammer
@@ -216,13 +216,15 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
                 (0.85 + 1.35 * registerPos) * (0.90 + 0.05 * dk) * unisonDetuneScale;
             const double twinFn = fn * std::exp2(detuneCents / 1200.0);
             if (twinFn < 0.45 * sr) {
-                weights[n - 1] = 0.64 * weight;
+                // Wound bass strings approach a single course gradually.
+                const double course = params.coupledHammer ? clampd((midi_ - 25.) / 23., .1, 1.) : 1.;
+                weights[n - 1] = (1. - .36 * course) * weight;
                 twinSpecs[tn].frequencyHz = twinFn;
                 twinSpecs[tn].t60Seconds = std::max(0.035, mainT60 * 0.84);
                 twinSpecs[tn].amplitude = 0.0;
                 // Small deterministic imbalance between the two strings.
                 const double imbalance = 0.92 + 0.16 * std::fabs(std::sin(static_cast<double>(midi_) * 0.37 + dk));
-                twinWeights[tn] = 0.42 * weight * imbalance * unisonLevelScale;
+                twinWeights[tn] = 0.42 * weight * imbalance * unisonLevelScale * course;
                 ++tn;
             }
         }
@@ -274,7 +276,7 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
         for (int i = 0; i < std::min(4, limit); ++i) {
             const double shift = 1. - .00115 * (1. + .08*i);
             const double f = specs[i].frequencyHz * shift;
-            const double amp = specs[i].amplitude * (.52 + .2 * registerPos);
+            const double amp = specs[i].amplitude * (.52 + .2 * registerPos) * clampd((midi_ - 38.) / 22., 0., 1.);
             specs[n++] = {f, amp, .53 * specs[i].t60Seconds};
         }
         // The frame receives a dispersed impact with a much shorter decay
@@ -288,6 +290,7 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
         }
     }
     bank_.configure(specs, n, sr, 1.0f);
+    if (params.coupledHammer && requested >= 16) bank_.setFixedTail(12);
     if (tn > 0) {
         twinBank_.configure(twinSpecs, tn, sr, 1.0f);
     } else {
@@ -303,9 +306,9 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     } else {
         pitchRatio_ = 1.0;
     }
-    const uint64_t seed = mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL);
+    const uint64_t seed = mixSeed(params.strikeSeed ? params.strikeSeed : noteId, static_cast<uint64_t>(midi_) * 2654435761ULL);
     if (params.coupledHammer)
-        bank_.triggerWithPhaseSpread(.39, mixSeed(0xe4f2ac76, static_cast<uint64_t>(midi_)), 1.);
+        bank_.triggerWithPhaseSpread(.14, mixSeed(0xe4f2ac76, static_cast<uint64_t>(midi_)), 1.);
     else
         bank_.trigger(1.0);
     if (tn > 0) {
@@ -332,14 +335,16 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     const double angle = (pan + 1.0) * kPi * 0.25;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
-    const double spreadSign = (midi_ % 2 == 0) ? -1.0 : 1.0;
+    // A continuous soundboard perspective replaces alternate-key panning.
+    const double spreadSign = .90 + .10 * std::cos(.19 * midi_);
     const double twinPan = clampd(pan + spreadSign * 0.24 * spread, -0.65, 0.65);
     const double twinAngle = (twinPan + 1.0) * kPi * 0.25;
     twinPanL_ = static_cast<float>(std::cos(twinAngle));
     twinPanR_ = static_cast<float>(std::sin(twinAngle));
 
-    releaseCoeff_ = static_cast<float>(
-        std::exp(-1.0 / (clampd(static_cast<double>(params.releaseSeconds), 0.005, 2.0) * sr)));
+    releaseTime_ = clampd(params.releaseSeconds, 0.005, 2.0);
+    lift_ = .5f;
+    releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (releaseTime_ * sr)));
     levelDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (t60Fund_ * sr)));
     levelEstimate_ = 1.0f;
     levelVelocityScale_ = static_cast<float>(0.05 + vel);
@@ -378,6 +383,17 @@ void FeltPianoVoice::markSustained() {
     if (active_ && ghostFadeRemaining_ == 0 && !releasing_) {
         sustained_ = true;
     }
+}
+
+// Re-pedalling catches the remaining energy without resetting the envelope.
+void FeltPianoVoice::damper(float depth, float lift) {
+    if (!releasing_) {
+        lift_ = lift;
+        releaseNoiseLevel_ *= (.5f + lift) * (1.f - depth);
+        release();
+    }
+    const double time = releaseTime_ * (1.35 - .7 * lift_) * (1. + 22. * depth * depth);
+    releaseCoeff_ = depth >= .5f ? 1.f : static_cast<float>(std::exp(-1. / (time * sampleRate_)));
 }
 
 void FeltPianoVoice::release() {
@@ -631,6 +647,19 @@ void FeltPianoInstrument::setSustainPedal(bool down) {
             }
         }
     }
+}
+
+void FeltPianoInstrument::setPedalDepth(float depth) {
+    depth = std::clamp(depth, 0.f, 1.f);
+    setSustainPedal(depth >= .5f);
+    bus_.setDepth(depth);
+    for (auto& v : voices_)
+        if (v.isActive() && v.isReleasing()) v.damper(depth, .5f);
+}
+
+void FeltPianoInstrument::releaseKey(uint64_t id, float depth, float lift) {
+    for (auto& v : voices_)
+        if (v.isActive() && v.noteId() == id) v.damper(depth, lift);
 }
 
 int FeltPianoInstrument::sustainedVoiceCount() const {

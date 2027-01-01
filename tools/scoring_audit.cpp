@@ -1,6 +1,8 @@
 // Standalone diagnostics for the scoring audit. Link against filmcore with
 // the same target flags. An optional path writes a diagnostic WAV.
 #include "core/engine.h"
+#include "core/voicing_variation.h"
+#include <string_view>
 #include "core/wav.h"
 #include <algorithm>
 #include <cmath>
@@ -59,6 +61,7 @@ void pitch(int sr, int lane, const Params& params) {
             missed += error > 1;
             maxErr = std::max(maxErr, error);
         }
+        if (!(missed == 0)) throw std::runtime_error("Scoring regression: missed == 0");
         if (missed) std::cout << sr << " " << presetName(3+lane) << " " << tuningTableName(table)
                               << "  " << missed << "/73  worst error " << maxErr << " cents\n";
     }
@@ -72,6 +75,7 @@ void pitch(int sr, int lane, const Params& params) {
             misses += error > 1;
             if (error > maxErr) { maxErr = error; worst = key; }
         }
+        if (!(misses == 0)) throw std::runtime_error("Scoring regression: misses == 0");
         std::cout << sr << " " << presetName(3+lane) << " +" << st << "  " << misses
                   << "/73  worst error " << maxErr;
         if (misses) std::cout << " cents at MIDI " << worst;
@@ -92,6 +96,7 @@ Audio strike(int lane, bool unrelated, int macro = -1, float value = 0.5f) {
 void controls(int lane) {
     auto a = strike(lane, false);
     auto b = strike(lane, true);
+    if (!(a.rms(&b) == 0)) throw std::runtime_error("Scoring regression: a.rms(&b) == 0");
     std::cout << presetName(3+lane) << "  disabled note residual "
               << db(a.rms(&b)/a.rms()) << " dB relative. Held note changes";
     for (int m = 0; m < kMacroCount; ++m) {
@@ -153,6 +158,7 @@ void singleKeys(int lane, float velocity) {
         if (db(peak) > worst) { worst = db(peak); key = midi; }
         overs += peak > 1;
     }
+    if (!(overs == 0)) throw std::runtime_error("Scoring regression: overs == 0");
     std::cout << presetName(3+lane) << " velocity " << velocity << "  "
               << overs << "/73 over unity  max " << worst << " dBFS at " << key << "\n";
 }
@@ -167,14 +173,12 @@ void repeats(int lane, int key, int variant) {
     if (variant == 6) p.pluck.pickNoiseMix = 0.10f;
     EngineConfig cfg;
     cfg.pianoVoices = cfg.malletVoices = cfg.membraneVoices = cfg.pluckVoices = 1;
-    PrototypeEngine e(cfg);
-    e.applyPreset(p, 0);
     std::vector<double> levels;
     for (int id = 1; id <= 32; ++id) {
-        e.clearEvents();
-        e.reset();
-        // Consume IDs without making a sound or changing the elapsed time.
-        for (int i = 1; i < id; ++i) e.scheduleNoteOn(0, (lane+1)%4, 50, 0.5f);
+        // Explicit offset, since a muted event no longer perturbs another lane.
+        cfg.variationSeed = id - 1;
+        PrototypeEngine e(cfg);
+        e.applyPreset(p, 0);
         e.scheduleNoteOn(0, lane, key, 0.7f);
         Audio a(e, rate/4);
         levels.push_back(db(a.rms()));
@@ -182,6 +186,7 @@ void repeats(int lane, int key, int variant) {
     std::sort(levels.begin(), levels.end());
     constexpr const char* labels[] = {"stock", "variation off", "base twin phase zero",
                                       "base pick noise mix zero", "width 0.05", "base twin phase 0.06", "base noise mix 0.10"};
+    if (!(variant || levels.back()-levels.front() <= 3.0)) throw std::runtime_error("Scoring regression: variant || levels.back()-levels.front() <= 3.0");
     std::cout << presetName(3+lane) << " MIDI " << key << " " << labels[variant]
               << "  min " << levels.front() << " max " << levels.back()
               << " range " << levels.back()-levels.front() << " dB\n";
@@ -206,6 +211,7 @@ void bentNote() {
         }
         if (x*x+y*y > best) { best = x*x+y*y; hz = f; }
     }
+    if (!(std::abs(hz - midiToHz(87)) < 2)) throw std::runtime_error("Scoring regression: std::abs(hz - midiToHz(87)) < 2");
     std::cout << "Solo Felt MIDI 85 +2 rendered peak " << hz
               << " Hz, expected " << midiToHz(87) << " Hz\n";
 }
@@ -225,6 +231,7 @@ void ramp() {
             elapsed += count;
         }
         Audio out(e, 1);
+        if (!(out.l[0] == out.r[0])) throw std::runtime_error("Scoring regression: out.l[0] == out.r[0]");
         std::cout << "Repeated mono request every " << block
                   << " frames after 100 ms, absolute L-R " << std::scientific
                   << std::abs(out.l[0]-out.r[0]) << std::fixed << "\n";
@@ -246,6 +253,7 @@ void chord(int id, int count, float velocity = 1.0f, bool middle = false) {
         peak = std::max(peak, std::abs(double(s)));
         overs += std::abs(s) > 1;
     }
+    if (!(overs == 0 && (velocity > 0.7f || db(peak) <= -6))) throw std::runtime_error("Scoring regression: overs == 0 && (velocity > 0.7f || db(peak) <= -6)");
     std::cout << presetName(id) << " " << count << (middle ? " middle keys velocity " : " keys velocity ") << velocity << "  " << db(peak)
               << " dBFS  " << overs << " channel samples over unity\n";
 }
@@ -260,6 +268,7 @@ void tail(bool bypass) {
     Audio wait(e, rate*6);
     e.setReverbWet(p.reverbWet, true);
     Audio out(e, rate/4);
+    if (!(db(out.rms()) < -100)) throw std::runtime_error("Scoring regression: db(out.rms()) < -100");
     std::cout << (bypass ? "Disabled" : "Running") << " Hall, RMS on return "
               << db(out.rms()) << " dBFS\n";
 }
@@ -275,6 +284,7 @@ void automation(int block) {
         e.setMacro(MacroId::Width, float(pos)/(rate/2));
         Audio chunk(e, std::min(block, rate/2-pos));
     }
+    if (!(e.reverbConfigSwaps() == before + 1)) throw std::runtime_error("Scoring regression: e.reverbConfigSwaps() == before + 1");
     std::cout << "Width every " << block << " frames, Hall -> Room swaps in 500 ms "
               << e.reverbConfigSwaps() - before << "\n";
 }
@@ -285,8 +295,8 @@ void comparison(const char* file) {
     for (int lane : {0, 3}) {
         for (bool changed : {false, true}) {
             auto p = drySolo(lane);
-            if (changed && lane == 0) p.piano.twinPhaseRandom = 0.06f;
-            if (changed && lane == 3) p.pluck.pickNoiseMix = 0.10f;
+            if (!changed && lane == 0) p.piano.twinPhaseRandom = 0.40f;
+            if (!changed && lane == 3) p.pluck.pickNoiseMix = 0.35f;
             PrototypeEngine e;
             e.applyPreset(p, 0);
             for (int i = 0; i < 12; ++i)
@@ -306,12 +316,73 @@ void comparison(const char* file) {
         throw std::runtime_error("Cannot write comparison");
 }
 
+// A deliberately longer offline screen, measured at the voice outputs before
+// room, bus or mix gain. Report both short attacks and early decay separately.
+template<class Voice, class Vary>
+void matrix(int lane, Vary vary) {
+    const auto p = drySolo(lane);
+    Voice voice;
+    voice.prepare(rate);
+    constexpr int frames = rate/4;
+    constexpr int split = 30*rate/1000;
+    std::vector<float> l(frames), r(frames);
+    for (int key = 24; key <= 96; ++key) {
+        for (float velocity : {.2f,.35f,.5f,.7f,.9f}) {
+            double levels[2][32]{};
+            for (int i = 0; i < 32; ++i) {
+                const auto params = vary(p, i+1, key, velocity);
+                voice.start(i+1, key, velocity, params);
+                std::fill(l.begin(), l.end(), 0.f);
+                std::fill(r.begin(), r.end(), 0.f);
+                voice.addSamples(l.data(), r.data(), frames);
+                for (int j = 0; j < frames; ++j)
+                    levels[j >= split][i] += double(l[j])*l[j] + double(r[j])*r[j];
+            }
+            std::cout << presetName(3+lane) << ',' << key << ',' << velocity;
+            for (auto& a : levels) {
+                std::sort(std::begin(a), std::end(a));
+                if (!(a[0] > 0 && std::isfinite(a[31]))) throw std::runtime_error("Invalid strike energy");
+                // Linear interpolation on sorted levels in dB, rank q*(n-1).
+                auto q = [&](double fraction) {
+                    const double x = fraction * 31;
+                    const int n = static_cast<int>(x);
+                    return std::lerp(10*std::log10(a[n]),10*std::log10(a[n+1]),x-n);
+                };
+                std::cout << ',' << q(.95)-q(.05) << ',' << 10*std::log10(a[31]/a[0]);
+            }
+            std::cout << '\n';
+        }
+    }
+}
+
+void repeatMatrix() {
+    std::cout << "instrument,midi,velocity,attack90,attackRange,decay90,decayRange\n";
+    matrix<FeltPianoVoice>(0, [](const auto& p, int i, int key, float) {
+        return varyFeltPianoParams(p.piano, p.noteVariation, i, key);
+    });
+    matrix<MalletVoice>(1, [](const auto& p, int i, int key, float velocity) {
+        auto m = varyMalletParams(p.mallet, p.noteVariation, i, key);
+        m.outputLevel *= malletVariationLevelGain(p.mallet, m, key, velocity, rate);
+        return m;
+    });
+    matrix<MembraneVoice>(2, [](const auto& p, int i, int key, float) {
+        return varyMembraneParams(p.membrane, p.noteVariation, i, key);
+    });
+    matrix<PluckedStringVoice>(3, [](const auto& p, int i, int key, float) {
+        return varyPluckedStringParams(p.pluck, p.noteVariation, i, key);
+    });
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc > 2) {
-        std::cerr << "Usage: scoring_audit [comparison.wav]\n";
+        std::cerr << "Usage: scoring_audit [comparison.wav | --matrix]\n";
         return 2;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--matrix") {
+        repeatMatrix();
+        return 0;
     }
     if (argc == 2) comparison(argv[1]);
     std::cout << std::fixed << std::setprecision(3);

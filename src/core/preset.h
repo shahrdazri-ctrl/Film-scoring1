@@ -56,6 +56,7 @@ const char* macroName(MacroId id);
 // motion and lane trim/send transitions.
 struct EnginePreset {
     int id = 0;
+    float performanceTrim = 1.f; // fixed chord headroom, separate from macro gain
     TuningTable tuning = TuningTable::TwelveTet;
     bool reverbEnabled = true;
     ReverbConfig reverb = makeHallConfig();

@@ -69,6 +69,7 @@ public:
     inline float processSampleSplit(float& sideOut) {
         const int count = modeCount_;
         sideOut = 0.0f;
+        if (guarded_) return processGuarded(sideOut);
         if (count <= 0) {
             return 0.0f;
         }
@@ -147,6 +148,10 @@ public:
     // without changing coefficients or resonator state; the final sum is
     // combined once per sample.
     inline float processSample() {
+        if (guarded_) {
+            float side;
+            return processGuarded(side);
+        }
         const int count = modeCount_;
         if (count <= 0) {
             return 0.0f;
@@ -228,12 +233,10 @@ public:
         return (index >= 0 && index < modeCount_) ? sideGain_[static_cast<size_t>(index)] : 0.0;
     }
 
-    // Live pitch retune. Scales every mode frequency by ratio relative to the
-    // frequencies passed to configure(). The resonator state (y1_, y2_) is
-    // kept, so an active bank changes pitch without a retrigger. ratio is
-    // clamped to (0, maxPitchRatio()] so every mode stays below 0.45 * sample
-    // rate. Returns the applied ratio. A non-finite or non-positive input
-    // keeps the current ratio.
+    // Mode zero is the pitch reference. Fade upper modes independently
+    // through the guard band so they cannot pin a bend. Frame modes at
+    // the end of a coupled piano bank are mechanically fixed.
+    void setFixedTail(int count) { fixedTail_ = std::clamp(count, 0, modeCount_); }
     double retune(double ratio);
     double pitchRatio() const { return pitchRatio_; }
     double maxPitchRatio() const;
@@ -256,7 +259,10 @@ private:
     int modeCount_ = 0;
     int rejectedModes_ = 0;
     double sampleRate_ = 48000.0;
-    double maxBaseFrequencyHz_ = 0.0;
+    float processGuarded(float& side);
+    std::array<float, kMaxModalModes> bandGain_{};
+    int fixedTail_ = 0;
+    bool guarded_ = false;
     double pitchRatio_ = 1.0;
     float gain_ = 1.0f;
 };

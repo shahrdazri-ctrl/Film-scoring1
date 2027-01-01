@@ -61,7 +61,8 @@ int ModalBank::configure(const ModeSpec* modes, int count, double sampleRate, fl
     modeCount_ = 0;
     rejectedModes_ = 0;
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
-    maxBaseFrequencyHz_ = 0.0;
+    fixedTail_ = 0;
+    guarded_ = false;
     pitchRatio_ = 1.0;
     gain_ = gain;
     frequencyHz_.fill(0.0);
@@ -106,18 +107,23 @@ int ModalBank::configure(const ModeSpec* modes, int count, double sampleRate, fl
         frequencyHz_[m] = f;
         decayR_[m] = r;
         amplitude_[m] = spec.amplitude;
-        maxBaseFrequencyHz_ = std::max(maxBaseFrequencyHz_, f);
+        bandGain_[m] = 1.f;
+        if (m && f > .41 * sampleRate_) {
+            const double t = std::clamp((.45 - f / sampleRate_) / .04, 0., 1.);
+            bandGain_[m] = static_cast<float>(t*t*(3.-2.*t));
+            guarded_ = true;
+        }
     }
 
     return modeCount_;
 }
 
 double ModalBank::maxPitchRatio() const {
-    if (modeCount_ <= 0 || !(maxBaseFrequencyHz_ > 0.0) || !(sampleRate_ > 0.0)) {
+    if (modeCount_ <= 0 || !(frequencyHz_[0] > 0.0) || !(sampleRate_ > 0.0)) {
         return 1.0;
     }
     // Configured modes are all below 0.45 * sampleRate, so this is >= 1.0.
-    return 0.45 * sampleRate_ / maxBaseFrequencyHz_;
+    return 0.45 * sampleRate_ / frequencyHz_[0];
 }
 
 double ModalBank::retune(double ratio) {
@@ -132,17 +138,29 @@ double ModalBank::retune(double ratio) {
         return pitchRatio_;
     }
 
-    const double sr = sampleRate_;
+    guarded_ = false;
     for (int m = 0; m < modeCount_; ++m) {
-        const double w = kTwoPi * (frequencyHz_[m] * applied) / sr;
-        const double sinw = std::sin(w);
-        const double cosw = std::cos(w);
+        bandGain_[m] = 1;
+        if (m >= modeCount_ - fixedTail_) continue;
         const double r = decayR_[m];
-        // Coefficients and phase-zero initial conditions for the retuned
-        // frequency, using the stored radius and amplitude. Resonator state
-        // y1_/y2_ is intentionally left untouched.
+        const double normalized = frequencyHz_[m] * applied / sampleRate_;
+        // Keep an inaudible oscillator running at the edge of the band.
+        // Its decay and phase continue when it returns below the ceiling.
+        const double w = kTwoPi * std::min(normalized, 0.45);
+        const double sinw = std::sin(w), cosw = std::cos(w);
+        if (m && normalized > .41) {
+            const double t = std::clamp((.45 - normalized) / .04, 0., 1.);
+            bandGain_[m] = static_cast<float>(t*t*(3.-2.*t));
+            guarded_ = true;
+        }
+        // Reconstruct the in-phase and quadrature components at the last
+        // sample. Leaving the two previous samples unchanged would alter
+        // amplitude by up to the inverse pitch ratio on downward bends.
+        const double oldCos = c1_[m] / (2*r);
+        const double oldSin = std::sqrt(std::max(1.e-24, 1. - oldCos*oldCos));
+        const double quadrature = (oldCos*y1_[m] - r*y2_[m]) / oldSin;
+        y2_[m] = (cosw*y1_[m] - sinw*quadrature) / r;
         c1_[m] = 2.0 * r * cosw;
-        c2_[m] = -r * r;
         y1Init_[m] = -amplitude_[m] * sinw / r;
         y2Init_[m] = -2.0 * amplitude_[m] * cosw * sinw / (r * r);
     }
@@ -166,7 +184,8 @@ void ModalBank::triggerWithPhaseSpread(double spread, uint64_t seed, double ampl
     for (int m = 0; m < modeCount_; ++m) {
         SplitMix64 rng(mixSeed(seed, static_cast<uint64_t>(m) * 0x9E3779B97F4A7C15ULL + 1ULL));
         const double phase = amount * kTwoPi * rng.unipolar();
-        const double w = kTwoPi * (frequencyHz_[m] * pitchRatio_) / sampleRate_;
+        const double ratio = m >= modeCount_ - fixedTail_ ? 1. : pitchRatio_;
+        const double w = kTwoPi * std::min(.45, frequencyHz_[m] * ratio / sampleRate_);
         const double r = decayR_[m];
         const double a = amplitude_[m] * amplitude;
         // General phase decay: y[n] = A * r^n * sin(w*n + phase).
@@ -191,11 +210,29 @@ void ModalBank::reset() {
     y2_.fill(0.0);
 }
 
+float ModalBank::processGuarded(float& side) {
+    double sum = 0, difference = 0;
+    for (int m = 0; m < modeCount_; ++m) {
+        const double y = c1_[m]*y1_[m] + c2_[m]*y2_[m];
+        y2_[m] = y1_[m];
+        y1_[m] = y;
+        const double audible = y * bandGain_[m];
+        sum += audible;
+        difference += audible * sideGain_[m];
+    }
+    side = static_cast<float>(difference * gain_);
+    return static_cast<float>(sum * gain_);
+}
+
 void ModalBank::addSamples(float* output, int frames) {
     if (output == nullptr || frames <= 0 || modeCount_ == 0) {
         return;
     }
 
+    if (guarded_) {
+        for (int i = 0; i < frames; ++i) output[i] += processSample();
+        return;
+    }
     const int count = modeCount_;
     const double outGain = static_cast<double>(gain_);
 
@@ -213,6 +250,10 @@ void ModalBank::addSamples(float* output, int frames) {
 
 void ModalBank::renderBlock(float* out, int frames) {
     if (out == nullptr || frames <= 0) {
+        return;
+    }
+    if (guarded_) {
+        for (int i = 0; i < frames; ++i) out[i] = processSample();
         return;
     }
     const int count = modeCount_;

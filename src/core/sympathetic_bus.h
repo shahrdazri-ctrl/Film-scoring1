@@ -28,6 +28,7 @@ public:
     void setLevel(float level);
     float level() const { return level_; }
     void setPedal(bool down);
+    void setDepth(float depth);
     bool pedalDown() const { return pedalDown_; }
 
     // Adds the bus return into left/right, driven by the average of the dry
@@ -48,6 +49,7 @@ private:
     double sampleRate_ = 48000.0;
     TuningTable tuning_ = TuningTable::TwelveTet;
     float level_ = 1.0f;
+    float depth_ = 0;
     bool pedalDown_ = false;
     bool active_ = false;
 

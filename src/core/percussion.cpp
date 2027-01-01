@@ -40,6 +40,23 @@ constexpr MalletModeDef kMalletModes[] = {
 };
 constexpr int kMalletModeCount = static_cast<int>(sizeof(kMalletModes) / sizeof(kMalletModes[0]));
 
+// Both polarizations of a mode share the same strike node. The wooden
+// bar favours the tuned fourth and tenth, glass retains upper modes longer.
+double barCoupling(int k, double position, BarMaterial material) {
+    if (material == BarMaterial::Legacy) return std::sin(kPi * (k + 1) * position);
+    constexpr int shape[] = {1,1,2,2,2,2,3,3,3,4,4,4,3,5,5,5,6,6};
+    constexpr double wood[] = {1,.46,.16,.12,2.6,1.6,.12,.09,.1,.24,.19,.15,2.9,.2,.21,.17,.8,.5};
+    const double factor = material == BarMaterial::Wood ? wood[k] :
+        material == BarMaterial::Glass ? (k < 2 ? .8 : 1.4) : 1.;
+    return factor * std::sin(kPi * shape[k] * position);
+}
+
+double barLoss(double spread, BarMaterial material) {
+    const double loss = material == BarMaterial::Glass ? .44 :
+                        material == BarMaterial::Wood ? 1.38 : 1.;
+    return 1. / (1. + loss * (.30 * spread + .045 * spread * spread));
+}
+
 constexpr BodyResonanceSpec kMalletBody[] = {
     {230.0, 1.4, 0.42f},
     {470.0, 1.6, 0.38f},
@@ -72,6 +89,24 @@ constexpr MembraneModeDef kMembraneModes[16] = {
     {4.610052, 0.0},    // J7,1
     {4.831885, 0.0},    // J2,3
 };
+
+// J_m(z_mn * radius), evaluated only at onset. The table bounds x below
+// 11.63. The power series also works on targets without C++ special functions.
+constexpr int membraneOrder[] = {0,1,2,0,3,1,4,2,0,5,3,6,1,4,7,2};
+double membraneCoupling(int k, double radius) {
+    const int m = membraneOrder[k];
+    const double x = 1.20241277885 * kMembraneModes[k].ratio * radius;
+    double term = 1.;
+    for (int j = 1; j <= m; ++j) term *= x / j;
+    double value = term;
+    for (int j = 1; j <= 28; ++j) {
+        term *= -x * x / (j * (j + m));
+        value += term;
+        if (std::abs(term) < 1.e-13) break;
+    }
+    // Finite contact area and shell leakage prevent a dead spot at a node.
+    return .08 + .92 * std::abs(value) * (m ? 1.65 : 1.);
+}
 
 constexpr BodyResonanceSpec kMembraneBody[] = {
     {78.0, 1.8, 0.48f},
@@ -115,13 +150,13 @@ double malletMonoModalLevel(const MalletParams& params, int midi, float velocity
         if (fn >= 0.45 * sr) {
             continue;
         }
-        const double comb = std::sin(kPi * static_cast<double>(k + 1) * strikePosition);
+        const double comb = barCoupling(k, strikePosition, params.material);
         const double tilt = std::exp(-softness * 0.95 * (ratio - 1.0));
         const double contactArg = kTwoPi * fn * contactSeconds * 0.23;
         const double contact = 1.0 / std::sqrt(1.0 + contactArg * contactArg);
         const double weight = mode.weight * comb * tilt * contact;
         const double spread = ratio - 1.0;
-        const double modalDecay = 1.0 / (1.0 + 0.30 * spread + 0.045 * spread * spread);
+        const double modalDecay = barLoss(spread, params.material);
         weights[n] = weight;
         t60s[n] = std::max(0.025, baseT60 * mode.decayScale * modalDecay);
         primary[n] = !mode.doubletPartner;
@@ -239,7 +274,7 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
         }
         // Signed strike-position comb: a real bar mallets mode nulls and phase
         // inversions when a partial has a node at the strike point.
-        const double comb = std::sin(kPi * static_cast<double>(k + 1) * strikePosition);
+        const double comb = barCoupling(k, strikePosition, params.material);
         const double tilt = std::exp(-softness * 0.95 * (ratio - 1.0));
         const double contactArg = kTwoPi * fn * contactSeconds * 0.23;
         const double contact = 1.0 / std::sqrt(1.0 + contactArg * contactArg);
@@ -277,17 +312,9 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
         const double spread = ratio - 1.0;
         // Higher partials lose energy much faster than the fundamental, so the
         // initial metallic ping settles into a round sustain.
-        const double modalDecay = 1.0 / (1.0 + 0.30 * spread + 0.045 * spread * spread);
-        // Locate the matching table decay scale by nearest ratio.
-        double decayScale = 1.0;
-        double best = 1.0e9;
-        for (const MalletModeDef& mode : kMalletModes) {
-            const double d = std::fabs(mode.ratio - ratio);
-            if (d < best) {
-                best = d;
-                decayScale = mode.decayScale;
-            }
-        }
+        const double modalDecay = barLoss(spread, params.material);
+        // Mode ratios are ascending, so Nyquist exclusion only removes a suffix.
+        const double decayScale = kMalletModes[i].decayScale;
         specs[i].t60Seconds = std::max(0.025, baseT60 * decayScale * modalDecay);
         specs[i].amplitude = weights[i] / normalizer * out;
     }
@@ -337,7 +364,7 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     clickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * clickLowHz / sr));
     clickAttackTotal_ = std::max(1, static_cast<int>(std::lround(0.0004 * sr)));
     clickAttackRemaining_ = clickAttackTotal_;
-    rng_ = SplitMix64(mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL + 17ULL));
+    rng_ = SplitMix64(mixSeed(params.strikeSeed ? params.strikeSeed : noteId, static_cast<uint64_t>(midi_) * 2654435761ULL + 17ULL));
 }
 
 void MalletVoice::release() {
@@ -570,7 +597,8 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
 
     const double sr = sampleRate_;
     const double f0 = midiToHz(static_cast<double>(midi_));
-    const double targetRatio = (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0;
+    const double targetRatio = std::min(.44 * sr / f0,
+        (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0);
     targetPitchRatio_ = targetRatio;
     pitchRatio_ = targetRatio;
     const double vel = std::clamp(static_cast<double>(velocity), 0.001, 1.0);
@@ -602,8 +630,17 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
             continue;
         }
         double weight = 1.0 / (1.0 + rolloff * (ratio - 1.0));
-        if (useStrike) {
+        if (params.radialModes) {
+            weight *= membraneCoupling(k, strikePosition);
+        } else if (useStrike) {
             weight *= 0.35 + 0.65 * std::fabs(std::sin(kPi * static_cast<double>(k + 1) * strikePosition));
+        }
+        double partnerRatio = .85;
+        if (params.radialModes && mode.split > 0) {
+            const double angle = membraneOrder[k] * params.azimuth;
+            const double radial = weight;
+            weight *= .18 + .82 * std::abs(std::cos(angle));
+            partnerRatio = radial * (.14 + .70 * std::abs(std::sin(angle))) / weight;
         }
         if (n < kMaxModalModes) {
             weights[n] = weight;
@@ -618,7 +655,7 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
         if (mode.split > 0.0) {
             const double twinFn = fn * (1.0 + mode.split);
             if (twinFn < 0.45 * sr && n < kMaxModalModes) {
-                const double twinWeight = weight * 0.85;
+                const double twinWeight = weight * partnerRatio;
                 weights[n] = twinWeight;
                 sideGains[n] = 1.0;
                 sumAbs += twinWeight;
@@ -685,7 +722,13 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     // Kettle/air-cavity mode below the membrane fundamental.
     cavityPhase_ = 0.0;
     cavityFrequencyHz_ = std::min(thumpFrequencyHz_ * 0.56, 0.44 * sr);
-    cavityAmp_ = static_cast<float>(out * 0.13 * cavityScale);
+    // The lowest air mode responds most strongly to central hits.
+    // Feed low-passed head motion back into the radiated cavity pressure.
+    airDrive_ = params.radialModes ? static_cast<float>(.24 * cavityScale * (1. - strikePosition)) : 0.f;
+    airState_ = 0;
+    airRate_ = static_cast<float>(1. - std::exp(-kTwoPi * cavityFrequencyHz_ / sr));
+    cavityAmp_ = static_cast<float>(out * 0.13 * cavityScale *
+                                  (params.radialModes ? 1.13 - .62 * strikePosition : 1.));
     cavityEnv_ = 1.0f;
     cavityEnvDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (std::max(0.06, baseT60 * 0.55) * sr)));
 
@@ -715,7 +758,7 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     clickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * (500.0 + 1700.0 * vel) / sr));
     clickAttackTotal_ = std::max(1, static_cast<int>(std::lround(0.0003 * sr)));
     clickAttackRemaining_ = clickAttackTotal_;
-    rng_ = SplitMix64(mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL + 29ULL));
+    rng_ = SplitMix64(mixSeed(params.strikeSeed ? params.strikeSeed : noteId, static_cast<uint64_t>(midi_) * 2654435761ULL + 29ULL));
 }
 
 void MembraneVoice::release() {
@@ -735,6 +778,7 @@ void MembraneVoice::setPitchRatio(double pitchRatio) {
     if (!active_ || !std::isfinite(pitchRatio) || pitchRatio <= 0.0) {
         return;
     }
+    pitchRatio = std::min(pitchRatio, .44 * sampleRate_ / baseThumpFrequencyHz_);
     targetPitchRatio_ = pitchRatio;
     pitchRatio_ = bank_.retune(pitchRatio);
     // A live retune/bend settles immediately; cancel any remaining attack glide.
@@ -742,6 +786,7 @@ void MembraneVoice::setPitchRatio(double pitchRatio) {
     pitchGlideDrop_ = 0.0;
     thumpFrequencyHz_ = std::min(baseThumpFrequencyHz_ * pitchRatio, 0.44 * sampleRate_);
     cavityFrequencyHz_ = std::min(thumpFrequencyHz_ * 0.56, 0.44 * sampleRate_);
+    airRate_ = static_cast<float>(1. - std::exp(-kTwoPi * cavityFrequencyHz_ / sampleRate_));
 }
 
 float MembraneVoice::stealScore() const {
@@ -783,7 +828,7 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
             if (thumpAmp_ > 0.0f && thumpEnv_ > 1.0e-6f) {
                 const double freqNow = thumpFrequencyHz_ *
                                        (1.0 + static_cast<double>(drop_) * static_cast<double>(dropEnv_));
-                thumpPhase_ += phaseScale * freqNow;
+                thumpPhase_ += phaseScale * std::min(freqNow, .45 * sampleRate_);
                 if (thumpPhase_ >= kTwoPi) {
                     thumpPhase_ -= kTwoPi;
                 }
@@ -796,7 +841,8 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
                 if (cavityPhase_ >= kTwoPi) {
                     cavityPhase_ -= kTwoPi;
                 }
-                sample += cavityAmp_ * cavityEnv_ * sharedSineLookup(sineTable_, cavityPhase_);
+                airState_ += airRate_ * (sample - airState_);
+                sample += cavityAmp_ * cavityEnv_ * sharedSineLookup(sineTable_, cavityPhase_) + airDrive_ * airState_;
                 cavityEnv_ *= cavityEnvDecay_;
             }
             sample = BodyResonator::processWith(bodyState, sample);
@@ -850,7 +896,7 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
         if (thumpAmp_ > 0.0f && thumpEnv_ > 1.0e-6f) {
             const double freqNow = thumpFrequencyHz_ *
                                    (1.0 + static_cast<double>(drop_) * static_cast<double>(dropEnv_));
-            thumpPhase_ += phaseScale * freqNow;
+            thumpPhase_ += phaseScale * std::min(freqNow, .45 * sampleRate_);
             if (thumpPhase_ >= kTwoPi) {
                 thumpPhase_ -= kTwoPi;
             }
@@ -863,7 +909,8 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
             if (cavityPhase_ >= kTwoPi) {
                 cavityPhase_ -= kTwoPi;
             }
-            sample += cavityAmp_ * cavityEnv_ * sharedSineLookup(sineTable_, cavityPhase_);
+            airState_ += airRate_ * (sample - airState_);
+            sample += cavityAmp_ * cavityEnv_ * sharedSineLookup(sineTable_, cavityPhase_) + airDrive_ * airState_;
             cavityEnv_ *= cavityEnvDecay_;
         }
         if (contactRemaining_ > 0) {

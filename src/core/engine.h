@@ -51,6 +51,7 @@ struct EngineConfig {
     float noteVariation = 0.0f;
     std::array<LaneOptions, kLaneCount> lanes{};
     DiagnosticToneConfig diagnosticTone{};
+    uint32_t variationSeed = 0; // offset for independent lane/key strike sequences
 };
 
 // Offline / standalone prototype engine. Events are scheduled in absolute
@@ -204,6 +205,7 @@ private:
         }
         bool active() const { return remaining > 0; }
         void begin(float newTarget, int samples) {
+            if (samples > 1 && target == newTarget) return;
             if (samples <= 1) {
                 snap(newTarget);
                 return;
@@ -256,6 +258,8 @@ private:
     uint64_t eventIndex_ = 0;
     uint64_t frame_ = 0;
     uint64_t nextNoteId_ = 0;
+    std::array<std::array<uint64_t, 128>, kLaneCount> strikes_{};
+    bool clearRoomAfterFade_ = false;
 
     std::array<std::array<NoteStack, 128>, kLaneCount> noteStacks_{};
 

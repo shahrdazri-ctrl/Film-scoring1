@@ -809,6 +809,7 @@ int main(int argc, char** argv) {
              << ", \"space\": " << harness::jsonString(spaceName(i))
              << ", \"reverbWet\": " << harness::jsonNumber(p.reverbWet)
              << ", \"outputGain\": " << harness::jsonNumber(p.outputGain)
+             << ", \"performanceTrim\": " << harness::jsonNumber(p.performanceTrim)
              << ", \"width\": " << harness::jsonNumber(p.width)
              << ", \"velocityCurve\": {\"exponent\": " << harness::jsonNumber(p.velocityCurve.exponent)
              << "}, \"noteVariation\": " << harness::jsonNumber(p.noteVariation)

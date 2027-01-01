@@ -71,7 +71,9 @@ inline MalletParams varyMalletParams(const MalletParams& base, float amount, uin
 
 inline MembraneParams varyMembraneParams(const MembraneParams& base, float amount, uint64_t noteId,
                                          int midi) {
-    const float a = clampNoteVariation(amount);
+    // On short, very high membranes a tiny decay-time variation can
+    // dominate the entire tail. Narrow the random range in that register.
+    const float a = clampNoteVariation(amount) * (1.f - .52f * clampf((midi - 74) / 12.f, 0.f, 1.f));
     if (a == 0.0f) {
         return base;
     }
@@ -110,20 +112,23 @@ inline MembraneParams varyMembraneParams(const MembraneParams& base, float amoun
 
 inline PluckedStringParams varyPluckedStringParams(const PluckedStringParams& base, float amount, uint64_t noteId,
                                                    int midi) {
-    const float a = clampNoteVariation(amount);
+    // A bass period may exceed the entire attack window. Keep the
+    // exposed contact transient steady until the first loop return.
+    const float a = clampNoteVariation(amount) * (.25f + .75f * clampf((midi - 24) / 9.f, 0.f, 1.f));
     if (a == 0.0f) {
         return base;
     }
     SplitMix64 rng = voicingVariationRng(noteId, midi, 0x504C55434BULL); // "PLUCK"
     auto u = [&rng]() { return rng.bipolar(); };
     PluckedStringParams out = base;
-    // Pluck variation moves brightness, pick-noise mix and body colour but
-    // leaves pickWidth fixed: at 96 kHz a small pickWidth move can cross the
-    // integer pulse-width boundary and jump the repeat level. Keeping
-    // pickWidth fixed keeps the repeat RMS change small at every rate.
+    // Fractional pulse edges allow small contact changes without moving
+    // the string position or the decay of the loop.
     out.pickToneScale = clampf(out.pickToneScale * (1.0f + 0.35f * a * u()), 0.05f, 4.0f);
     out.pickNoiseMix = clampf(out.pickNoiseMix + 0.08f * a * u(), 0.0f, 1.0f);
     out.bodyMix = clampf(out.bodyMix * (1.0f + 0.35f * a * u()), 0.0f, 1.0f);
+    if (out.pickTransient >= 0) out.pickWidth *= 1. + .055 * a * u();
+    if (out.pickTransient > 0)
+        out.pickTransient = clampf(out.pickTransient * (1.f + .45f * a * u()), 0.f, 1.f);
     return out;
 }
 
