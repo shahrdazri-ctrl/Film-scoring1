@@ -1,4 +1,5 @@
 #include "strata/instrument.h"
+#include "strata/cabinet.h"
 #include "strata/ensemble.h"
 #include "strata/friction.h"
 #include "strata/kinetic.h"
@@ -109,6 +110,7 @@ struct Instrument::State {
     explicit State(double sr)
         : rate(sr), smooth(1.0 - std::exp(-1.0 / (.004 * rate))), piano(rate, 48), mallet(rate, 24),
           drum(rate, 20), pluck(rate, 24) {
+        cabinet.prepare(sr);
         ensemble.prepare(sr);
         kinetic.prepare(sr);
         grains.prepare(sr);
@@ -126,6 +128,7 @@ struct Instrument::State {
     Grains grains;
     Space rack;
     Friction friction;
+    Cabinet cabinet;
     std::array<std::array<uint64_t, 128>, 16> strikes{};
     float pedalDepth = 0;
     Patch base, mod;
@@ -371,7 +374,8 @@ struct Instrument::State {
         if (mod[P::Piano] > 0 && !bass && soft > 0) {
             proto::FeltPianoParams p;
             p.strikeSeed = seed;
-            p.felt = unit(mod[P::Felt] - .52f * color + .34f * mod[P::Soft]);
+            p.felt = unit(mod[P::Felt] - .52f * color);
+            p.felt += .68f * mod[P::Soft] * (1.f - p.felt);
             p.coupledHammer = true;
             p.hammerNoiseLevel = (.22f + .64f * air) * (1.f - .57f * mod[P::Soft]);
             p.outputLevel = .37f * (1.f - .19f * mod[P::Soft]);
@@ -382,8 +386,8 @@ struct Instrument::State {
             p.unisonDetuneScale = .85f;
             p.unisonLevelScale = .9f - .36f * mod[P::Soft];
             p.stereoSpread = 1.08f;
-            p.attackScale = 1.24f;
-            p.releaseSeconds = .05 * ring * std::exp2((57 - key) / 84.);
+            p.attackScale = 1.095f;
+            p.releaseSeconds = .063 * ring * std::exp2((57 - key) / 84.);
             p.damperNoiseScale = unit((92 - key) / 14.f);
             piano.setParams(p);
             piano.noteOnWithParams(id, key, soft, ratio, proto::varyFeltPianoParams(p, var, seed, key));
@@ -509,7 +513,7 @@ struct Instrument::State {
         const auto busy = [](const auto& layer) {
             return layer.activeVoiceCount() || layer.activeGhostCount();
         };
-        if (busy(piano) || piano.sympatheticBusActive() || busy(mallet) || busy(drum) || busy(pluck))
+        if (busy(piano) || cabinet.playing() || piano.sympatheticBusActive() || busy(mallet) || busy(drum) || busy(pluck))
             return;
         // No key, grain, pedal or effect can produce another audible sample.
         // Retain the musical clock, controllers and per-strike variation seed.
@@ -531,6 +535,7 @@ struct Instrument::State {
                 piano.addSamples(left, right, frames);
                 friction.add(left, right, frames, mod[P::Friction],
                              unit(performance.dynamics + .4f * aftertouch), smooth * .035f);
+                cabinet.add(left, right, frames);
                 break;
             case 1:
                 mallet.addSamples(left, right, frames);
@@ -586,6 +591,7 @@ void Instrument::prepare(double rate) {
 void Instrument::reset() {
     auto& s = *s_;
     s.piano.reset();
+    s.cabinet.reset();
     s.mallet.reset();
     s.drum.reset();
     s.pluck.reset();

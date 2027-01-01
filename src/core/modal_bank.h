@@ -3,6 +3,7 @@
 #include "core/dsp_util.h"
 
 #include <array>
+#include <span>
 #include <cstddef>
 #include <cstdint>
 
@@ -41,9 +42,10 @@ public:
     // Sets the resonator states to their phase-zero decaying-sine initial conditions.
     void trigger(double amplitude = 1.0);
 
-    // Trigger with deterministic per-mode phase offsets. spread = 0 delegates
-    // to trigger() exactly; spread = 1 uses the full [0, 2pi) phase range.
-    void triggerWithPhaseSpread(double spread, uint64_t seed, double amplitude = 1.0);
+    // Trigger with optional per-mode phase offsets (radians). The seeded
+    // spread adds up to one full turn at 1 and no extra phase at 0.
+    void triggerWithPhaseSpread(double spread, uint64_t seed, double amplitude = 1.0,
+                                std::span<const double> offsets = {});
 
     // Optional per-mode side weights for stereo doublet routing. Side gains are
     // zero by default; configure() clears them. processSampleSplit() returns

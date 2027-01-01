@@ -140,8 +140,13 @@ double ModalBank::retune(double ratio) {
 
     guarded_ = false;
     for (int m = 0; m < modeCount_; ++m) {
+        // Fixed modes can themselves lie in the high-frequency fade.
+        // A pitch bend on the strings must not open that filter.
+        if (m >= modeCount_ - fixedTail_) {
+            guarded_ |= bandGain_[m] < 1.f;
+            continue;
+        }
         bandGain_[m] = 1;
-        if (m >= modeCount_ - fixedTail_) continue;
         const double r = decayR_[m];
         const double normalized = frequencyHz_[m] * applied / sampleRate_;
         // Keep an inaudible oscillator running at the edge of the band.
@@ -169,21 +174,24 @@ double ModalBank::retune(double ratio) {
 }
 
 void ModalBank::trigger(double amplitude) {
-    for (int m = 0; m < modeCount_; ++m) {
-        y1_[m] = y1Init_[m] * amplitude;
-        y2_[m] = y2Init_[m] * amplitude;
-    }
+    triggerWithPhaseSpread(0., 0, amplitude);
 }
 
-void ModalBank::triggerWithPhaseSpread(double spread, uint64_t seed, double amplitude) {
+void ModalBank::triggerWithPhaseSpread(double spread, uint64_t seed, double amplitude,
+                                       std::span<const double> offsets) {
     const double amount = clampd(spread, 0.0, 1.0);
-    if (amount <= 0.0) {
-        trigger(amplitude);
+    if (amount <= 0.0 && offsets.empty() && pitchRatio_ == 1.) {
+        // Cached initial conditions are valid only at the base pitch.
+        for (int m = 0; m < modeCount_; ++m) {
+            y1_[m] = y1Init_[m] * amplitude;
+            y2_[m] = y2Init_[m] * amplitude;
+        }
         return;
     }
     for (int m = 0; m < modeCount_; ++m) {
         SplitMix64 rng(mixSeed(seed, static_cast<uint64_t>(m) * 0x9E3779B97F4A7C15ULL + 1ULL));
-        const double phase = amount * kTwoPi * rng.unipolar();
+        const double offset = static_cast<size_t>(m) < offsets.size() ? offsets[m] : 0.;
+        const double phase = offset + amount * kTwoPi * rng.unipolar();
         const double ratio = m >= modeCount_ - fixedTail_ ? 1. : pitchRatio_;
         const double w = kTwoPi * std::min(.45, frequencyHz_[m] * ratio / sampleRate_);
         const double r = decayR_[m];

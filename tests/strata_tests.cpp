@@ -1,6 +1,9 @@
 #include "strata/instrument.h"
 #include "strata/exchange.h"
 #include "core/alloc_tracker.h"
+#include "core/hammer_contact.h"
+#include "core/modal_bank.h"
+#include "strata/cabinet.h"
 
 #include <array>
 #include <cstdio>
@@ -315,6 +318,96 @@ void acoustic() {
     check(strike(true, 0) != strike(true, .4f), "take selection changes excitation");
 }
 
+void hammerContact() {
+    // A passive hammer cannot reverse faster than it arrived. The
+    // normalized force spectrum of a compression-only strike is bounded
+    // by unity at every frequency, even at extreme velocities.
+    bool finite = true;
+    for (int midi : {0, 21, 29, 36, 49, 57, 73, 93, 108, 127}) {
+        const double hz = proto::midiToHz(midi);
+        for (double touch : {.008, .35, .73, 1.}) {
+            for (double felt : {0., .5, 1.}) {
+                proto::HammerContact h;
+                h.strike(midi, hz, .00019 + .00044 * std::pow(hz / 440., 1.23),
+                         .106, touch, felt, 1.095);
+                finite &= h.impulse > 0 && h.impulse < 2.01 * (.19 + 4.75 * touch);
+                finite &= h.centroid > 0 && h.centroid < 8.;
+                for (int i = 0; i < h.observed; ++i)
+                    finite &= h.magnitude[i] >= 0. && h.magnitude[i] <= 1.000001 &&
+                              std::isfinite(h.phase[i]);
+            }
+        }
+    }
+    check(finite, "bounded felt contact and modal transfer");
+    proto::HammerContact soft, hard;
+    soft.strike(57, 220., .00037, .107, .3, .88, 1.095);
+    hard.strike(57, 220., .00037, .107, .9, .24, 1.095);
+    check(soft.centroid > hard.centroid && soft.magnitude[2] < hard.magnitude[2],
+          "felt compliance and velocity change the contact spectrum");
+}
+
+void modalBend() {
+    constexpr double sr = 48000.;
+    constexpr proto::ModeSpec frame[]{{220., 0., 2.}, {.43 * sr, 1., 1.}};
+    proto::ModalBank bank;
+    bank.configure(frame, 2, sr);
+    bank.setFixedTail(1);
+    constexpr double phase[]{0., proto::kPi * .5};
+    bank.retune(1.23);
+    bank.triggerWithPhaseSpread(0., 5, 1., phase);
+    check(std::abs(bank.processSample() - .5f) < 1.e-5f,
+          "pitch bend preserves the guard band and starting phase of frame modes");
+    constexpr proto::ModeSpec string{500., 1., 1.};
+    bank.configure(&string, 1, sr);
+    bank.retune(2.);
+    bank.trigger();
+    const double zero = bank.processSample();
+    const double next = bank.processSample();
+    check(std::abs(zero) < 1.e-6 &&
+          std::abs(next - std::sin(proto::kTwoPi * 1000. / sr) * std::pow(.001, 1. / sr)) < 1.e-6,
+          "zero-phase trigger uses the current tuned frequency");
+}
+
+void cabinet() {
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        Cabinet box;
+        box.prepare(rate);
+        Audio a(rate / 2);
+        a.l[0] = a.r[0] = 1.f;
+        box.add(a.l.data(), a.r.data(), rate / 2);
+        check(a.l != a.r && a.rms(rate / 4) < 1.e-6 && !box.playing(),
+              "cabinet disperses then decays to idle");
+        // The impulse is the transfer function of both pickups, including
+        // the direct path. Check for a missing note when folded to mono.
+        bool balanced = true;
+        for (int note = 21; note <= 108; note += 3) {
+            const double phase = proto::kTwoPi * proto::midiToHz(note) / rate;
+            const double c = std::cos(phase), s = std::sin(phase);
+            double re = 1, im = 0, ml = 0, mq = 0, sl = 0, sq = 0;
+            for (int i = 0; i < rate / 8; ++i) {
+                const double mid = .5 * (a.l[i] + a.r[i]);
+                const double side = .5 * (a.l[i] - a.r[i]);
+                ml += mid * re;
+                mq += mid * im;
+                sl += side * re;
+                sq += side * im;
+                const double next = c * re - s * im;
+                im = s * re + c * im;
+                re = next;
+            }
+            const double center = ml * ml + mq * mq;
+            const double width = sl * sl + sq * sq;
+            balanced &= center > .79 && center < 1.26 && width < .42 * center;
+        }
+        check(balanced, "cabinet preserves center pitch levels within 1 dB and fold loss under 1.53 dB");
+        box.add(a.l.data(), a.r.data(), rate / 60);
+        box.reset();
+        Audio rest(rate / 60);
+        box.add(rest.l.data(), rest.r.data(), rate / 60);
+        check(!box.playing() && rest.peak() == 0.f, "cabinet reset invalidates old paths");
+    }
+}
+
 void registerDamping() {
     Instrument inst;
     inst.prepare(48000);
@@ -526,6 +619,9 @@ int main() {
     legato();
     exchange();
     acoustic();
+    hammerContact();
+    modalBend();
+    cabinet();
     registerDamping();
     sectionTakes();
     automation();
