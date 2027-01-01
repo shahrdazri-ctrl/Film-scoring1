@@ -229,7 +229,7 @@ struct Force {
 
 struct Player {
     uint32_t phase = 0;
-    Ramp rate, amplitude, color;
+    Ramp rate, amplitude, color, rootMix;
     float panL = 0, panR = 0;
     float vibrato = 0, drift = 0, bow = 0;
     float variation = 0, delay = 0;
@@ -261,9 +261,28 @@ struct Player {
         c = g * b;
     }
 
+    // Closely spaced notes use neighboring positions along each player's
+    // phrase. Keep breath and pressure noise independent between notes.
+    void phrase(int i, float key, uint64_t pitchSeed) {
+        auto wrap = [](float t) { return t - std::floor(t); };
+        const auto* table = proto::sharedSineTable().data();
+        const float x = proto::sharedSineLookup(table, wrap(.023f * key + .31f * i) * proto::kTwoPi);
+        const float y = proto::sharedSineLookup(table, wrap(.079f * key + .67f * i) * proto::kTwoPi);
+        const auto offset = static_cast<int64_t>(cycle * .015f * (.67f * x + .28f * y));
+        phase += static_cast<uint32_t>(offset);
+        constexpr float movement = .42f;
+        vibrato = wrap(vibrato + movement * (.69f * x + .29f * y));
+        bow = wrap(bow + movement * (.5f * x - .42f * y));
+        drift = wrap(drift + .0064f * y);
+        timeToChange *= 1.f + .7f * movement * x;
+        delay *= 1.f + .28f * movement * y;
+        variation += .11f * movement * x;
+        pressure.rng = proto::SplitMix64(proto::mixSeed(pressure.rng.next(), pitchSeed));
+    }
+
     float update(Family family, int index, float dt, float phaseStep, float held,
                  float age, float attack, float velocity, const Controls& p,
-                 float join, float release, bool start) {
+                 float join, float release, bool start, float level, float fundamental) {
         const float force = pressure.next(dt, family == Brass ? 8.f : 5.f);
         const float u = advanceLfo(drift, dt * (.29f + .17f * variation));
         const float v = advanceLfo(vibrato, dt * (5.35f + .81f * variation + .14f * u + .4f * force));
@@ -286,9 +305,8 @@ struct Player {
             timeToChange += (1.4f + 2.2f * pressure.rng.unipolar()) * (family == Strings ? 1.f : 2.f);
         const float retake = p.motion * smoothstep(1.f - std::abs(2.f * timeToChange / duration - 1.f));
         const float trem = smoothstep((p.motion - .68f) / .32f);
-        const float section = smoothstep(2.f * p.spread);
-        const float principal = std::sqrt(square(1.35f) + 6.f * (1.f - square(section)));
-        float gain = (index == 0 ? principal : section) * onset;
+        rootMix.aim(fundamental - 1.f, start);
+        float gain = level * onset;
         gain *= 1.f + p.motion * (.095f * u + .105f * force) + .05f * variation;
         gain *= 1.f - .88f * retake;
         gain *= 1.f - trem * (.32f + .46f * change);
@@ -301,11 +319,14 @@ struct Player {
         return retake;
     }
 
-    Stereo tick(const Cycle& low, const Cycle& high, float mix) {
+    Stereo tick(const Cycle& low, const Cycle& high, float mix, const Cycle& root) {
         const float lo = lookup(low, phase);
         const float hi = lookup(high, phase);
+        // Table zero contains only this player's fundamental, in phase
+        // with the same component in every band-limited table.
+        const float correction = rootMix.next() * lookup(root, phase);
         phase += static_cast<uint32_t>(rate.next());
-        const float raw = (lo + mix * (hi - lo)) * amplitude.next();
+        const float raw = (lo + mix * (hi - lo) + correction) * amplitude.next();
         const float error = raw - y;
         const float bp = a * x + b * error;
         y += 2.f * (b * x + c * error);
@@ -324,9 +345,15 @@ struct Section {
     Stereo noiseLow, noiseHigh;
     bool active = false;
 
-    void start(uint64_t id, Family family, float seconds) {
+    void start(uint64_t id, Family family, float seconds, float hz) {
         noise = proto::SplitMix64(proto::mixSeed(id, 0x4445534bull + family));
-        for (int i = 0; i < playerCount; ++i) players[i].seat(i, family, seconds, noise);
+        const float key = 12.f * std::log2(hz / 220.f);
+        const auto pitchSeed = static_cast<uint64_t>(std::lround(8192.f + key * 16.f));
+        for (int i = 0; i < playerCount; ++i) {
+            players[i].seat(i, family, seconds, noise);
+            players[i].phrase(i, key, pitchSeed);
+        }
+        noise = proto::SplitMix64(proto::mixSeed(noise.next(), pitchSeed));
     }
 
     float tone(Family family, float hz, float pressure, float samplingPeriod,
@@ -416,9 +443,19 @@ struct Section {
         const float audibility = 1.f - smoothstep((hz * period - .37f) / .035f);
         hz = std::min(hz, .41f / period);
         const float step = static_cast<float>(cycle * hz * secondsPerSample);
+        // Give the principal more of the fundamental in low registers.
+        // Conserve nominal squared gain across all seven players and keep
+        // the full section in the upper partials. At zero spread this has
+        // no effect. Ramp the balance through pitch bends and legato.
+        constexpr float others = playerCount - 1;
+        const float section = smoothstep(2.f * p.spread);
+        const float principal = std::sqrt(square(1.35f) + others * (1.f - square(section)));
+        const float support = 1.f - .61f * (1.f - .52f * smoothstep((hz - 180.f) / 320.f));
+        const float lead = std::sqrt(1.f + others * square(section / principal) * (1.f - square(support)));
         float retakes = 0;
         for (int i = 0; i < playerCount; ++i)
-            retakes += players[i].update(family, i, dt, step, held, age, attack, velocity, p, join, release, first);
+            retakes += players[i].update(family, i, dt, step, held, age, attack, velocity, p, join,
+                                         release, first, i ? section : principal, i ? support : lead);
         const float open = smoothstep(held / (1.4f * attack)) * (1.f - .4f * release - .16f * join);
         const float trim = tone(family, hz, pressure, period, p, open, first);
         constexpr float calibration[]{.037f, .039f, .036f};
@@ -437,7 +474,7 @@ struct Section {
         const float mix = level - band;
         Stereo source;
         for (int i = 0; i < playerCount; ++i)
-            source = source + players[i].tick(tables[i][band], tables[i][band + 1], mix);
+            source = source + players[i].tick(tables[i][band], tables[i][band + 1], mix, tables[i][0]);
         const Stereo raw{noise.bipolar(), noise.bipolar()};
         noiseLow = noiseLow + (raw - noiseLow) * low;
         noiseHigh = noiseHigh + (raw - noiseHigh) * high;
@@ -456,6 +493,8 @@ struct Voice {
     float age = 0, held = 0, attack = 0;
     float anchor = 0, arrival = 0, joinAge = 0, joinDepth = 0;
     float releaseGain = 1, releaseDecay = 0;
+    float releaseTime = 0, releaseStep = 0;
+    bool partial = false;
     int remaining = 0, fading = 0;
     bool active = false, released = false;
 };
@@ -466,7 +505,7 @@ struct Ensemble::State {
     std::array<Voice, polyphony> voices{};
     std::array<Voice, 6> tails{};
     double period;
-    float smoothing, low, high;
+    float smoothing, low, high, damperLoad = 1;
     int fadeFrames;
 
     explicit State(double sampleRate) {
@@ -505,8 +544,10 @@ struct Ensemble::State {
     void add(Voice& v, float* left, float* right, int frames,
              const Performance& p, const EnsembleParams& e) const {
         const auto& tables = exciters().data;
-        if (v.released && v.releaseDecay == 0.f)
-            v.releaseDecay = std::exp(-6.907755f * period / (.07f + 2.93f * square(unit(e.release))));
+        if (v.released && v.releaseDecay == 0.f) {
+            v.releaseStep = -6.907755f * period / (.07f + 2.93f * square(unit(e.release)));
+            v.releaseDecay = std::exp(v.releaseStep * (v.partial ? damperLoad : 1.f));
+        }
         for (int pos = 0; pos < frames && v.active;) {
             if (!v.remaining) {
                 const float dt = period * controlFrames;
@@ -522,7 +563,18 @@ struct Ensemble::State {
                 const float join = v.joinDepth * smoothstep(v.joinAge * 80.f) *
                                    (1.f - smoothstep(v.joinAge * 11.f));
                 v.age += dt;
-                if (!v.released) v.held = v.age;
+                if (!v.released) {
+                    v.held = v.age;
+                } else if (v.partial) {
+                    // Carry a partially held layer through the piano's ring.
+                    // Even a CC value just below the sustain switch must
+                    // eventually let the breath or bow finish its phrase.
+                    v.releaseTime += dt;
+                    const float load = std::max(damperLoad, smoothstep(2.f * (v.releaseTime - 1.3f)));
+                    v.held += dt * (1.f - load);
+                    v.releaseDecay = std::exp(v.releaseStep * load);
+                    if (load >= 1.f) v.partial = false;
+                }
                 for (int i = 0; i < SectionCount; ++i)
                     v.section[i].update(static_cast<Family>(i), v.controls, v.frequency, period,
                                         v.age, v.held, v.velocity, v.attack, join);
@@ -566,6 +618,7 @@ void Ensemble::prepare(double sampleRate) {
 
 void Ensemble::reset() {
     if (!state_) return;
+    state_->damperLoad = 1.f;
     for (auto& v : state_->voices) v.active = false;
     for (auto& v : state_->tails) v.active = false;
 }
@@ -591,7 +644,7 @@ void Ensemble::noteOn(uint32_t id, float frequencyHz, float velocity, uint64_t t
     v.frequency = v.target = state_->pitch(frequencyHz);
     v.velocity = v.anchor = v.arrival = unit(velocity);
     for (int i = 0; i < SectionCount; ++i)
-        v.section[i].start(take ? take : id, static_cast<Family>(i), state_->period);
+        v.section[i].start(take ? take : id, static_cast<Family>(i), state_->period, v.frequency);
 }
 
 void Ensemble::connect(uint32_t id, float velocity, float semitones) {
@@ -609,7 +662,14 @@ void Ensemble::connect(uint32_t id, float velocity, float semitones) {
 void Ensemble::noteOff(uint32_t id) {
     if (!state_) return;
     for (auto& v : state_->voices)
-        if (v.active && v.id == id) v.released = true;
+        if (v.active && !v.released && v.id == id) {
+            v.released = true;
+            v.partial = state_->damperLoad < 1.f;
+        }
+}
+
+void Ensemble::setDamperLoad(float load) {
+    if (state_) state_->damperLoad = unit(load);
 }
 
 void Ensemble::retune(uint32_t id, float frequencyHz) {

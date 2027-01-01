@@ -349,6 +349,27 @@ void hammerContact() {
           "felt compliance and velocity change the contact spectrum");
 }
 
+void layeredPedal() {
+    Instrument inst;
+    inst.prepare(48000);
+    auto play = [&](int pedal) {
+        inst.reset();
+        auto patch = factory()[0].patch;
+        patch[P::Space] = patch[P::Echo] = 0;
+        inst.setPatch(patch);
+        inst.cc(0, 64, pedal);
+        inst.noteOn(0, 53, .69f);
+        Audio a(76800);
+        inst.render(a.l.data(), a.r.data(), 28800);
+        inst.noteOff(0, 53);
+        inst.render(a.l.data() + 28800, a.r.data() + 28800, 48000);
+        return a.rms(52800);
+    };
+    const double threshold = play(63) / play(64);
+    check(threshold > .94 && threshold < 1.06, "keyboard layer and section agree near the sustain switch");
+    check(play(0) < play(63), "partial pedal carries the keyboard layer through key-up");
+}
+
 void bowLift() {
     Instrument inst;
     inst.prepare(48000);
@@ -679,6 +700,7 @@ int main() {
     exchange();
     acoustic();
     hammerContact();
+    layeredPedal();
     bowLift();
     modalBend();
     cabinet();

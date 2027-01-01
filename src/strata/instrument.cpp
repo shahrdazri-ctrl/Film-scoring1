@@ -69,7 +69,7 @@ struct Note {
     int external = -1;
     int linked = 0;
     float velocity = 0, lift = .5f;
-    uint64_t take = 0;
+    uint64_t take = 0, desks = 0;
 };
 
 // An overlapping line keeps the oscillator and envelope of its first note.
@@ -208,7 +208,7 @@ struct Instrument::State {
             if (index % 2)
                 kinetic.noteOn(line.voice, f, next->velocity, next->take);
             else
-                ensemble.noteOn(line.voice, f, next->velocity, next->take);
+                ensemble.noteOn(line.voice, f, next->velocity, next->desks);
         } else if (line.target != next->id || line.to != logHz) {
             // Finger changes reconnect pressure. Tuning edits, wheels and
             // the intermediate points of a glide must not rearticulate.
@@ -348,6 +348,7 @@ struct Instrument::State {
     void sustain(float depth) {
         pedalDepth = depth;
         piano.setPedalDepth(depth);
+        ensemble.setDamperLoad(base[P::Piano] > 0.f ? static_cast<float>(proto::pianoDamperLoad(depth)) : 1.f);
         pedal = depth >= .5f;
         if (!pedal)
             for (auto& n : notes)
@@ -362,6 +363,9 @@ struct Instrument::State {
         const auto count = ++strikes[n.channel][n.key];
         const uint64_t seed = count + (uint64_t(std::lround(mod[P::Sequence] * 65535)) << 32);
         n.take = proto::mixSeed(seed, 128 * n.channel + n.key);
+        // Use the same seating plan as middle C across the keyboard.
+        // A new take still advances independently on each key.
+        n.desks = proto::mixSeed(seed, 128 * n.channel + 60);
         const int stroke = mod.index(P::Roll);
         const float hand = (stroke & 1) ? (count % 2 ? -1.f : 1.f) : 0.f;
         const float openness = stroke >= 2 ? .30f : 1.f;
@@ -496,7 +500,7 @@ struct Instrument::State {
             if (legato & 1)
                 selectLine(2 * channel);
             else
-                ensemble.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->section), vel, slot->take);
+                ensemble.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->section), vel, slot->desks);
         }
         if (base[P::Synth] > 0) {
             slot->linked |= legato & 2;

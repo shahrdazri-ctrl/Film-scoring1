@@ -24,6 +24,9 @@ public:
     void noteOn(uint32_t id, float frequencyHz, float velocity, uint64_t take = 0);
     void connect(uint32_t id, float velocity, float semitones);
     void noteOff(uint32_t id);
+    // For an ensemble layered over a half-pedalled keyboard. Fully
+    // sustained notes remain owned by the instrument until pedal-up.
+    void setDamperLoad(float load);
     void retune(uint32_t id, float frequencyHz);
     void renderAdd(float* left, float* right, int frames,
                    const Performance& performance, const EnsembleParams& params);
