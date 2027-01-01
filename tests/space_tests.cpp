@@ -142,6 +142,40 @@ void timingAndEcho(Space& rack) {
     check(impulse(rack, dry.frames(), fx, p) == dry, "space zero removes both returns");
 }
 
+void earlyStage(Space& rack) {
+    SpaceParams p;
+    p.mix = 1.f;
+    p.late = p.predelay = 0.f;
+    for (float size : {0.f, .6f, 1.f}) {
+        p.size = size;
+        auto direct = [&](int channel) {
+            rack.reset();
+            Audio a(rate / 5);
+            (channel ? a.r : a.l)[0] = .5f;
+            rack.process(a.l.data(), a.r.data(), a.frames(), {}, p);
+            return a;
+        };
+        const auto left = direct(0);
+        const auto right = direct(1);
+        double ll = 0., lr = 0., rl = 0., rr = 0.;
+        for (int i = 0; i < left.frames(); ++i) {
+            ll += left.l[i] * left.l[i];
+            lr += left.r[i] * left.r[i];
+            rl += right.l[i] * right.l[i];
+            rr += right.r[i] * right.r[i];
+        }
+        check(ll > 1.7 * lr && rr > 1.7 * rl && lr > .03 * ll && rl > .03 * rr,
+              "floor and walls preserve source direction with audible crossfeed");
+        check((ll + lr) / (rr + rl) > .83 && (ll + lr) / (rr + rl) < 1.2,
+              "comparable early energy for sources on either side of the stage");
+        // Allow the phase-matched stereo filters 100 ms to settle after
+        // the last image (under 35 ms at unit room scale).
+        const int tail = static_cast<int>(rate * (.100f + .035f * (.32f + size)));
+        check(left.energy(tail, left.frames()) < 1.e-11, "only the late send can sustain room energy");
+        check(direct(0) == left, "early return resets across sources and sizes");
+    }
+}
+
 void ambience(Space& rack) {
     SpaceParams p;
     p.mix = 1;
@@ -343,6 +377,7 @@ int main() {
     rack.prepare(rate);
     timingAndEcho(rack);
     colorAndImage(rack);
+    earlyStage(rack);
     ambience(rack);
     protection(rack);
     movingRoom(rack);
