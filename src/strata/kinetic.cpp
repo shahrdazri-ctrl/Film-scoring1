@@ -389,6 +389,18 @@ void Kinetic::Voice::update(const Kinetic& s, int count) {
     pmGain.aim((.08f + .48f * k.edge) * (1.f - .65f * bloom) * ease(allowed - 2.f), inv, fresh);
     metal.aim(ease((k.edge - .60f) * 2.5f) * (.23f + .33f * strike + .19f * accent + .13f * bite), inv, fresh);
 
+    // Keep a low reed audible above the sub. These short resonances
+    // follow pressure and articulation, so a swell lights up successive
+    // partials while the played pitch and the octave below stay locked.
+    const float lowNote = ease((260.f - hz) / 130.f);
+    const float push = unit(.49f * p.timbre + .36f * p.dynamics + .15f * velocity
+                          + .23f * bite + .13f * drift * p.motion);
+    const float vowel = unit(push + .14f * breath * p.motion);
+    throat.aim(warp(248.f + 830.f * square(vowel), s.rate_), inv, fresh);
+    ridge.aim(warp(900.f + 980.f * push + 550.f * k.edge, s.rate_), inv, fresh);
+    formantGain.aim(lowNote * square(k.resonance) * (.1f + .79f * k.edge)
+                  * (.28f + .72f * push) * (1.f - .75f * k.pulse), inv, fresh);
+
     const float cutoff = hz * 1.55f + 96.f * std::exp2(7.2f * bright);
     cut.aim(warp(cutoff, s.rate_), inv, fresh);
     damping.aim(1.64f - 1.20f * k.resonance, inv, fresh);
@@ -455,7 +467,19 @@ void Kinetic::Voice::render(const Kinetic& s, float* mid, float* side, int count
             tap = modes[0].next() + modes[1].next() + modes[2].next();
             if (--ring == 0) modes = {};
         }
-        const float center = toneMid.low(sourceMid, g, d) + bass + tap
+        const float tube = throat.next();
+        const float rim = ridge.next();
+        const float resonant = formantGain.next();
+        float reed = 0;
+        if (resonant > 1.e-6f) {
+            const float x = sourceMid + .24f * pwmSaw + .15f * air * wind;
+            const float lowerBody = bore.band(x, tube, 1.f / (1.f + tube * (tube + .22f)));
+            const float upperBody = lip.band(x, rim, 1.f / (1.f + rim * (rim + .14f)));
+            reed = resonant * (lowerBody + .72f * upperBody);
+        } else {
+            bore = lip = {};
+        }
+        const float center = toneMid.low(sourceMid, g, d) + bass + tap + reed
                            + air * (airMid.band(wind, ng, nd) + breeze.next() * lower);
         const float stereo = toneSide.low(sourceSide, g, d)
                            + air * .58f * airSide.band(noise.bipolar(), ng, nd);

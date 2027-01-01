@@ -137,6 +137,36 @@ void rhythm() {
     check(rms(down.l, 60000, 12000) < 1.e-6, "held impact decays completely");
 }
 
+void lowReed() {
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        Kinetic synth;
+        synth.prepare(rate);
+        Performance p;
+        p.motion = p.air = 0.f;
+        p.timbre = .51f;
+        p.dynamics = .66f;
+        KineticParams k;
+        k.sub = .5f;
+        k.edge = .81f;
+        k.resonance = .71f;
+        k.unison = 0.f;
+        synth.noteOn(1, 80.f, .73f);
+        const Audio a = render(synth, rate, p, k);
+        const int n = rate / 2;
+        const double sub = magnitude(a.l, n, n, 20);
+        const double root = magnitude(a.l, n, n, 40);
+        // Reproduce the reed on smaller speakers, without attenuating the
+        // sub or pushing the entire sound up. Use 400–720 Hz harmonics.
+        double body = 0;
+        for (int i = 5; i <= 9; ++i) {
+            const double overtone = magnitude(a.l, n, n, 40 * i);
+            body += overtone * overtone;
+        }
+        check(sub > .038 && sub < .042 && root > .083 && root < .092, "stable bass and sub");
+        check(std::sqrt(body) > .43 * root && std::sqrt(body) < .56 * root, "low reed presence");
+    }
+}
+
 void repeatedContact() {
     // With a low, dark voice the inharmonic modes stand clear of the
     // filter. Measure the second stroke of a held note, not its key-on.
@@ -296,6 +326,7 @@ int main() {
     tone();
     rhythm();
     repeatedContact();
+    lowReed();
     repeatability();
     spectral();
     extremes();

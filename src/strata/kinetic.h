@@ -69,6 +69,8 @@ private:
         Ramp gain, increment, octave, fundamental, saw, cloud, sub;
         Ramp growl, breeze, edgeCut;
         Ramp shimmer, overtone, glint;
+        Ramp throat, ridge, formantGain;
+        Filter bore, lip;
         Ramp pmDepth, pmGain, metal, duty, pwm, noiseGain, noiseCut, cut, damping;
         Filter toneMid, toneSide, airMid, airSide, edgeAir;
 
