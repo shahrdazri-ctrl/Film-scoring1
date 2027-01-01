@@ -105,6 +105,7 @@ private:
     float releaseGain_ = 1.0f;
     double releaseTime_ = .035;
     float lift_ = .5f;
+    float damperContact_ = 1.f;
     float releaseCoeff_ = 1.0f;
     float levelEstimate_ = 0.0f;
     float levelDecay_ = 1.0f;

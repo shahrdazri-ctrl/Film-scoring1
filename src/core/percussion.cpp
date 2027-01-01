@@ -196,12 +196,32 @@ double malletMonoModalLevel(const MalletParams& params, int midi, float velocity
     constexpr double t1 = 0.72;
     const double ln1000 = std::log(1000.0);
     double energy = 0.0;
+    double previous = 0.;
     for (int i = 0; i < strike.count; ++i) {
         const auto& mode = strike.specs[i];
         const bool split = strike.side[i] != 0.;
         if (split && params.material == BarMaterial::Legacy) continue;
         const double tau = mode.t60Seconds / ln1000;
-        const double amp = mode.amplitude;
+        double amp = mode.amplitude;
+        if (params.material != BarMaterial::Legacy) {
+            // A node can move energy between modes with very different
+            // acoustic gains. Account for the body when trimming a retake.
+            const double mix = clampd(params.bodyMix, 0., 1.) * clampd(params.bodyScale, .25, 4.);
+            double response = 1.;
+            for (const auto& band : kMalletBody) {
+                const double r = mode.frequencyHz / band.frequencyHz;
+                const double q = band.q * (r - 1. / r);
+                response += mix * band.gain / (1. + q*q);
+            }
+            if (params.material == BarMaterial::Wood && i < 2) {
+                // The tube fills with time constant Q/(pi f). Integrate
+                // its build-up against the exponentially decaying bar.
+                const double tube = 1.63 * mix;
+                const double fill = tau / (tau + 6.5 / (kPi * mode.frequencyHz));
+                response = std::sqrt(response*response + tube * (2.*response + tube) * fill);
+            }
+            amp *= response;
+        }
         energy += amp * amp * .5 * tau * (std::exp(-2. * t0 / tau) - std::exp(-2. * t1 / tau));
         if (split) {
             // Integral of the slowly beating term exp(-k t) cos(w t).
@@ -209,8 +229,9 @@ double malletMonoModalLevel(const MalletParams& params, int midi, float velocity
             const double w = kTwoPi * (mode.frequencyHz - primary.frequencyHz);
             const double k = 1. / tau + ln1000 / primary.t60Seconds;
             const double cross = k + std::exp(-k*t1) * (w*std::sin(w*t1) - k*std::cos(w*t1));
-            energy += 2. * amp * primary.amplitude * cross / (k*k + w*w);
+            energy += 2. * amp * previous * cross / (k*k + w*w);
         }
+        previous = amp;
     }
     return std::sqrt(std::max(energy, 0.0));
 }

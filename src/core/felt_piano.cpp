@@ -370,16 +370,20 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     twinPanL_ = static_cast<float>(std::cos(twinAngle));
     twinPanR_ = static_cast<float>(std::sin(twinAngle));
 
+    // The last dampers become lighter toward the treble break. The open
+    // top courses decay at the string rate even after the key is lifted.
+    damperContact_ = params.coupledHammer ? clampf((92.f - midi_) / 6.f, 0.f, 1.f) : 1.f;
     releaseTime_ = clampd(params.releaseSeconds, 0.005, 2.0);
     lift_ = .5f;
-    releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (releaseTime_ * sr)));
+    releaseCoeff_ = static_cast<float>(std::exp(-damperContact_ / (releaseTime_ * sr)));
     levelDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (t60Fund_ * sr)));
     levelEstimate_ = 1.0f;
     levelVelocityScale_ = static_cast<float>(0.05 + vel);
     const bool noiseEnabled = params.hammerNoise && params.outputLevel > 0.0f;
     const double damperNoiseScale = clampd(static_cast<double>(params.damperNoiseScale), 0.0, 4.0);
     releaseNoiseLevel_ = noiseEnabled
-        ? static_cast<float>((params.coupledHammer ? .023 : .050) * velGain * (0.45 + 0.55 * felt) * damperNoiseScale)
+        ? static_cast<float>((params.coupledHammer ? .018 * std::sqrt(sr / 48000.) : .050) *
+                             velGain * (.45 + .55 * felt) * damperNoiseScale * damperContact_)
         : 0.0f;
     releaseNoiseActive_ = false;
 
@@ -432,7 +436,7 @@ void FeltPianoVoice::damper(float depth, float lift) {
         release();
     }
     const double time = releaseTime_ * (1.35 - .7 * lift_) * (1. + 22. * depth * depth);
-    releaseCoeff_ = depth >= .5f ? 1.f : static_cast<float>(std::exp(-1. / (time * sampleRate_)));
+    releaseCoeff_ = depth >= .5f ? 1.f : static_cast<float>(std::exp(-damperContact_ / (time * sampleRate_)));
 }
 
 void FeltPianoVoice::release() {

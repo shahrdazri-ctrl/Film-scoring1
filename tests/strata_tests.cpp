@@ -315,6 +315,28 @@ void acoustic() {
     check(strike(true, 0) != strike(true, .4f), "take selection changes excitation");
 }
 
+void registerDamping() {
+    Instrument inst;
+    inst.prepare(48000);
+    auto decay = [&](int key, bool lift) {
+        inst.reset();
+        Patch p;
+        p[P::Piano] = .8f;
+        p[P::Space] = p[P::Section] = p[P::Sympathy] = p[P::Friction] = 0;
+        inst.setPatch(p);
+        inst.noteOn(0, key, .8f);
+        Audio a(24000);
+        inst.render(a.l.data(), a.r.data(), 4800);
+        if (lift) inst.noteOff(0, key);
+        inst.render(a.l.data() + 4800, a.r.data() + 4800, 19200);
+        return a.rms(14400);
+    };
+    const double held = decay(95, false);
+    const double open = decay(95, true);
+    check(held > .00001 && std::abs(open / held - 1.) < .002, "undamped treble rings after lift");
+    check(decay(76, true) < .2 * decay(76, false), "lower strings damp after lift");
+}
+
 void sectionTakes() {
     Instrument inst;
     inst.prepare(48000);
@@ -504,6 +526,7 @@ int main() {
     legato();
     exchange();
     acoustic();
+    registerDamping();
     sectionTakes();
     automation();
     dormancy();

@@ -403,6 +403,10 @@ struct Instrument::State {
                                      m.material == proto::BarMaterial::Glass ? 2.1f : 1.35f);
             m.releaseSeconds = .11 * ring;
             auto varied = proto::varyMalletParams(m, var, seed, key);
+            // The player can change touch and strike point between hits,
+            // but the resonating tube and frame stay on the instrument.
+            varied.bodyMix = m.bodyMix;
+            varied.bodyScale = m.bodyScale;
             varied.outputLevel *= proto::malletVariationLevelGain(m, varied, key, hard, rate);
             mallet.noteOnWithParams(id, key, hard, ratio, varied);
         }
