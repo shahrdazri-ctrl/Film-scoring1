@@ -137,6 +137,30 @@ void rhythm() {
     check(rms(down.l, 60000, 12000) < 1.e-6, "held impact decays completely");
 }
 
+void tempoChange() {
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        Kinetic synth;
+        synth.prepare(rate);
+        Performance p;
+        p.air = p.motion = 0.f;
+        p.bpm = 120.f;
+        KineticParams k;
+        k.unison = k.sub = k.attack = 0.f;
+        k.sweep = 1.f;
+        k.length = .5f;
+        synth.noteOn(5, 440.f, .83f);
+        // One beat at 120 and three beats at 180. The four-beat rise
+        // must land 1.5 seconds after key-down even as the tempo changes.
+        render(synth, rate / 2, p, k);
+        p.bpm = 180.f;
+        const Audio a = render(synth, rate * 5 / 4, p, k);
+        auto target = [&](int offset) { return magnitude(a.l, offset, rate / 10, 44); };
+        const double after = target(rate);
+        check(after > .06 && target(rate / 2) < .1 * after, "lift follows new tempo");
+        check(target(9 * rate / 10) > .82 * after, "pitch settles into the destination beat");
+    }
+}
+
 void lowReed() {
     for (int rate : {32000, 44100, 48000, 96000, 192000}) {
         Kinetic synth;
@@ -327,6 +351,7 @@ int main() {
     rhythm();
     repeatedContact();
     lowReed();
+    tempoChange();
     repeatability();
     spectral();
     extremes();
