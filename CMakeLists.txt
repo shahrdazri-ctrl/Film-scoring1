@@ -131,6 +131,10 @@ add_executable(strata_bench src/standalone/strata_bench.cpp)
 target_link_libraries(strata_bench PRIVATE strata)
 film_compile_settings(strata_bench)
 
+add_executable(strata_soak tools/strata_soak.cpp)
+target_link_libraries(strata_soak PRIVATE strata)
+film_compile_settings(strata_soak)
+
 add_executable(strata_responses tools/strata_responses.cpp)
 target_link_libraries(strata_responses PRIVATE strata)
 film_compile_settings(strata_responses)
