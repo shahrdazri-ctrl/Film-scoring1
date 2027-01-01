@@ -142,19 +142,23 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     const double hammerPosition = 0.118; // fraction of speaking length
     // Felt lowers the hammer spectrum's corner; velocity opens it again.
     // A faster, stiffer strike also tilts the spectrum brighter at high velocity.
-    const double hammerCornerHz = 380.0 + 5600.0 * std::pow(vel, 1.45) * (1.0 - 0.86 * felt);
-    const double partialTilt = 0.80 + 0.40 * felt + 0.24 * (1.0 - vel);
+    const double hammerCornerHz = params.coupledHammer
+        ? 750.0 + 1.05 * f0 + 6100.0 * std::pow(vel, 1.55) * (1.0 - 0.78 * felt)
+        : 380.0 + 5600.0 * std::pow(vel, 1.45) * (1.0 - 0.86 * felt);
+    const double partialTilt = params.coupledHammer ? .99 + .47 * felt + .32 * (1.-vel) : 0.80 + 0.40 * felt + 0.24 * (1.0 - vel);
 
     t60Fund_ = clampd(fundamentalT60Design(midi_) * clampd(static_cast<double>(params.decayScale), 0.25, 4.0),
                       0.25, 40.0);
     const double outputLevel = clampd(static_cast<double>(params.outputLevel), 0.0, 2.0);
 
-    const int requested = std::clamp(params.modes, 1, kMaxModalModes);
+    const int requested = std::clamp(params.modes, 1, params.coupledHammer ? 20 : kMaxModalModes);
+    // In coupled mode leave room for 12 prompt partials, four extra string
+    // modes and 12 body modes within the 48-mode bank.
     // Full 32+ mode voices carry 8 unison twins; reduced-mode voices carry up
     // to 6 twins (the 6-mode bank takes ModalBank's fast path) so the low-mode
     // 20-instance patch keeps its CPU budget without losing audible beating.
     // Sympathetic strings are shared in FeltPianoInstrument's bus.
-    const int twinCap = requested >= 32 ? kPianoTwinCount : std::min(6, kPianoTwinCount);
+    const int twinCap = (requested >= 32 || params.coupledHammer) ? kPianoTwinCount : std::min(6, kPianoTwinCount);
     const int twinCount = requested >= 2 ? std::min(twinCap, requested) : 0;
     ModeSpec specs[kMaxModalModes];
     double weights[kMaxModalModes];
@@ -186,10 +190,18 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
         const double ratio = fn / hammerCornerHz;
         const double hammerSpectrum = 1.0 / (1.0 + ratio * ratio);
         double weight = comb * hammerSpectrum / std::pow(dk, partialTilt);
+        if (params.coupledHammer) {
+            // Bridge radiation differs from key to key. The two bass
+            // roll-offs model the soundboard and the wound speaking length.
+            const double highPass = fn / std::sqrt(fn * fn + 61. * 61.);
+            const double bridge = 1. + .15 * std::sin(fn * .047 + .8) + .09 * std::cos(fn * .015);
+            const double treble = std::clamp((f0 - 115.) / 560.,0.,1.);
+            weight *= highPass * bridge / (1. + (.08 + treble * .44) * (k-1));
+        }
         if (std::fabs(weight) < 1.0e-10) {
             weight = 0.0;
         }
-        const double mainT60 = modeT60(k - 1, fn);
+        const double mainT60 = modeT60(k - 1, fn) / (params.coupledHammer ? 1. + .18 * (k-1) : 1.);
         specs[n].frequencyHz = fn;
         specs[n].t60Seconds = mainT60;
         specs[n].amplitude = 0.0;
@@ -228,6 +240,7 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     for (int i = 0; i < tn; ++i) {
         sumAbs += std::fabs(twinWeights[i]);
     }
+    if (params.coupledHammer) sumAbs *= 1.57;
     if (sumAbs < 1.0e-12) {
         sumAbs = 1.0;
     }
@@ -238,6 +251,42 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
         twinSpecs[i].amplitude = twinWeights[i] / sumAbs * outputLevel * velGain;
     }
 
+    if (params.coupledHammer && requested >= 16) {
+        // Vertical string motion transfers energy to the board quickly.
+        // A slightly different stiffness and much shorter lifetime let the
+        // bright impact yield to the longer-lived, nearly horizontal pair.
+        // Fit in the existing modal storage, keeping the original tail level.
+        const double level = outputLevel * velGain;
+        const double energy = (.41 + .51 * vel) * (1. - .35 * felt);
+        const int limit = std::min(12, n);
+        for (int i = 0; i < limit && n < kMaxModalModes; ++i) {
+            const double harmonic = i + 1;
+            const double f = specs[i].frequencyHz * (1. - .0031 + stiffness * harmonic * harmonic * .13);
+            if (f >= .445 * sr) break;
+            const double load = std::sin(hammerPosition * kPi * harmonic);
+            const double brightness = 1. / (1. + std::pow(f / (1.65 * hammerCornerHz), 2.));
+            const double kick = i == 0 ? 1.05 : 1.;
+            const double amp = energy * load * brightness * kick / std::pow(harmonic, .73 + felt * .21);
+            specs[n++] = {f, amp * level, (.64 + .12 * felt) / (1. + .00066 * f)};
+        }
+        // A third, slightly flatter bridge polarization pulls against
+        // the original pair. Damping differs between the two directions.
+        for (int i = 0; i < std::min(4, limit); ++i) {
+            const double shift = 1. - .00115 * (1. + .08*i);
+            const double f = specs[i].frequencyHz * shift;
+            const double amp = specs[i].amplitude * (.52 + .2 * registerPos);
+            specs[n++] = {f, amp, .53 * specs[i].t60Seconds};
+        }
+        // The frame receives a dispersed impact with a much shorter decay
+        // than the string. Contact location sets each mode's polarity.
+        constexpr double wood[] = {78., 117., 149., 191., 264., 329., 421., 553.,
+                                   707., 927., 1320., 2275.};
+        for (int i = 0; i < 12; ++i) {
+            const double coupling = .104 * std::cos(.092 * midi_ * (1 + i)) / (1. + .09 * i);
+            const double freq = wood[i] * bodyScale;
+            specs[n++] = {freq, level * coupling, .32 / (1. + .003 * freq)};
+        }
+    }
     bank_.configure(specs, n, sr, 1.0f);
     if (tn > 0) {
         twinBank_.configure(twinSpecs, tn, sr, 1.0f);
@@ -255,7 +304,10 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
         pitchRatio_ = 1.0;
     }
     const uint64_t seed = mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL);
-    bank_.trigger(1.0);
+    if (params.coupledHammer)
+        bank_.triggerWithPhaseSpread(.39, mixSeed(0xe4f2ac76, static_cast<uint64_t>(midi_)), 1.);
+    else
+        bank_.trigger(1.0);
     if (tn > 0) {
         twinBank_.triggerWithPhaseSpread(
             clampd(static_cast<double>(params.twinPhaseRandom), 0.0, 1.0), seed, 1.0);
@@ -294,7 +346,7 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     const bool noiseEnabled = params.hammerNoise && params.outputLevel > 0.0f;
     const double damperNoiseScale = clampd(static_cast<double>(params.damperNoiseScale), 0.0, 4.0);
     releaseNoiseLevel_ = noiseEnabled
-        ? static_cast<float>(0.050 * velGain * (0.45 + 0.55 * felt) * damperNoiseScale)
+        ? static_cast<float>((params.coupledHammer ? .023 : .050) * velGain * (0.45 + 0.55 * felt) * damperNoiseScale)
         : 0.0f;
     releaseNoiseActive_ = false;
 
@@ -303,12 +355,12 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     if (noiseEnabled) {
         hammerActive_ = true;
         noiseEnv_ = 1.0f;
-        const double noiseDecaySeconds = 0.0045 + 0.0030 * felt + 0.0020 * (1.0 - vel);
+        const double noiseDecaySeconds = params.coupledHammer ? .024 + .011 * felt : 0.0045 + 0.0030 * felt + 0.0020 * (1.0 - vel);
         noiseDecay_ = static_cast<float>(std::exp(-1.0 / (noiseDecaySeconds * sr)));
-        noiseGain_ = params.hammerNoiseLevel * static_cast<float>(velGain);
+        noiseGain_ = params.hammerNoiseLevel * static_cast<float>(velGain * (params.coupledHammer ? 1.27 : 1.));
         noiseLp1_ = 0.0f;
         noiseLp2_ = 0.0f;
-        const double noiseCut1 = 900.0 + 2600.0 * vel * (1.0 - 0.55 * felt);
+        const double noiseCut1 = (params.coupledHammer ? 1750. : 900.) + 2600.0 * vel * (1.0 - 0.55 * felt);
         const double noiseCut2 = 180.0 + 220.0 * (1.0 - 0.40 * felt);
         noiseA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * noiseCut1 / sr));
         noiseA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * noiseCut2 / sr));

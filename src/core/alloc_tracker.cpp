@@ -3,12 +3,30 @@
 #include <atomic>
 #include <cstdlib>
 #include <new>
+#ifdef _WIN32
+#include <malloc.h>
+#endif
 
 #ifndef FILM_PROTOTYPE_NO_ALLOC_HOOKS
 
 namespace {
 std::atomic<bool> gTracking{false};
 std::atomic<uint64_t> gAllocations{0};
+
+void* allocateAligned(std::size_t alignment, std::size_t bytes) {
+#ifdef _WIN32
+    return _aligned_malloc(bytes, alignment);
+#else
+    return std::aligned_alloc(alignment, bytes);
+#endif
+}
+void freeAligned(void* p) {
+#ifdef _WIN32
+    _aligned_free(p);
+#else
+    std::free(p);
+#endif
+}
 
 inline void noteAllocation() {
     if (gTracking.load(std::memory_order_relaxed)) {
@@ -65,7 +83,7 @@ void* operator new(std::size_t size, std::align_val_t align) {
     noteAllocation();
     const std::size_t a = static_cast<std::size_t>(align);
     const std::size_t rounded = ((size == 0 ? 1 : size) + a - 1) / a * a;
-    void* p = std::aligned_alloc(a, rounded);
+    void* p = allocateAligned(a, rounded);
     if (p == nullptr) {
         throw std::bad_alloc();
     }
@@ -77,9 +95,10 @@ void* operator new[](std::size_t size, std::align_val_t align) {
 }
 
 void* operator new(std::size_t size, std::align_val_t align, const std::nothrow_t&) noexcept {
+    noteAllocation();
     const std::size_t a = static_cast<std::size_t>(align);
     const std::size_t rounded = ((size == 0 ? 1 : size) + a - 1) / a * a;
-    return std::aligned_alloc(a, rounded);
+    return allocateAligned(a, rounded);
 }
 
 void* operator new[](std::size_t size, std::align_val_t align, const std::nothrow_t&) noexcept {
@@ -90,10 +109,10 @@ void operator delete(void* p) noexcept { std::free(p); }
 void operator delete[](void* p) noexcept { std::free(p); }
 void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
-void operator delete(void* p, std::align_val_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::align_val_t) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
+void operator delete(void* p, std::align_val_t) noexcept { freeAligned(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { freeAligned(p); }
+void operator delete(void* p, std::size_t, std::align_val_t) noexcept { freeAligned(p); }
+void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { freeAligned(p); }
 void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
 void operator delete[](void* p, const std::nothrow_t&) noexcept { std::free(p); }
 

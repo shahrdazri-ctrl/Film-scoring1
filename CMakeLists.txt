@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(film_scoring_prototype VERSION 0.1.0 LANGUAGES CXX)
+project(film_scoring_prototype VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,60 +33,98 @@ add_library(filmcore STATIC
 
 target_include_directories(filmcore PUBLIC src)
 
-target_compile_options(filmcore PRIVATE
-  -Wall -Wextra -Wpedantic -Werror
-  $<$<CONFIG:Release>:-O3>
-)
+function(film_compile_settings target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /utf-8)
+    target_compile_definitions(${target} PRIVATE NOMINMAX)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror $<$<CONFIG:Release>:-O3>)
+    if(FILM_PROTOTYPE_NATIVE)
+      target_compile_options(${target} PRIVATE -march=native)
+    endif()
+  endif()
+endfunction()
 
-if(FILM_PROTOTYPE_NATIVE)
-  target_compile_options(filmcore PRIVATE -march=native)
+film_compile_settings(filmcore)
+if(FILM_PROTOTYPE_NATIVE AND NOT MSVC)
   target_compile_definitions(filmcore PUBLIC FILM_PROTOTYPE_NATIVE_BUILD=1)
 endif()
 
 if(FILM_PROTOTYPE_SANITIZE)
   target_compile_options(filmcore PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(filmcore PUBLIC -fsanitize=address,undefined)
-  target_compile_definitions(filmcore PRIVATE FILM_PROTOTYPE_NO_ALLOC_HOOKS)
+  target_compile_definitions(filmcore PUBLIC FILM_PROTOTYPE_NO_ALLOC_HOOKS)
 endif()
 
 if(FILM_PROTOTYPE_TSAN)
   target_compile_options(filmcore PUBLIC -fsanitize=thread -fno-omit-frame-pointer)
   target_link_options(filmcore PUBLIC -fsanitize=thread)
-  target_compile_definitions(filmcore PRIVATE FILM_PROTOTYPE_NO_ALLOC_HOOKS)
+  target_compile_definitions(filmcore PUBLIC FILM_PROTOTYPE_NO_ALLOC_HOOKS)
 endif()
 
-add_executable(film_prototype
-  src/standalone/main.cpp
-  src/standalone/render.cpp
-  src/standalone/verify.cpp
-  src/standalone/bench.cpp
-)
-target_link_libraries(film_prototype PRIVATE filmcore)
-target_compile_options(film_prototype PRIVATE -Wall -Wextra -Wpedantic -Werror $<$<CONFIG:Release>:-O3>)
-if(FILM_PROTOTYPE_NATIVE)
-  target_compile_options(film_prototype PRIVATE -march=native)
+# The original benchmark/verification harness reads POSIX process statistics.
+if(UNIX)
+  add_executable(film_prototype
+    src/standalone/main.cpp
+    src/standalone/render.cpp
+    src/standalone/verify.cpp
+    src/standalone/bench.cpp
+  )
+  target_link_libraries(film_prototype PRIVATE filmcore)
+  film_compile_settings(film_prototype)
 endif()
 
 add_executable(film_realism_probe src/standalone/realism.cpp)
-target_link_libraries(film_realism_probe PRIVATE filmcore)
-target_compile_options(film_realism_probe PRIVATE -Wall -Wextra -Wpedantic -Werror $<$<CONFIG:Release>:-O3>)
-if(FILM_PROTOTYPE_NATIVE)
-  target_compile_options(film_realism_probe PRIVATE -march=native)
-endif()
-
 add_executable(film_preset_probe src/standalone/preset_realism.cpp)
-target_link_libraries(film_preset_probe PRIVATE filmcore)
-target_compile_options(film_preset_probe PRIVATE -Wall -Wextra -Wpedantic -Werror $<$<CONFIG:Release>:-O3>)
-if(FILM_PROTOTYPE_NATIVE)
-  target_compile_options(film_preset_probe PRIVATE -march=native)
-endif()
-
 add_executable(film_core_tests tests/core_tests.cpp)
-target_link_libraries(film_core_tests PRIVATE filmcore)
-target_compile_options(film_core_tests PRIVATE -Wall -Wextra -Wpedantic -Werror $<$<CONFIG:Release>:-O3>)
-if(FILM_PROTOTYPE_NATIVE)
-  target_compile_options(film_core_tests PRIVATE -march=native)
-endif()
+foreach(target film_realism_probe film_preset_probe film_core_tests)
+  target_link_libraries(${target} PRIVATE filmcore)
+  film_compile_settings(${target})
+endforeach()
 
 enable_testing()
 add_test(NAME film_core_tests COMMAND film_core_tests)
+
+# Strata shares one framework-independent engine across native and web hosts.
+set_target_properties(filmcore PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(strata STATIC
+  src/strata/instrument.cpp
+  src/strata/factory.cpp
+  src/strata/ensemble.cpp
+  src/strata/kinetic.cpp
+  src/strata/grains.cpp
+  src/strata/space.cpp
+)
+# Keep the scalar and four-path room interpolators on the same rounding
+# boundaries even on hosts that support hardware fused multiply-add.
+if(NOT MSVC)
+  set_source_files_properties(src/strata/space.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+target_link_libraries(strata PUBLIC filmcore)
+set_target_properties(strata PROPERTIES POSITION_INDEPENDENT_CODE ON)
+film_compile_settings(strata)
+
+set(STRATA_VST3_SDK "" CACHE PATH "Steinberg VST3 SDK 3.8.1 checkout. Leave empty to skip the plug-in.")
+if(STRATA_VST3_SDK)
+  enable_language(C)
+  set(SMTG_ENABLE_WAYLAND_SUPPORT OFF CACHE BOOL "" FORCE)
+  set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(SMTG_CREATE_PLUGIN_LINK OFF CACHE BOOL "" FORCE)
+  add_subdirectory("${STRATA_VST3_SDK}" vst3sdk EXCLUDE_FROM_ALL)
+  add_subdirectory(src/vst)
+endif()
+
+foreach(suite strata ensemble kinetic grains space factory)
+  add_executable(${suite}_tests tests/${suite}_tests.cpp)
+  target_link_libraries(${suite}_tests PRIVATE strata)
+  add_test(NAME ${suite}_tests COMMAND ${suite}_tests)
+endforeach()
+
+add_executable(strata_catalog studio/catalog.cpp)
+target_link_libraries(strata_catalog PRIVATE strata)
+add_subdirectory(src/bounce)
+
+add_executable(strata_bench src/standalone/strata_bench.cpp)
+target_link_libraries(strata_bench PRIVATE strata)
+film_compile_settings(strata_bench)

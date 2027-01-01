@@ -30,6 +30,7 @@ struct FeltPianoParams {
     float octaveStretchCents = 0.0f;  // piano-only octave stretch, cents per octave
     float bodyScale = 1.0f;           // soundboard frequency scale (0.5-1.5)
     float sympatheticLevel = 1.0f;    // shared sympathetic string bus level (0 = bypass, max 2)
+    bool coupledHammer = false;       // reserve modes for prompt string and frame response
 };
 
 // One felt-piano voice: stiff-string modal bank + detuned unison twins (the

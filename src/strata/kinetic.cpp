@@ -1,0 +1,428 @@
+#include "strata/kinetic.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace strata {
+namespace {
+
+constexpr int kTick = 16;
+constexpr float kTurn = 4294967296.f; // unsigned phase accumulator, one cycle
+constexpr float kPi = static_cast<float>(proto::kPi);
+
+float unit(float v) { return std::clamp(v, 0.f, 1.f); }
+float square(float x) { return x * x; }
+
+float ease(float x) {
+    x = unit(x);
+    return x * x * (3.f - 2.f * x);
+}
+
+// Sample rate independent, stable prewarping for the topology-preserving SVF.
+float warp(float hz, double rate) {
+    return std::tan(kPi * std::min(0.41f, static_cast<float>(hz / rate)));
+}
+
+// Carrier at 2f and modulators at 3f and 2.756f. J_n(beta) <=
+// (beta/2)^n / n! bounds sidebands at and above the first folded order.
+// Use the higher modulator as the conservative bound for both. Crossfade
+// down to the PREVIOUS safe limit as a sideband approaches Nyquist.
+float indexLimit(float harmonics) {
+    constexpr float limits[] = {0.f, 0.f, .045f, .24f, .57f, 1.02f, 1.52f, 2.1f, 2.75f, 3.f};
+    const float order = std::clamp((harmonics - 2.f) / 3.f, 0.f, 9.f);
+    const int n = std::min(static_cast<int>(order), 8);
+    return limits[n] + (limits[n + 1] - limits[n]) * (order - n);
+}
+
+// Host-synchronous soft attack, exponentially closing gate and a repeating
+// dynamic accent cycle. A triplet clock wraps the same accent cycle as a
+// straight clock. Negative preroll positions retain musical phase.
+float gate(double beat, float division, float bpm, float motion) {
+    constexpr double rates[] = { .25, .5, 2. / 3., 1., 2., 3., 4., 6., 8. };
+    constexpr float accent[] = {1.f, .58f, .75f, .84f, .62f, .82f, .71f, .58f,
+                                .96f, .68f, .74f, .88f, .65f, .76f, .84f, .65f};
+    const double rate = rates[static_cast<int>(division * 8.f + .5f)];
+    const double clock = beat * rate;
+    const double step = std::floor(clock);
+    const float x = static_cast<float>(clock - step);
+    const float attack = std::min(.12f, static_cast<float>(.003 * bpm * rate / 60.));
+    const float shape = ease(x / attack) * std::exp2(-(3.5f + 4.f * motion) * std::max(0.f, x - attack))
+                      * ease((1.f - x) * 10.f);
+    const int i = static_cast<int>(step - 16. * std::floor(step / 16.));
+    return shape * (1.f + motion * (accent[i] - 1.f));
+}
+
+} // namespace
+
+// A saw expressed without its fundamental. Keeping that component separate
+// avoids unison cancellation in the bass. Every octave has an explicit maximum
+// partial number. The table gets quieter and then vanishes in the top octave.
+struct Kinetic::Bank {
+    static constexpr int size = 4096;
+    using Wave = std::array<float, size + 1>;
+    Wave sine{};
+    std::array<Wave, 9> harmonics{}; // partials 2..2^octave, level 0 silent
+
+    Bank() {
+        for (int j = 0; j < size; ++j) {
+            sine[j] = static_cast<float>(std::sin(proto::kTwoPi * j / size));
+        }
+        for (int i = 1; i <= 8; ++i) {
+            Wave& wave = harmonics[i];
+            wave = harmonics[i - 1];
+            for (int h = (1 << (i - 1)) + 1; h <= (1 << i); ++h) {
+                for (int j = 0; j < size; ++j) {
+                    wave[j] += sine[(j * h) & (size - 1)] / static_cast<float>(h);
+                }
+            }
+            wave[size] = wave[0];
+        }
+    }
+
+    static float read(const Wave& wave, uint32_t phase) {
+        const uint32_t i = phase >> 20;
+        const float x = static_cast<float>(phase & 0xfffffu) * (1.f / 1048576.f);
+        return wave[i] + x * (wave[i + 1] - wave[i]);
+    }
+
+    float overtones(uint32_t phase, int level, float x) const {
+        const float a = read(harmonics[level], phase);
+        const float b = read(harmonics[level + 1], phase);
+        return a + x * (b - a);
+    }
+};
+
+void Kinetic::Ramp::aim(float end, float inverseSamples, bool snap) {
+    if (snap) value = end;
+    step = (end - value) * inverseSamples;
+}
+
+float Kinetic::Filter::band(float x, float g, float d) {
+    const float b = d * (s1 + g * (x - s2));
+    s1 = 2.f * b - s1;
+    s2 += 2.f * g * b;
+    return b;
+}
+
+float Kinetic::Filter::low(float x, float g, float d) {
+    const float old = s2;
+    return old + g * band(x, g, d);
+}
+
+float Kinetic::Filter::high(float x, float g, float k) {
+    const float old = s2;
+    const float b = band(x, g, 1.f / (1.f + g * (g + k)));
+    s1 = proto::flushSmall(s1);
+    s2 = proto::flushSmall(s2);
+    return x - (g + k) * b - old;
+}
+
+void Kinetic::prepare(double sampleRate) {
+    static const Bank shared;
+    bank_ = &shared;
+    rate_ = std::isfinite(sampleRate) ? std::clamp(sampleRate, 32000., 192000.) : 48000.;
+    fadeSamples_ = static_cast<int>(.005 * rate_);
+    smoothing_ = static_cast<float>(-std::expm1(-kTick / (.008 * rate_)));
+    bassG_ = warp(205.f, rate_);
+    dcPole_ = static_cast<float>(-std::expm1(-proto::kTwoPi * 10. / rate_));
+    reset();
+}
+
+void Kinetic::reset() {
+    remaining_ = 0;
+    beat_ = 0.;
+    initial_ = true;
+    pulse_ = 1.f;
+    dc_ = 0.f;
+    bass1_ = bass2_ = {};
+    for (auto& v : voices_) v.active = false;
+    for (auto& v : ghosts_) v.active = false;
+}
+
+bool Kinetic::playing() const noexcept {
+    for (const auto& v : voices_) if (v.active) return true;
+    for (const auto& v : ghosts_) if (v.active) return true;
+    return false;
+}
+
+void Kinetic::noteOn(uint32_t id, float frequencyHz, float velocity) {
+    if (!std::isfinite(velocity) || velocity <= 0.f) {
+        noteOff(id);
+        return;
+    }
+    if (!std::isfinite(frequencyHz) || frequencyHz <= 0.f) return;
+
+    // Reusing an ID releases any previous owner. Prefer released and quiet
+    // voices, breaking ties by age. A short parallel fade keeps steals smooth.
+    noteOff(id);
+    auto* slot = &voices_.front();
+    const auto cost = [](const Voice& v) {
+        return v.released ? v.gain.value : 2.f + v.velocity;
+    };
+    for (auto& v : voices_) {
+        if (!v.active) {
+            slot = &v;
+            break;
+        }
+        if (cost(v) < cost(*slot) || (cost(v) == cost(*slot) && v.age > slot->age)) slot = &v;
+    }
+    if (slot->active && slot->gain.value > 0.f) {
+        auto* ghost = &ghosts_.front();
+        for (auto& v : ghosts_) {
+            if (!v.active) {
+                ghost = &v;
+                break;
+            }
+            if (v.fade < ghost->fade) ghost = &v;
+        }
+        *ghost = *slot;
+        ghost->fade = fadeSamples_;
+    }
+
+    *slot = Voice{};
+    slot->id = id;
+    slot->active = true;
+    slot->velocity = unit(velocity);
+    slot->target = slot->pitch = std::clamp(frequencyHz, 1.f, 1000000.f);
+    slot->noise = proto::SplitMix64(proto::mixSeed(id, 0xA51E0147ULL));
+    slot->driftRate = .12f + .15f * slot->noise.unipolar();
+    slot->driftStart = proto::kTwoPi * slot->noise.unipolar();
+    for (auto& phase : slot->stack) phase = static_cast<uint32_t>(slot->noise.next());
+}
+
+void Kinetic::noteOff(uint32_t id) {
+    for (auto& v : voices_) {
+        if (v.active && v.id == id) v.released = true;
+    }
+}
+
+void Kinetic::retune(uint32_t id, float frequencyHz) {
+    if (!std::isfinite(frequencyHz) || frequencyHz <= 0.f) return;
+    for (auto& v : voices_) {
+        if (v.active && !v.released && v.id == id) {
+            v.target = std::clamp(frequencyHz, 1.f, 1000000.f);
+        }
+    }
+}
+
+void Kinetic::sync(double beats) {
+    const int offset = remaining_ ? kTick - remaining_ : 0;
+    const double start = beats - offset * static_cast<double>(performance_.bpm) / (60. * rate_);
+    if (std::isfinite(start) && std::abs(start) < 1.e10 && std::abs(start - beat_) > 1.e-7) {
+        beat_ = start;
+    }
+}
+
+void Kinetic::updateControls(const Performance& perf, const KineticParams& params) {
+    const float amount = initial_ ? 1.f : smoothing_;
+    auto follow = [amount](float& value, float target, float fallback = .5f) {
+        const float end = std::isfinite(target) ? unit(target) : fallback;
+        value = amount == 1.f ? end : value + amount * (end - value);
+        if (std::abs(end - value) < 1.e-5f) value = end;
+    };
+    Performance& p = performance_;
+    follow(p.dynamics, perf.dynamics);
+    follow(p.timbre, perf.timbre);
+    follow(p.air, perf.air);
+    follow(p.motion, perf.motion);
+    follow(p.weight, perf.weight);
+    p.bpm = std::isfinite(perf.bpm) ? std::clamp(perf.bpm, 30.f, 300.f) : 100.f;
+
+    KineticParams& k = params_;
+    follow(k.edge, params.edge, .25f);
+    follow(k.unison, params.unison, .4f);
+    follow(k.sub, params.sub, .3f);
+    follow(k.pulse, params.pulse, 0.f);
+    follow(k.sweep, params.sweep);
+    follow(k.length, params.length);
+    follow(k.resonance, params.resonance, .2f);
+    follow(k.attack, params.attack, .05f);
+    follow(k.release, params.release, .35f);
+    k.division = std::isfinite(params.division) ? unit(params.division) : .5f;
+
+    const double endBeat = beat_ + kTick * p.bpm / (60. * rate_);
+    const float target = gate(endBeat, k.division, p.bpm, p.motion);
+    // Retiming a live gate (tempo jump/seek/rate switch) cannot hard-cut audio.
+    const float maxChange = static_cast<float>(kTick / (.0015 * rate_));
+    pulse_ = initial_ ? target : pulse_ + std::clamp(target - pulse_, -maxChange, maxChange);
+    initial_ = false;
+}
+
+void Kinetic::Voice::update(const Kinetic& s, int count) {
+    const Performance& p = s.performance_;
+    const KineticParams& k = s.params_;
+    const float dt = static_cast<float>(count / s.rate_);
+    const float inv = 1.f / count;
+    age += count / s.rate_;
+    if (released) {
+        tail *= std::exp(-6.907755f * dt / (.05f + 6.f * square(k.release)));
+        if (tail < 1.e-6f || attack == 0.f) {
+            active = false;
+            return;
+        }
+    } else {
+        attack = unit(attack + dt / (.002f + 3.f * square(k.attack)));
+    }
+
+    // Sweep is bipolar. Down creates a pitch dive and impact body, up
+    // approaches the played note over a beat-locked crescendo. Intermediate
+    // depths retain a sustained component for playable brass and hybrid bass.
+    const float down = std::max(0.f, 1.f - 2.f * k.sweep);
+    const float up = std::max(0.f, 2.f * k.sweep - 1.f);
+    sweepProgress = std::min(1., sweepProgress + count * p.bpm / (60. * s.rate_ * std::exp2(4.f * k.length)));
+    const float position = static_cast<float>(sweepProgress);
+    const float strike = std::exp2(-36.f * position);
+    const float drop = down * strike;
+    const float rise = up * (1.f - position);
+    const float impact = 1.f + down * (std::exp2(-10.f * position) * ease(3.f * (1.f - position)) - 1.f);
+    const float swell = 1.f + up * (square(position) - 1.f);
+    const float pulse = 1.f + k.pulse * (s.pulse_ - 1.f);
+    const float accent = k.pulse * s.pulse_;
+
+    // Independent drift only in the wings. The tuned root, sub and harmonic
+    // PM pair use integer multiples of one continuous phase, including bends.
+    const float drift = std::sin(static_cast<float>(age * proto::kTwoPi * driftRate) + driftStart);
+    const float roll = std::sin(static_cast<float>(age * proto::kTwoPi * .093) + .7f * driftStart);
+    const float detune = k.unison * (.002f + .005f * k.unison);
+    spread[0] = 1.f - detune * (1.f - .21f * p.motion * drift);
+    spread[1] = 1.f + detune * (.44f + .18f * p.motion * roll);
+    spread[2] = 1.f + detune * (1.f + .18f * p.motion * drift);
+    spread[3] = 1.f - detune * (.44f - .21f * p.motion * roll);
+
+    // Limit rapid pitch jumps to protect the interpolated octave crossfade.
+    const float slew = dt * 200.f * pitch;
+    pitch += std::clamp((target - pitch) * dt * 500.f, -slew, slew);
+    if (std::abs(target - pitch) < target * 1.e-5f) pitch = target;
+    const float hz = pitch * std::exp2(2.f * (drop - rise));
+    const float allowed = static_cast<float>(s.rate_ * .435) / hz;
+    const float upper = ease((allowed - 1.f) * 4.f);
+    const float root = ease((hz - 9.f) / 12.f);
+    increment.aim(kTurn * std::min(.44f, static_cast<float>(hz / s.rate_)), inv, fresh);
+    octave.aim(std::clamp(std::log2(allowed) - 1.f, 0.f, 8.f), inv, fresh);
+
+    const float energy = .32f + 1.20f * p.dynamics;
+    const float level = .112f * std::pow(velocity, .8f) * energy * (1.f + .42f * k.pulse);
+    gain.aim(level * ease(attack) * tail * impact * swell * pulse * upper, inv, false);
+    fundamental.aim((.81f + .08f * p.weight - .20f * k.edge) * root, inv, fresh);
+    const float subWindow = ease((hz - 28.f) / 16.f) * ease((500.f - hz) / 280.f);
+    sub.aim(k.sub * (.25f + 1.20f * p.weight) * subWindow, inv, fresh);
+
+    // Spectral energy depends on both the initial strike and live performance.
+    const float bright = unit(.62f * p.timbre + .28f * p.dynamics + .10f * velocity
+                        + .10f * p.motion * drift + .35f * drop - .38f * rise
+                        + .32f * accent - .25f * k.pulse);
+    const float source = (.32f + .78f * bright) * (1.f - .76f * k.edge);
+    saw.aim(source * (1.f - .30f * k.unison), inv, fresh);
+    cloud.aim(source * k.unison * .67f, inv, fresh);
+    // Moving one band-limited saw against another creates asymmetric pulse
+    // overtones without disturbing the phase-locked bass underneath.
+    duty.aim(kTurn * (.43f + .21f * roll + .092f * drift), inv, fresh);
+    pwm.aim(.50f * p.motion, inv, fresh);
+
+    const float depth = k.edge * (.29f + 2.50f * bright + .4f * p.motion * roll + .8f * drop);
+    pmDepth.aim(std::clamp(depth, 0.f, indexLimit(allowed)) * (kTurn / (2.f * kPi)), inv, fresh);
+    pmGain.aim((.08f + .48f * k.edge) * ease(allowed - 2.f), inv, fresh);
+    metal.aim(ease((k.edge - .60f) * 2.5f) * (.26f + .33f * strike + .16f * accent), inv, fresh);
+
+    const float cutoff = hz * 1.55f + 96.f * std::exp2(7.2f * bright);
+    cut.aim(warp(cutoff, s.rate_), inv, fresh);
+    damping.aim(1.64f - 1.20f * k.resonance, inv, fresh);
+    const float airHz = (1.f - up) * (850.f + 6200.f * bright)
+                      + up * 220.f * std::exp2(5.5f * position);
+    noiseCut.aim(warp(airHz, s.rate_), inv, fresh);
+    // Swept coloured air is an overt part of transitions, restrained on pads.
+    const float noiseLevel = square(p.air) * (.062f + 1.6f * up + 1.55f * drop + .28f * accent);
+    noiseGain.aim(noiseLevel, inv, fresh);
+    fresh = false;
+}
+
+void Kinetic::Voice::render(const Kinetic& s, float* mid, float* side, int count) {
+    const Bank& bank = *s.bank_;
+    const auto sine = [&bank](uint32_t p) { return Bank::read(bank.sine, p); };
+    for (int i = 0; i < count; ++i) {
+        const uint32_t root = phase * 2u;
+        const uint32_t carrier = phase * 4u;
+        const float index = octave.next();
+        const int level = std::clamp(static_cast<int>(index), 0, 7);
+        const float x = unit(index - level);
+        const auto sawAt = [&](uint32_t p) { return bank.overtones(p, level, x); };
+
+        const float analogL = sawAt(stack[0]) + sawAt(stack[1]);
+        const float analogR = sawAt(stack[2]) + sawAt(stack[3]);
+        const float depth = pmDepth.next();
+        const auto pmAt = [&](uint32_t mod) {
+            const int32_t offset = static_cast<int32_t>(depth * sine(mod));
+            return sine(carrier + static_cast<uint32_t>(offset));
+        };
+        const float phaseMod = pmAt(root * 3u);
+        const float chime = metal.next() * (pmAt(metalPhase) - phaseMod);
+        const float pm = pmGain.next();
+        const float pwmSaw = sawAt(root) - pwm.next() * sawAt(root + static_cast<uint32_t>(duty.next()));
+        const float unison = cloud.next() * .5f;
+        const float sourceMid = fundamental.next() * sine(root) + saw.next() * pwmSaw
+                              + pm * (phaseMod + chime) + unison * (analogL + analogR);
+        const float sourceSide = unison * (analogL - analogR) + .54f * pm * chime;
+        const float g = cut.next();
+        const float d = 1.f / (1.f + g * (g + damping.next()));
+        const float ng = noiseCut.next();
+        const float nd = 1.f / (1.f + ng * (ng + .82f));
+        const float air = noiseGain.next();
+        const float center = toneMid.low(sourceMid, g, d) + sub.next() * sine(phase)
+                           + air * airMid.band(noise.bipolar(), ng, nd);
+        const float stereo = toneSide.low(sourceSide, g, d)
+                           + air * .58f * airSide.band(noise.bipolar(), ng, nd);
+
+        const float step = increment.next();
+        phase += static_cast<uint32_t>(step * .5f);
+        metalPhase += 2u * static_cast<uint32_t>(step) + static_cast<uint32_t>(step * .756f);
+        for (int j = 0; j < 4; ++j) stack[j] += static_cast<uint32_t>(step * spread[j]);
+
+        float scale = gain.next();
+        if (fade > 0) {
+            scale *= ease(static_cast<float>(fade) / s.fadeSamples_);
+            if (--fade == 0) active = false;
+        }
+        mid[i] += scale * center;
+        side[i] += scale * stereo;
+        if (!active) return;
+    }
+}
+
+void Kinetic::renderAdd(float* left, float* right, int frames,
+                        const Performance& performance, const KineticParams& params) {
+    if (!bank_) return;
+    while (frames > 0) {
+        const bool tick = remaining_ == 0;
+        if (tick) {
+            updateControls(performance, params);
+            remaining_ = kTick;
+        }
+        const int count = std::min(frames, remaining_);
+        float mid[kTick]{}, side[kTick]{};
+        const auto mix = [&](Voice& v) {
+            if (!v.active) return;
+            if (tick || v.fresh) v.update(*this, remaining_);
+            if (v.active) v.render(*this, mid, side, count);
+        };
+        for (auto& v : voices_) mix(v);
+        for (auto& v : ghosts_) mix(v);
+
+        // DC servo on the mid path. The side signal passes through a 4th-order
+        // Butterworth high-pass so the bass remains anchored on the centreline.
+        for (int i = 0; i < count; ++i) {
+            dc_ = proto::flushSmall(dc_ + dcPole_ * (mid[i] - dc_));
+            const float m = mid[i] - dc_;
+            const float high = bass1_.high(side[i], bassG_, 1.847759f);
+            const float wide = bass2_.high(high, bassG_, .765367f);
+            left[i] += m + wide;
+            right[i] += m - wide;
+        }
+        remaining_ -= count;
+        if (!remaining_) beat_ += kTick * performance_.bpm / (60. * rate_);
+        left += count;
+        right += count;
+        frames -= count;
+    }
+}
+
+} // namespace strata

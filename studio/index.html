@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strata · Scoring Instrument</title>
+<link rel="icon" href="data:,">
+<style>{{style.css}}</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 48 34" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+      <path d="m1 29 16-26 6 10-10 16m7 0L34 6l13 23M27 29l7-11 6 11"/>
+    </svg>STRATA
+  </div>
+  <div class="transport">
+    <button id="record" title="Capture a performance in stereo and MIDI"><i class="dot"></i><span>Record</span></button>
+    <button id="take" class="quiet" disabled title="Download your last take">00:00</button>
+    <label class="tempo" title="Quarter notes per minute"><input id="tempo" type="number" min="30" max="300" value="96" aria-label="Tempo">BPM</label>
+    <button id="midi" class="quiet" title="Connect a MIDI input"><i data-icon="midi"></i>MIDI</button>
+  </div>
+  <div class="topright">
+    <button id="panic" class="quiet" title="Silence all sound (Escape)"><i data-icon="panic"></i><span>Panic</span></button>
+    <button id="help" title="Playing guide" aria-label="Playing guide"><i data-icon="help"></i></button>
+  </div>
+</header>
+<div class="shell">
+  <aside id="library">
+    <div class="sidebar-head">
+      <div class="heading"><h2>Library</h2><span id="count"></span><button id="import" class="plain" aria-label="Import patch" title="Import a Strata patch"><i data-icon="upload"></i></button></div>
+      <label class="search"><i data-icon="search"></i><input id="search" type="search" placeholder="Search sounds" aria-label="Search sounds"></label>
+      <div class="filters"><select id="role" aria-label="Filter library"></select><button id="favorites" title="Favourites only" aria-label="Favourites only"><i data-icon="heart"></i></button></div>
+    </div>
+    <div id="bank" aria-label="Presets"></div>
+  </aside>
+  <main>
+    <section class="landscape" id="landscape">
+      <canvas id="terrain" aria-hidden="true"></canvas>
+      <div class="hero">
+        <div class="eyebrow"><span id="category"></span><span id="serial"></span><span id="edited" hidden>Edited</span></div>
+        <div class="title"><h1 id="name"></h1><button class="plain" id="heart" aria-label="Favourite patch"><i data-icon="heart"></i></button></div>
+        <p id="description"></p>
+        <div class="actions">
+          <button id="audition" class="primary"><i data-icon="play"></i>Audition</button>
+          <div class="pair">
+            <button id="prev" title="Previous preset" aria-label="Previous preset"><i data-icon="left"></i></button>
+            <button id="next" title="Next preset" aria-label="Next preset"><i data-icon="right"></i></button>
+          </div>
+          <button id="browse" class="mobile"><i data-icon="list"></i>Library</button>
+        </div>
+      </div>
+      <div class="hero-tools">
+        <div class="pair"><button id="undo" title="Undo edit" aria-label="Undo"><i data-icon="undo"></i></button><button id="redo" title="Redo edit" aria-label="Redo"><i data-icon="redo"></i></button></div>
+        <div class="pair"><button id="slotA" title="A snapshot">A</button><button id="slotB" title="B snapshot">B</button><button id="copy" title="Copy current values into the other snapshot">A → B</button></div>
+        <button id="save"><i data-icon="save"></i>Save</button>
+      </div>
+    </section>
+    <div class="tabline"><nav id="tabs" aria-label="Sound controls"></nav></div>
+    <section id="editor"></section>
+    <section class="mixer">
+      <div class="mixbody">
+        <div class="stripname"><span>Layer mix</span><small>Active layers play on the next note</small></div>
+        <div id="levels"></div>
+      </div>
+      <div class="output">
+        <div class="stripname"><span>Output</span><small id="db">−∞ dB</small></div>
+        <div id="meter"><div><b></b></div><div><b></b></div></div>
+        <div id="level"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<footer>
+  <div class="playing">
+    <div class="octave"><span>Octave</span><div class="pair"><button id="down" title="Octave down (Z)" aria-label="Octave down">−</button><output id="oct"></output><button id="up" title="Octave up (X)" aria-label="Octave up">+</button></div></div>
+    <button id="hold" title="Latch sustain or hold Space"><i class="led"></i>Sustain</button>
+  </div>
+  <div id="keyboard" aria-label="Playable piano keyboard"></div>
+</footer>
+<div class="status"><span id="tip">Play with the computer keys A–K or connect a MIDI keyboard.</span><span id="engine">Audio starts on play</span></div>
+<div id="toast" role="status" hidden></div>
+<input type="file" id="file" accept=".strata,.txt" hidden>
+<dialog id="modal">
+  <form method="dialog"><button class="plain" id="close" aria-label="Close">×</button></form>
+  <div id="modalBody"></div>
+</dialog>
+<script type="text/plain" id="notices">{{NOTICES.txt}}</script>
+<script>
+'use strict';
+const library = {{CATALOG}};
+const wasm = '{{WASM}}';
+{{engine.js}}
+{{studio.js}}
+</script>
+</body>
+</html>
