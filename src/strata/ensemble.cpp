@@ -49,6 +49,7 @@ struct Ramp {
 constexpr int phaseBits = 12;
 constexpr int points = 1 << phaseBits;
 constexpr int bands = 9;
+constexpr int maxHarmonic = 1 << (bands - 1);
 constexpr double cycle = 4294967296.;
 using Cycle = std::array<float, points + 1>;
 struct Pressure { float relaxed = 0.f, difference = 0.f; };
@@ -83,8 +84,34 @@ Phasor glottis(int h, double rise, double fall) {
     return segment(rise, .5) - rotation(-proto::kTwoPi * h * rise) * segment(fall, .25);
 }
 
+// A pressure crest travels faster than a trough in the bore.
+// For scaled distance s before shock formation, a sinusoidal wave
+// reaches the bell at t' = t - s sin(t). The amplitude of harmonic
+// h is proportional to J_h(h*s)/h. Compute the Bessel integral once
+// during table construction by midpoint quadrature on [0, pi].
+// Use the cosine recurrence so no special functions are required.
+struct Bore {
+    std::array<double, maxHarmonic + 1> amplitude{};
+    explicit Bore(double distance) {
+        // The common quadrature weight cancels when the fundamental
+        // is normalized. Bell radiation below cancels the factor 1/h.
+        constexpr int steps = 2 * maxHarmonic;
+        for (int i = 0; i < steps; ++i) {
+            const double t = proto::kPi * (i + .5) / steps;
+            const double c = std::cos(t - distance * std::sin(t));
+            double prev = 1., current = c;
+            for (int h = 1; h <= maxHarmonic; ++h) {
+                amplitude[h] += current;
+                const double next = 2. * c * current - prev;
+                prev = current;
+                current = next;
+            }
+        }
+    }
+};
+
 // Shapes before normalization. x identifies a player's instrument or voice.
-Phasor partial(Family family, double x, int h, bool firm) {
+Phasor partial(Family family, double x, int h, bool firm, const Bore& bore) {
     if (family == Strings) {
         // Changing distance from the bridge moves the bow-position comb.
         const double point = (firm ? .083 : .148) + .034 * x;
@@ -100,14 +127,15 @@ Phasor partial(Family family, double x, int h, bool firm) {
                (surface / std::pow(h, slope));
     }
     if (family == Brass) {
-        // The reflected pulse shapes alternate harmonics. At higher
-        // pressure its leading edge steepens and more buzz comes through.
-        const double width = (firm ? .41 : .34) + .038 * x;
+        // Approximate radiation at the bell by differentiating up
+        // to a soft roll-off. The returned wave favours different
+        // partials as effective tube length and embouchure vary.
+        const double width = (firm ? .427 : .366) + .049 * x;
         const double pulse = proto::kTwoPi * h * width;
-        const double amplitude = (1. + .21 * std::cos(pulse)) * (h % 2 ? 1.05 : .89);
-        const double slope = (firm ? .54 : 1.32) - .048 * x;
-        const double skew = (.034 + .02 * x) * h * h * (firm ? .75 : 1.23);
-        return rotation(.18 * std::sin(pulse) + skew) * (amplitude / std::pow(h, slope));
+        const double radiation = 1. / std::pow(1. + .113 * h, .201);
+        const double amplitude = (1. + .29 * std::cos(pulse)) * (h % 2 ? 1.04 : .92);
+        const double skew = (.014 + .014 * x) * h * h;
+        return rotation(.25 * std::sin(pulse) + skew) * (bore.amplitude[h] * amplitude * radiation);
     }
     const double fall = (firm ? .079 : .158) + .032 * x;
     const double rise = (firm ? .351 : .475) - .049 * x;
@@ -128,20 +156,21 @@ struct Exciters {
     std::array<Desks, SectionCount> data{};
 
     Exciters() {
-        constexpr int maxHarmonic = 1 << (bands - 1);
         constexpr double contact[]{0., -.71, .45, -.36, .83, .15, -.18};
         for (int desk = 0; desk < playerCount; ++desk) {
             const double x = contact[desk];
+            const Bore gentle(.55 + .056 * x);
+            const Bore pushed(.991 + .0063 * x);
             for (int f = 0; f < SectionCount; ++f) {
                 const auto family = static_cast<Family>(f);
                 auto& source = data[f][desk];
-                const Phasor relaxed = partial(family, x, 1, false);
-                const Phasor firm = partial(family, x, 1, true);
+                const Phasor relaxed = partial(family, x, 1, false, gentle);
+                const Phasor firm = partial(family, x, 1, true, pushed);
                 for (int h = 1; h <= maxHarmonic; ++h) {
                     // Align the two fundamentals. The shared first table
                     // can also carry the principal's balance correction.
-                    const Phasor a = partial(family, x, h, false) / relaxed;
-                    const Phasor b = partial(family, x, h, true) / firm;
+                    const Phasor a = partial(family, x, h, false, gentle) / relaxed;
+                    const Phasor b = partial(family, x, h, true, pushed) / firm;
                     if (f == Choir && h <= calibrationHarmonics) {
                         auto& power = glottalPower[h - 1];
                         power.low += static_cast<float>(std::norm(a) / playerCount);
@@ -407,14 +436,14 @@ struct Player {
         const float change = advanceLfo(bow, dt * (6.8f - variation + u));
         // The principal still owns the event time. Let the other
         // players enter over a few milliseconds even on a short note.
-        constexpr float lag[]{.029f, .014f, .045f};
+        constexpr float lag[]{.029f, .022f, .045f};
         const float arrival = p.spread * delay * std::min(attack * .53f, .16f * attack + lag[family]);
         constexpr float variety[]{.24f, .19f, .29f};
         const float t = unit((held - arrival) / (attack * (1.f + variation * variety[family])));
         const float onset = family == Choir ? smoothstep(t) :
                             family == Strings ? t * (2.f - t) :
                             smoothstep(1.14f * t) * (1.f + .125f * velocity * (1.f - t));
-        constexpr float settle[]{.107f, .059f, .148f};
+        constexpr float settle[]{.107f, .083f, .148f};
         const float accent = 1.f - smoothstep(age / (settle[family] * (1.f + .3f * variation)));
         const float extent = family == Brass ? .75f : 1.10f;
         constexpr float seats[]{0.f, -1.f, 1.f, -.56f, .56f, .25f, -.25f};
@@ -423,7 +452,7 @@ struct Player {
         const float vibratoCents = p.vibrato * smoothstep((age - .044f - .027f * variation) * 3.7f) *
                                    (24.f + 6.f * u + 6.f * force) * v;
         // A tongue settles from above, a bow/singer takes up pitch from below.
-        const float scoop = family == Brass ? -8.f + 31.f * velocity :
+        const float scoop = family == Brass ? -23.f + 77.f * velocity :
                             family == Strings ? -16.f : -32.f;
         const float capture = 1.f - smoothstep((age - arrival) / (settle[family] * .62f));
         // The principal changes fingers on the beat. Supporting
@@ -455,11 +484,17 @@ struct Player {
         const float energy = .43f * p.timbre + .37f * p.dynamics + .2f * velocity;
         // Lips come into focus as pressure builds. A string starts
         // with a bite that relaxes once the bow is travelling freely.
-        const float accentColor = family == Brass ? (.47f * velocity - .24f) * accent :
-                                  (family == Choir ? .12f : .28f) * accent * velocity;
+        float accentColor = (family == Choir ? .12f : .28f) * accent * velocity;
+        if (family == Brass) {
+            // A tongue release lets air through before the lip buzz
+            // and the upper partials have fully established.
+            const float rise = (.054f + .18f * attack) * (1.f + .34f * variation);
+            const float tongue = 1.f - smoothstep((held - arrival) / rise);
+            accentColor = (.91f * velocity - .31f) * accent - .64f * tongue;
+        }
         const float drive = 1.35f * energy - .24f + accentColor + .08f * variation;
-        constexpr float slipRate[]{210.f, 118.f, 109.f};
-        constexpr float depth[]{.015f, .0052f, .013f};
+        constexpr float slipRate[]{210.f, 179.f, 109.f};
+        constexpr float depth[]{.015f, .016f, .013f};
         const float flutter = texture.next(dt, slipRate[family] * (1.f + .20f * variation));
         const float unstable = .98f * p.air + .73f * p.motion + .26f * p.spread +
                                2.57f * capture + 1.22f * retake;
@@ -643,8 +678,9 @@ struct Section {
         const float crowd = breath.next(dt, family == Strings ? 3.5f : 2.4f);
         const float arc = advanceLfo(direction, dt * (.39f + .10f * crowd));
         const float motion = p.motion * (.69f * crowd + .31f * arc);
+        const float bitePressure = (family == Brass ? .54f : .26f) * velocity * accent;
         const float pressure = unit(.114f * motion + .38f * p.timbre + .43f * p.dynamics + .19f * velocity +
-                                    .26f * velocity * accent - .14f * (1.f - envelope) -
+                                    bitePressure - .14f * (1.f - envelope) -
                                     .32f * release + .085f * join);
         const float period = static_cast<float>(secondsPerSample);
         // Very large bends must fade out beyond the passband instead of
@@ -668,30 +704,31 @@ struct Section {
         const float opening = family == Choir ? .098f + 1.53f * attack : 1.4f * attack;
         const float open = smoothstep(held / opening) * (1.f - .83f * release - .42f * join);
         const float trim = tone(family, hz, pressure, period, motion, p, open, first);
-        constexpr float calibration[]{.049f, .039f, .0329f};
+        constexpr float calibration[]{.049f, .0292f, .0329f};
         const float dynamicGain = .22f + (1.82f - .58f * p.dynamics) * p.dynamics;
         gain.aim(calibration[family] * p.level[family] * dynamicGain * velocity * trim * audibility);
         const float density = static_cast<float>(std::sqrt(1. / (48000. * secondsPerSample)));
         // A change of bow, a tongue on the mouthpiece and an aspirated
         // vowel have distinct durations. Keep a little of the gesture on
         // a slur, while avoiding a complete restart of the noise envelope.
-        constexpr float duration[]{.12f, .055f, .18f};
-        constexpr float sustained[]{.71f, .214f, .63f};
-        constexpr float initial[]{4.22f, 3.56f, 5.16f};
+        constexpr float duration[]{.12f, .077f, .18f};
+        constexpr float sustained[]{.71f, .54f, .63f};
+        constexpr float initial[]{4.22f, 9.f, 5.16f};
         const float contactTime = duration[family] + .16f * attack;
         const float bite = 1.f - smoothstep(age / contactTime);
         const float change = 1.15f * join + .41f * retakes;
         const float chiff = initial[family] * (bite + change + .31f * release) * (.26f + .83f * velocity);
         const float startWeight = .12f + .88f * smoothstep(.13f + held / (.022f + .37f * attack));
-        const float noiseLevel = density * p.air * startWeight * smoothstep(held * 240.f) *
+        const float flow = family == Brass ? startWeight + .39f * (1.f - startWeight) : startWeight;
+        const float noiseLevel = density * p.air * flow * smoothstep(held * 240.f) *
                                  (1.f - .78f * release);
         const float gust = sustained[family] * (1.f + .34f * motion) + .58f * chiff;
         // Some air always passes through the singer's open vocal tract.
         air.aim(noiseLevel * (family == Choir ? .32f * gust + 1.09f : gust));
         // A broad resonance outside the pitched path keeps the sound
         // of the contact present even during a quiet, dark opening.
-        constexpr float center[]{3040.f, 1310.f, 2080.f};
-        constexpr float width[]{1770.f, 1050.f, 2200.f};
+        constexpr float center[]{3040.f, 2230.f, 2080.f};
+        constexpr float width[]{1770.f, 1630.f, 2200.f};
         contact.tune(0, center[family] * (.78f + .46f * pressure + .12f * motion),
                      width[family], noiseLevel * (chiff + sustained[family]), period, first);
         pickup.aim(.2f * p.motion * smoothstep(held / .04f));

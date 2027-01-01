@@ -251,6 +251,36 @@ Audio gesture(Ensemble& synth, int block) {
     return a;
 }
 
+// With the air layer off, check that a hard tongue still excites
+// upper partials and then resolves to a steadier, rounder tone.
+void brassAttack() {
+    Ensemble synth;
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        synth.prepare(rate);
+        auto e = only(1);
+        e.spread = e.vibrato = 0;
+        e.attack = .045f;
+        Performance p;
+        p.air = p.motion = 0;
+        p.dynamics = .52f;
+        p.timbre = .45f;
+        synth.noteOn(1, 200, .93f, 716);
+        const auto note = render(synth, p, e, rate / 3);
+        auto upper = [&](int from) {
+            const int length = rate / 50;
+            double energy = 0;
+            for (int t = from; t < from + length; ++t) {
+                const double d = note.l[t] - note.l[t - 1];
+                energy += d * d;
+            }
+            return std::sqrt(energy / length) / note.rms(from, length);
+        };
+        const auto accent = upper(rate / 100);
+        const auto ring = upper(rate / 5);
+        check(accent > 2 * ring && accent < 3 * ring, "tongued brass rounds into the held note");
+    }
+}
+
 // Join two held pitches without restarting the attack. A large
 // interval should briefly interrupt pressure, then settle in tune.
 void slurs() {
@@ -314,6 +344,7 @@ int main() {
     registration();
     performance();
     articulation();
+    brassAttack();
     slurs();
     stress();
     std::printf("Ensemble: %d passed, %d failed\n", checks - failures, failures);
