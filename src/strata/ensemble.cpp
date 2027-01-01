@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 
 namespace strata {
 namespace {
@@ -53,52 +54,100 @@ using Cycle = std::array<float, points + 1>;
 using Spectrum = std::array<Cycle, bands>;
 
 constexpr int calibrationHarmonics = 16;
-using Desks = std::array<Spectrum, playerCount>;
+// A pair of band-limited waveforms per seat. Interpolating their difference
+// during a gesture allows bow contact, lip pressure or vocal effort to
+// change the relative phase and strength of partials within one note.
+struct Source {
+    Spectrum relaxed{}, difference{};
+};
+using Desks = std::array<Source, playerCount>;
+using Phasor = std::complex<double>;
+
+Phasor rotation(double angle) {
+    return {std::cos(angle), std::sin(angle)};
+}
+
+// Fourier coefficient of the derivative of a Rosenberg glottal pulse.
+// Flow rises on a raised cosine and closes on a quarter cosine. Integrate
+// the two derivative segments analytically to avoid sampling the closure.
+Phasor glottis(int h, double rise, double fall) {
+    auto integral = [](double cycles) {
+        const double x = proto::kPi * cycles;
+        return std::abs(x) < 1.e-10 ? Phasor{1., 0.} : rotation(-x) * (std::sin(x) / x);
+    };
+    auto segment = [&](double length, double cycles) {
+        return (integral(h * length - cycles) - integral(h * length + cycles)) *
+               Phasor{0., -.25 * proto::kPi};
+    };
+    return segment(rise, .5) - rotation(-proto::kTwoPi * h * rise) * segment(fall, .25);
+}
+
+// Shapes before normalization. x identifies a player's instrument or voice.
+Phasor partial(Family family, double x, int h, bool firm) {
+    if (family == Strings) {
+        // Changing distance from the bridge moves the bow-position comb.
+        const double point = (firm ? .076 : .143) + .021 * x;
+        const double edge = proto::kTwoPi * point * h;
+        const double surface = 1. - .31 * std::cos(edge) + .19 * std::sin((2.36 - .45 * x) * h);
+        const double slope = (firm ? .69 : .99) + .055 * x;
+        return rotation(.38 * std::sin(edge) + .31 * std::sin((1.77 + .38 * x) * h)) *
+               (surface / std::pow(h, slope));
+    }
+    if (family == Brass) {
+        // The reflected pulse reinforces even harmonics. At higher
+        // pressure its leading edge steepens and more buzz comes through.
+        const double width = (firm ? .41 : .34) + .038 * x;
+        const double pulse = proto::kTwoPi * h * width;
+        const double amplitude = (1. + .24 * std::cos(pulse)) * (h % 2 ? .94 : 1.09);
+        const double slope = (firm ? .54 : .96) - .048 * x;
+        const double skew = (.034 + .02 * x) * h * h * (firm ? .75 : 1.23);
+        return rotation(.18 * std::sin(pulse) + skew) * (amplitude / std::pow(h, slope));
+    }
+    const double fall = (firm ? .095 : .196) + .022 * x;
+    const double rise = (firm ? .381 : .474) - .034 * x;
+    return glottis(h, rise, fall) / (1. + std::pow(h * (firm ? .008 : .019), 2.));
+}
+
 struct Exciters {
     std::array<float, calibrationHarmonics> glottalPower{};
     std::array<Desks, SectionCount> data{};
 
     Exciters() {
         constexpr int maxHarmonic = 1 << (bands - 1);
-        for (int h = 1; h <= maxHarmonic; ++h) {
-            // A fixed identity travels with each seat. Change bow contact,
-            // reflected lip pressure and the open fraction of the glottis.
-            // Keep the principal's spectrum as the calibration reference.
-            constexpr double contact[]{0., -.71, .45, -.36, .83, .15, -.18};
-            for (int desk = 0; desk < playerCount; ++desk) {
-                const double x = contact[desk];
-                const double bow = (.83 + .34 * x) * h;
-                const double pulse = (2.65 + .61 * x) * h;
-                const double amplitude[SectionCount]{
-                    (1. - .39 * std::cos(bow) + .23 * std::sin((2.36 - .45*x) * h)) /
-                        std::pow(h, .69 + .055*x),
-                    (h % 2 == 0 ? 1.12 + .16*x : .94 - .09*x) / std::pow(h, .68 - .048*x),
-                    (1. - .21 * std::cos(pulse)) / std::pow(h, 1.01 + .08*x)};
-                if (h <= calibrationHarmonics)
-                    glottalPower[h - 1] += static_cast<float>(amplitude[Choir] * amplitude[Choir] /
-                                                            playerCount);
-                const double phase[SectionCount]{
-                    .31 * std::sin((1.77 + .38*x) * h),
-                    1.1 + .21 * std::sin(.69 * h) + (.047 + .026*x) * h * h,
-                    .52 * std::sin(pulse)};
-                const double w = proto::kTwoPi * h / points;
-                const double c = std::cos(w), s = std::sin(w);
-                for (int family = 0; family < SectionCount; ++family) {
-                    Cycle partial;
-                    double real = amplitude[family] * std::cos(phase[family]);
-                    double y = amplitude[family] * std::sin(phase[family]);
+        constexpr double contact[]{0., -.71, .45, -.36, .83, .15, -.18};
+        for (int desk = 0; desk < playerCount; ++desk) {
+            const double x = contact[desk];
+            for (int f = 0; f < SectionCount; ++f) {
+                const auto family = static_cast<Family>(f);
+                auto& source = data[f][desk];
+                const Phasor relaxed = partial(family, x, 1, false);
+                const Phasor firm = partial(family, x, 1, true);
+                for (int h = 1; h <= maxHarmonic; ++h) {
+                    // Align the two fundamentals. The shared first table
+                    // can also carry the principal's balance correction.
+                    const Phasor a = partial(family, x, h, false) / relaxed;
+                    const Phasor b = partial(family, x, h, true) / firm;
+                    if (f == Choir && h <= calibrationHarmonics)
+                        glottalPower[h - 1] += static_cast<float>(std::norm(.5 * (a + b)) / playerCount);
+                    const Phasor step = rotation(proto::kTwoPi * h / points);
+                    Phasor position{1., 0.};
+                    Cycle base, delta;
                     for (int i = 0; i < points; ++i) {
-                        partial[i] = static_cast<float>(y);
-                        const double next = c * real - s * y;
-                        y = s * real + c * y;
-                        real = next;
+                        base[i] = static_cast<float>((position * a).imag());
+                        delta[i] = static_cast<float>((position * (b - a)).imag());
+                        position *= step;
                     }
-                    for (int b = 0; b < bands; ++b) {
-                        if (h > (1 << b)) continue;
-                        const float gain = square(1.f - square(float(h - 1) / (1 << b)));
-                        auto& table = data[family][desk][b];
-                        for (int i = 0; i < points; ++i) table[i] += gain * partial[i];
-                        table[points] = table[0];
+                    for (int band = 0; band < bands; ++band) {
+                        if (h > (1 << band)) continue;
+                        const float gain = square(1.f - square(float(h - 1) / (1 << band)));
+                        auto& lo = source.relaxed[band];
+                        auto& diff = source.difference[band];
+                        for (int i = 0; i < points; ++i) {
+                            lo[i] += gain * base[i];
+                            diff[i] += gain * delta[i];
+                        }
+                        lo[points] = lo[0];
+                        diff[points] = diff[0];
                     }
                 }
             }
@@ -229,7 +278,7 @@ struct Force {
 
 struct Player {
     uint32_t phase = 0;
-    Ramp rate, amplitude, color, rootMix;
+    Ramp rate, amplitude, color, rootMix, effort;
     float panL = 0, panR = 0;
     float vibrato = 0, drift = 0, bow = 0;
     float variation = 0, delay = 0;
@@ -288,23 +337,32 @@ struct Player {
         const float v = advanceLfo(vibrato, dt * (5.35f + .81f * variation + .14f * u + .4f * force));
         const float change = advanceLfo(bow, dt * (6.8f - variation + u));
         const float t = unit((held / attack - delay * .30f * p.spread) / (1.f + variation * .14f));
-        const float onset = family == Choir ? smoothstep(t) : t * (2.f - t);
+        const float onset = family == Choir ? smoothstep(t) :
+                            family == Strings ? t * (2.f - t) :
+                            smoothstep(1.14f * t) * (1.f + .125f * velocity * (1.f - t));
         constexpr float settle[]{.107f, .059f, .148f};
         const float accent = 1.f - smoothstep(age / (settle[family] * (1.f + .3f * variation)));
-        const float extent = family == Brass ? .62f : 1.f;
+        const float extent = family == Brass ? .75f : 1.10f;
         constexpr float seats[]{0.f, -1.f, 1.f, -.56f, .56f, .25f, -.25f};
         const float driftCents = (13.f * seats[index] + (1.f + 5.f * p.motion) * u +
                                   3.f * force * p.motion) * p.spread;
         const float vibratoCents = p.vibrato * smoothstep((age - .04f) * 4.f) *
                                    (21.f + 3.f * u + 4.f * force) * v;
         // A tongue settles from above, a bow/singer takes up pitch from below.
-        const float scoop = family == Brass ? 17.f + 36.f * velocity : -11.f;
-        const float cents = extent * (driftCents + vibratoCents) + (scoop + 9.f * variation) * accent;
+        const float scoop = family == Brass ? 18.f + 43.f * velocity :
+                            family == Strings ? -16.f : -32.f;
+        const float cents = extent * (driftCents + vibratoCents) +
+                            (scoop + 15.f * variation) * accent - release * (4.f + 7.f * variation);
         timeToChange -= dt;
         if (timeToChange < 0.f)
             timeToChange += (1.4f + 2.2f * pressure.rng.unipolar()) * (family == Strings ? 1.f : 2.f);
         const float retake = p.motion * smoothstep(1.f - std::abs(2.f * timeToChange / duration - 1.f));
         const float trem = smoothstep((p.motion - .68f) / .32f);
+        const float energy = .43f * p.timbre + .37f * p.dynamics + .2f * velocity;
+        const float accentColor = (family == Choir ? .12f : .25f) * accent * velocity;
+        const float drive = 1.35f * energy - .24f + accentColor + .08f * variation;
+        const float gesture = p.motion * (.13f * force + .09f * u) - .28f * retake;
+        effort.aim(smoothstep(drive + gesture - .24f * join - .22f * release), start);
         rootMix.aim(fundamental - 1.f, start);
         float gain = level * onset;
         gain *= 1.f + p.motion * (.095f * u + .105f * force) + .05f * variation;
@@ -319,14 +377,15 @@ struct Player {
         return retake;
     }
 
-    Stereo tick(const Cycle& low, const Cycle& high, float mix, const Cycle& root) {
-        const float lo = lookup(low, phase);
-        const float hi = lookup(high, phase);
-        // Table zero contains only this player's fundamental, in phase
-        // with the same component in every band-limited table.
-        const float correction = rootMix.next() * lookup(root, phase);
+    Stereo tick(const Source& table, int band, float mix) {
+        auto sample = [&](const Spectrum& spectrum) {
+            const float lo = lookup(spectrum[band], phase);
+            return lo + mix * (lookup(spectrum[band + 1], phase) - lo);
+        };
+        const float correction = rootMix.next() * lookup(table.relaxed[0], phase);
+        const float wave = sample(table.relaxed) + effort.next() * sample(table.difference);
         phase += static_cast<uint32_t>(rate.next());
-        const float raw = (lo + mix * (hi - lo) + correction) * amplitude.next();
+        const float raw = (wave + correction) * amplitude.next();
         const float error = raw - y;
         const float bp = a * x + b * error;
         y += 2.f * (b * x + c * error);
@@ -340,7 +399,10 @@ struct Section {
     std::array<Player, playerCount> players{};
     std::array<Resonator, 5> body{};
     Ramp aperture;
-    Ramp gain, direct, air;
+    Ramp gain, direct, air, pickup;
+    Resonator contact;
+    Force breath;
+    float direction = 0.f;
     proto::SplitMix64 noise{};
     Stereo noiseLow, noiseHigh;
     bool active = false;
@@ -354,9 +416,11 @@ struct Section {
             players[i].phrase(i, key, pitchSeed);
         }
         noise = proto::SplitMix64(proto::mixSeed(noise.next(), pitchSeed));
+        breath.rng = proto::SplitMix64(noise.next());
+        direction = noise.unipolar();
     }
 
-    float tone(Family family, float hz, float pressure, float samplingPeriod,
+    float tone(Family family, float hz, float pressure, float samplingPeriod, float drift,
               const Controls& p, float opening, bool first) {
         const float reg = unit((hz - 100.f) / 380.f);
         const float bodyScale = .72f + .56f * p.weight;
@@ -392,12 +456,12 @@ struct Section {
                 {337,  823, 2190, 2850, 3470},
                 {508,  914, 2400, 2900, 3560},
                 {774, 1210, 2630, 3110, 3890}};
-            const float v = 3.f * p.vowel * (.58f + .42f * opening);
+            const float v = 3.f * unit(p.vowel * (.36f + .64f * opening) + .115f * drift);
             const int index = std::min(2, static_cast<int>(v));
             auto formant = [&](int i) {
                 const float a = vowels[index][i];
                 const float b = vowels[index + 1][i];
-                return (a + (b - a) * (v - index)) * (1.f + .14f * reg);
+                return (a + (b - a) * (v - index)) * (1.f + .14f * reg + .031f * drift);
             };
             const float open = .18f + .82f * smoothstep(v);
             constexpr float directGain = .22f;
@@ -433,11 +497,14 @@ struct Section {
         const float release = smoothstep((age - held) * 7.f);
         const float accent = 1.f - smoothstep(age * (family == Brass ? 12.f : 6.f));
         const float envelope = unit(held / attack);
-        const float pressure = unit(.38f * p.timbre + .43f * p.dynamics + .19f * velocity +
+        const float dt = static_cast<float>(secondsPerSample * controlFrames);
+        const float crowd = breath.next(dt, family == Strings ? 3.5f : 2.4f);
+        const float arc = advanceLfo(direction, dt * (.39f + .10f * crowd));
+        const float motion = p.motion * (.69f * crowd + .31f * arc);
+        const float pressure = unit(.114f * motion + .38f * p.timbre + .43f * p.dynamics + .19f * velocity +
                                     .26f * velocity * accent - .14f * (1.f - envelope) -
                                     .32f * release + .085f * join);
         const float period = static_cast<float>(secondsPerSample);
-        const float dt = period * controlFrames;
         // Very large bends must fade out beyond the passband instead of
         // wrapping the phase increment or sticking at the last usable pitch.
         const float audibility = 1.f - smoothstep((hz * period - .37f) / .035f);
@@ -456,16 +523,32 @@ struct Section {
         for (int i = 0; i < playerCount; ++i)
             retakes += players[i].update(family, i, dt, step, held, age, attack, velocity, p, join,
                                          release, first, i ? section : principal, i ? support : lead);
-        const float open = smoothstep(held / (1.4f * attack)) * (1.f - .4f * release - .16f * join);
-        const float trim = tone(family, hz, pressure, period, p, open, first);
-        constexpr float calibration[]{.037f, .039f, .036f};
+        const float opening = family == Choir ? .098f + 1.53f * attack : 1.4f * attack;
+        const float open = smoothstep(held / opening) * (1.f - .48f * release - .27f * join);
+        const float trim = tone(family, hz, pressure, period, motion, p, open, first);
+        constexpr float calibration[]{.037f, .032f, .0348f};
         const float dynamicGain = .22f + (1.82f - .58f * p.dynamics) * p.dynamics;
         gain.aim(calibration[family] * p.level[family] * dynamicGain * velocity * trim * audibility);
         const float density = static_cast<float>(std::sqrt(1. / (48000. * secondsPerSample)));
-        const float breath = (family == Strings ? .14f : .074f) * p.air;
-        const float chiff = (family == Choir ? .18f : .53f) * accent * velocity;
-        air.aim(density * smoothstep(held * 240.f) * (breath * (1.f + .65f * retakes + .6f * join)
-                                        + chiff * p.air) * (1.f - .9f * release));
+        // A change of bow, a tongue on the mouthpiece and an aspirated
+        // vowel have distinct durations. Keep a little of the gesture on
+        // a slur, while avoiding a complete restart of the noise envelope.
+        constexpr float duration[]{.085f, .036f, .14f};
+        constexpr float sustained[]{.273f, .116f, .19f};
+        constexpr float initial[]{1.37f, 1.94f, 1.14f};
+        const float contactTime = duration[family] + .16f * attack;
+        const float bite = 1.f - smoothstep(age / contactTime);
+        const float change = .54f * join + .32f * retakes;
+        const float chiff = initial[family] * (bite + change) * (.26f + .83f * velocity);
+        const float noiseLevel = density * p.air * smoothstep(held * 240.f) * (1.f - .94f * release);
+        air.aim(noiseLevel * (sustained[family] * (1.f + .34f * motion) + .58f * chiff));
+        // A broad resonance outside the pitched path keeps the sound
+        // of the contact present even during a quiet, dark opening.
+        constexpr float center[]{2760.f, 890.f, 1750.f};
+        constexpr float width[]{1770.f, 1050.f, 2200.f};
+        contact.tune(center[family] * (.78f + .46f * pressure + .12f * motion),
+                     width[family], noiseLevel * (chiff + sustained[family]), period, first);
+        pickup.aim(.2f * p.motion * smoothstep(held / .04f));
     }
 
     Stereo tick(float low, float high, const Desks& tables) {
@@ -474,14 +557,17 @@ struct Section {
         const float mix = level - band;
         Stereo source;
         for (int i = 0; i < playerCount; ++i)
-            source = source + players[i].tick(tables[i][band], tables[i][band + 1], mix, tables[i][0]);
+            source = source + players[i].tick(tables[i], band, mix);
         const Stereo raw{noise.bipolar(), noise.bipolar()};
         noiseLow = noiseLow + (raw - noiseLow) * low;
         noiseHigh = noiseHigh + (raw - noiseHigh) * high;
+        const Stereo surface = contact.tick(raw);
         source = source + (noiseHigh - noiseLow) * air.next();
         Stereo sum = source * direct.next();
         for (auto& mode : body) sum = sum + mode.tick(source);
-        return sum * gain.next();
+        const float diffuse = pickup.next();
+        const Stereo airReturn{surface.l - diffuse * surface.r, surface.r - diffuse * surface.l};
+        return (sum + airReturn) * gain.next();
     }
 };
 
