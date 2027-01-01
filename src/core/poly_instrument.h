@@ -135,6 +135,15 @@ public:
         }
     }
 
+    // Channel-aware hosts may bend one of several overlapping unisons.
+    void setPitchRatioForNote(uint64_t noteId, double pitchRatio) {
+        for (auto& voice : voices_) {
+            if (voice.isActive() && !voice.isReleasing() && voice.noteId() == noteId) {
+                voice.setPitchRatio(pitchRatio);
+            }
+        }
+    }
+
     // Fades every active voice and ghost out over fadeSamples through the
     // voice's raised-cosine fade path. Returns how many were faded. This is the
     // fade-based mute primitive used by the transitions probe.

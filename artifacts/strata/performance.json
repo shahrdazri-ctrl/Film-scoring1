@@ -1,0 +1,159 @@
+{
+  "build": "0.2.0, Release x86-64, GCC 14, default portable compiler flags",
+  "environment": "Linux shared VM on AMD EPYC 9V74",
+  "method": "Unpaced single-threaded offline render, 48 kHz. No device or DAW. Thread time uses CLOCK_THREAD_CPUTIME_ID. Durations in ms. The timing includes events and synthesis. new_calls counts tracked C++ allocations.",
+  "runs": [
+    {
+      "rate": 48000,
+      "block": 128,
+      "serial_offline": [
+        {
+          "active": false,
+          "instances": 1,
+          "buffers": 22500,
+          "budget_ms": 2.6667,
+          "mean_budget_percent": 0.002,
+          "p50_ms": 3e-05,
+          "p99_ms": 5e-05,
+          "max_ms": 0.20948,
+          "over_budget": 0,
+          "new_calls": 0,
+          "thread_budget_percent": 0.008,
+          "thread_p99_ms": 0.00026,
+          "thread_max_ms": 0.21016,
+          "thread_over_budget": 0
+        },
+        {
+          "active": true,
+          "instances": 1,
+          "buffers": 22500,
+          "budget_ms": 2.6667,
+          "mean_budget_percent": 2.562,
+          "p50_ms": 0.05794,
+          "p99_ms": 0.24641,
+          "max_ms": 31.19409,
+          "over_budget": 2,
+          "new_calls": 0,
+          "thread_budget_percent": 2.538,
+          "thread_p99_ms": 0.23493,
+          "thread_max_ms": 17.84037,
+          "thread_over_budget": 2
+        }
+      ]
+    },
+    {
+      "rate": 48000,
+      "block": 256,
+      "serial_offline": [
+        {
+          "active": false,
+          "instances": 13,
+          "buffers": 5625,
+          "budget_ms": 5.3333,
+          "mean_budget_percent": 0.008,
+          "p50_ms": 0.00036,
+          "p99_ms": 0.00058,
+          "max_ms": 0.09392,
+          "over_budget": 0,
+          "new_calls": 0,
+          "thread_budget_percent": 0.011,
+          "thread_p99_ms": 0.00082,
+          "thread_max_ms": 0.09444,
+          "thread_over_budget": 0
+        },
+        {
+          "active": true,
+          "instances": 13,
+          "buffers": 5625,
+          "budget_ms": 5.3333,
+          "mean_budget_percent": 44.157,
+          "p50_ms": 2.12318,
+          "p99_ms": 5.33066,
+          "max_ms": 99.46028,
+          "over_budget": 57,
+          "new_calls": 0,
+          "thread_budget_percent": 44.02,
+          "thread_p99_ms": 5.28831,
+          "thread_max_ms": 94.23653,
+          "thread_over_budget": 56
+        }
+      ]
+    },
+    {
+      "rate": 48000,
+      "block": 512,
+      "serial_offline": [
+        {
+          "active": false,
+          "instances": 13,
+          "buffers": 2812,
+          "budget_ms": 10.6667,
+          "mean_budget_percent": 0.006,
+          "p50_ms": 0.00061,
+          "p99_ms": 0.00085,
+          "max_ms": 0.01229,
+          "over_budget": 0,
+          "new_calls": 0,
+          "thread_budget_percent": 0.007,
+          "thread_p99_ms": 0.00113,
+          "thread_max_ms": 0.02022,
+          "thread_over_budget": 0
+        },
+        {
+          "active": true,
+          "instances": 13,
+          "buffers": 2812,
+          "budget_ms": 10.6667,
+          "mean_budget_percent": 43.665,
+          "p50_ms": 4.26583,
+          "p99_ms": 8.29986,
+          "max_ms": 168.98538,
+          "over_budget": 16,
+          "new_calls": 0,
+          "thread_budget_percent": 43.509,
+          "thread_p99_ms": 8.13481,
+          "thread_max_ms": 158.74031,
+          "thread_over_budget": 15
+        }
+      ]
+    },
+    {
+      "rate": 48000,
+      "block": 512,
+      "serial_offline": [
+        {
+          "active": false,
+          "instances": 20,
+          "buffers": 2812,
+          "budget_ms": 10.6667,
+          "mean_budget_percent": 0.009,
+          "p50_ms": 0.00097,
+          "p99_ms": 0.00098,
+          "max_ms": 0.01433,
+          "over_budget": 0,
+          "new_calls": 0,
+          "thread_budget_percent": 0.011,
+          "thread_p99_ms": 0.00114,
+          "thread_max_ms": 0.0219,
+          "thread_over_budget": 0
+        },
+        {
+          "active": true,
+          "instances": 20,
+          "buffers": 2812,
+          "budget_ms": 10.6667,
+          "mean_budget_percent": 69.562,
+          "p50_ms": 7.16031,
+          "p99_ms": 11.53368,
+          "max_ms": 80.69698,
+          "over_budget": 51,
+          "new_calls": 0,
+          "thread_budget_percent": 69.522,
+          "thread_p99_ms": 11.29223,
+          "thread_max_ms": 80.69884,
+          "thread_over_budget": 48
+        }
+      ]
+    }
+  ]
+}

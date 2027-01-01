@@ -1,0 +1,97 @@
+NRPN page,NRPN index,VST3 ID,Patch key,Section,Control,Default,Options,Description
+83,0,1000,Dynamics,Play,Dynamics,0.5,,Bow or breath intensity and acoustic touch. MIDI modulation wheel.
+83,1,1001,Timbre,Play,Timbre,0.5,,Move from soft and veiled to bright and focused.
+83,2,1002,Air,Play,Air,0.5,,"Bring out bow friction, breath, attack detail and high frequencies."
+83,3,1003,Motion,Play,Motion,0.5,,Animate the section and oscillators. High values introduce tremolo.
+83,4,1004,Space,Play,Space,0.5,,"Scale echo and reverb together. Zero for close, dry sound."
+83,5,1005,Width,Play,Width,0.5,,"Stereo image above the bass region. Centre is natural, left is mono."
+83,6,1006,Weight,Play,Weight,0.5,,"Reinforce lower harmonics, warmth and low end."
+83,7,1007,Expression,Output,Expression,1,,Independent pre-effects performance level. MIDI CC11.
+83,8,1008,Master,Output,Level,0.649999976,,Output trim before the safety limiter. Zero mutes the output.
+83,9,1009,Piano,Mix,Felt piano,0.699999988,,"Hammer, soundboard and pedal-driven sympathetic strings."
+83,10,1010,Mallet,Mix,Mallet,0,,Tuned struck bar with a variable contact point.
+83,11,1011,Drum,Mix,Membrane,0,,Pitching drum head and resonant shell.
+83,12,1012,Pluck,Mix,Pluck,0,,Waveguide string with an adjustable pick.
+83,13,1013,Section,Mix,Ensemble,0.219999999,,"String, horn and vocal sections."
+83,14,1014,Synth,Mix,Kinetic,0,,"Hybrid oscillator, pulse and sweep engine."
+83,15,1015,Felt,Body,Felt,0.779999971,,Soften the piano hammer.
+83,16,1016,Sympathy,Body,Sympathy,0.550000012,,Coupling to the piano string bed under sustain.
+83,17,1017,Hardness,Body,Hardness,0.400000006,,Mallet contact hardness.
+83,18,1018,Strike,Body,Strike,0.5,,Move the mallet from the end toward the centre.
+83,19,1019,Drop,Body,Pitch drop,0.280000001,,Downward tension glide on the drum attack.
+83,20,1020,Shell,Body,Shell,0.479999989,,Drum cavity and low thump.
+83,21,1021,Pick,Body,Pick point,0.360000014,,Move the pick away from the bridge.
+83,22,1022,Damping,Body,Damping,0.600000024,,Damp upper partials of the plucked string.
+83,23,1023,Ring,Body,Ring,0.5,,Shared acoustic decay length.
+83,24,1024,Variation,Body,Variation,0.419999987,,Deterministic per-strike variation.
+83,25,1025,Strings,Ensemble,Strings,1,,Bowed section level.
+83,26,1026,Brass,Ensemble,Brass,0,,Brass section level.
+83,27,1027,Choir,Ensemble,Choir,0,,Wordless vowel level.
+83,28,1028,Bow,Ensemble,Attack,0.25,,"Section onset, short accent through slow bloom."
+83,29,1029,Tail,Ensemble,Release,0.400000006,,Section release after the key lifts.
+83,30,1030,Vibrato,Ensemble,Vibrato,0.349999994,,Natural pitch movement.
+83,31,1031,Spread,Ensemble,Spread,0.5,,Individual player tuning and dispersion.
+83,32,1032,Vowel,Ensemble,Vowel,0.5,,Vocal tract shape from closed hum through oo and oh to ah.
+83,33,1033,Edge,Kinetic,Edge,0.25,,Blend oscillator colour toward glassy phase modulation.
+83,34,1034,Unison,Kinetic,Unison,0.400000006,,Detune and spread oscillator voices.
+83,35,1035,Sub,Kinetic,Sub,0.300000012,,Add the lower octave.
+83,36,1036,Pulse,Kinetic,Pulse,0,,Depth of the tempo-synced gate.
+83,37,1037,Rate,Kinetic,Pulse rate,0.5,1 bar|1/2|1/4 dotted|1/4|1/8|1/8 triplet|1/16|1/16 triplet|1/32,Note length for each pulse in 4/4.
+83,38,1038,Sweep,Kinetic,Sweep,0.5,,"Impact at the left, sustained at centre and a riser at the right."
+83,39,1039,Length,Kinetic,Length,0.5,,Length of the pitch gesture in quarter notes.
+83,40,1040,Focus,Kinetic,Focus,0.200000003,,Per-voice filter resonance.
+83,41,1041,Rise,Kinetic,Attack,0.0500000007,,Oscillator fade-in time.
+83,42,1042,Fall,Kinetic,Release,0.349999994,,Oscillator release time.
+83,43,1043,Drive,Effects,Drive,0,,Harmonic saturation.
+83,44,1044,Cutoff,Effects,Cutoff,1,,Low-pass frequency. Fully open for transparency.
+83,45,1045,Resonance,Effects,Resonance,0,,Emphasize the cutoff frequency.
+83,46,1046,Echo,Effects,Echo,0,,Stereo delay return.
+83,47,1047,Division,Effects,Echo time,0.5,1/32|1/16 triplet|1/16|1/8 triplet|1/8|1/8 dotted|1/4|1/4 dotted|1/2,Echo spacing relative to tempo.
+83,48,1048,Feedback,Effects,Feedback,0.349999994,,Amount of delay returned into the next repeat.
+83,49,1049,Reverb,Effects,Reverb,0.25,,Diffuse stereo return.
+83,50,1050,Size,Effects,Size,0.600000024,,Scale the room geometry.
+83,51,1051,Decay,Effects,Decay,0.5,,Reverb tail length.
+83,52,1052,Absorb,Effects,Absorption,0.5,,Dampen high frequencies in the tail.
+83,53,1053,Predelay,Effects,Pre-delay,0.25,,Gap between direct sound and room response.
+83,54,1054,Tuning,Setup,Tuning,0,Equal|Meantone|Five-limit just,"Equal temperament or historical tunings, anchored at A440."
+83,55,1055,Bend,Setup,Bend range,0,2 st|7 st|12 st|24 st|48 st,Channel pitch wheel range.
+83,56,1056,Curve,Setup,Velocity,0.5,,Compress or expand the response to playing velocity.
+83,57,1057,BodyOctave,Setup,Body octave,0.5,-2|-1|0|+1|+2,Transpose the acoustic instruments on the next note.
+83,58,1058,SectionOctave,Setup,Ensemble octave,0.5,-2|-1|0|+1|+2,Transpose the section on the next note.
+83,59,1059,SynthOctave,Setup,Kinetic octave,0.5,-2|-1|0|+1|+2,Transpose the oscillators on the next note.
+83,60,1060,SourceA,Motion,Source A,0,Sine|Triangle|Saw|Hold|Steps|Pressure|Velocity|Wheel,First modulation source. Hold is a clocked random value.
+83,61,1061,TargetA,Motion,Target A,0,Cutoff|Dynamics|Timbre|Air|Motion|Space|Width|Weight|Vowel|Vibrato|Edge|Unison|Pulse|Drive|Echo|Reverb|Level|Pan|Grain mix|Scatter|Lookback,First modulation destination.
+83,62,1062,DepthA,Motion,Depth A,0.5,,Centre is off. Move left to invert.
+83,63,1063,SpeedA,Motion,Rate A,0.25,4 bars|2 bars|1 bar|1/2|1/4|1/8|1/8 triplet|1/16|1/32,"Cycle duration, or duration of a single step."
+83,64,1064,SourceB,Motion,Source B,0.714285731,Sine|Triangle|Saw|Hold|Steps|Pressure|Velocity|Wheel,Second modulation source.
+83,65,1065,TargetB,Motion,Target B,0.100000001,Cutoff|Dynamics|Timbre|Air|Motion|Space|Width|Weight|Vowel|Vibrato|Edge|Unison|Pulse|Drive|Echo|Reverb|Level|Pan|Grain mix|Scatter|Lookback,Second modulation destination.
+83,66,1066,DepthB,Motion,Depth B,0.600000024,,Centre is off. Move left to invert.
+83,67,1067,SpeedB,Motion,Rate B,0.5,4 bars|2 bars|1 bar|1/2|1/4|1/8|1/8 triplet|1/16|1/32,"Cycle duration, or duration of a single step."
+83,68,1068,Pan,Output,Pan,0.5,,Stereo balance before the room.
+83,69,1069,Step1,Steps,Step 1,1,,Bipolar modulation step. Centre is neutral.
+83,70,1070,Step2,Steps,Step 2,0.349999994,,Bipolar modulation step. Centre is neutral.
+83,71,1071,Step3,Steps,Step 3,0.649999976,,Bipolar modulation step. Centre is neutral.
+83,72,1072,Step4,Steps,Step 4,0.25,,Bipolar modulation step. Centre is neutral.
+83,73,1073,Step5,Steps,Step 5,0.800000012,,Bipolar modulation step. Centre is neutral.
+83,74,1074,Step6,Steps,Step 6,0.449999988,,Bipolar modulation step. Centre is neutral.
+83,75,1075,Step7,Steps,Step 7,0.550000012,,Bipolar modulation step. Centre is neutral.
+83,76,1076,Step8,Steps,Step 8,0.25,,Bipolar modulation step. Centre is neutral.
+83,77,1077,Step9,Steps,Step 9,0.899999976,,Bipolar modulation step. Centre is neutral.
+83,78,1078,Step10,Steps,Step 10,0.25,,Bipolar modulation step. Centre is neutral.
+83,79,1079,Step11,Steps,Step 11,0.600000024,,Bipolar modulation step. Centre is neutral.
+83,80,1080,Step12,Steps,Step 12,0.449999988,,Bipolar modulation step. Centre is neutral.
+83,81,1081,Step13,Steps,Step 13,0.75,,Bipolar modulation step. Centre is neutral.
+83,82,1082,Step14,Steps,Step 14,0.200000003,,Bipolar modulation step. Centre is neutral.
+83,83,1083,Step15,Steps,Step 15,0.550000012,,Bipolar modulation step. Centre is neutral.
+83,84,1084,Step16,Steps,Step 16,0.649999976,,Bipolar modulation step. Centre is neutral.
+83,85,1085,Legato,Setup,Legato,0,Off|Ensemble|Kinetic|Both,Link overlapping notes into one line per MIDI channel. Acoustic layers stay polyphonic.
+83,86,1086,Glide,Setup,Glide,0.239999995,,Time to connect two overlapping notes in legato mode.
+83,87,1087,Priority,Setup,Note priority,0,Last|High|Low,Choose which held key leads a legato line.
+83,88,1088,GrainMix,Grains,Grain mix,0,,Blend fragments of the live layers into the dry signal. At 100% hear grains only.
+83,89,1089,GrainLength,Grains,Grain length,0.550000012,,Short fragments give a mist. Long ones preserve a phrase.
+83,90,1090,Lookback,Grains,Lookback,0.119999997,,How far back into the layer mix each fragment can end.
+83,91,1091,Scatter,Grains,Scatter,0.379999995,,Randomly reach further back into the recent performance.
+83,92,1092,Interval,Grains,Interval,0.285714298,-12 st|-7 st|Unison|+5 st|+7 st|+12 st|Octaves|Fifths,Transpose each grain or alternate between complementary intervals.
+83,93,1093,Reverse,Grains,Reverse,0.319999993,,Probability of a fragment running backwards. At 100% every grain reverses.
+83,94,1094,Drift,Grains,Drift,0.400000006,,Independent detuning and stereo movement for each grain.
+83,95,1095,Freeze,Grains,Freeze,0,Live|Hold,"Keep the last chord in motion. Use Hold after playing, then Live to resume. MIDI CC69."

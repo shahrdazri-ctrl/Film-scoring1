@@ -1,0 +1,415 @@
+#include "strata/instrument.h"
+#include "strata/exchange.h"
+#include "core/alloc_tracker.h"
+
+#include <array>
+#include <cstdio>
+#include <limits>
+#include <vector>
+
+using namespace strata;
+using P = Param;
+namespace {
+int passed = 0, failed = 0;
+
+void check(bool ok, const char* name) {
+    if (ok)
+        ++passed;
+    else {
+        ++failed;
+        std::fprintf(stderr, "FAIL %s\n", name);
+    }
+}
+
+struct Audio {
+    std::vector<float> l, r;
+    explicit Audio(int size) : l(size), r(size) {}
+    float peak() const {
+        float peak = 0;
+        for (const auto* channel : {&l, &r})
+            for (float v : *channel) {
+                if (!std::isfinite(v))
+                    return std::numeric_limits<float>::infinity();
+                peak = std::max(peak, std::abs(v));
+            }
+        return peak;
+    }
+    double rms(int start = 0) const {
+        double energy = 0;
+        for (auto i = static_cast<size_t>(start); i < l.size(); ++i)
+            energy += l[i] * l[i] + r[i] * r[i];
+        return std::sqrt(energy / (2 * (l.size() - start)));
+    }
+    bool operator==(const Audio&) const = default;
+};
+
+Patch hybrid() {
+    Patch p;
+    for (P lane : {P::Piano, P::Mallet, P::Drum, P::Pluck, P::Section, P::Synth})
+        p[lane] = .55f;
+    p[P::Brass] = p[P::Choir] = .4f;
+    p[P::Echo] = .4f;
+    p[P::Drive] = .3f;
+    p[P::GrainMix] = .55f;
+    p[P::Interval] = 1.f;
+    p[P::DepthA] = .8f;
+    p[P::SourceA] = 4.f / 7;
+    p[P::SpeedA] = 1.f;
+    p[P::Cutoff] = .75f;
+    p[P::Pulse] = .55f;
+    return p;
+}
+
+Audio phrase(Instrument& inst, int block) {
+    Audio a(67200);
+    inst.setPatch(hybrid());
+    inst.setTempo(120);
+    inst.sync(-.5);
+    int pos = 0;
+    auto until = [&](int end) {
+        while (pos < end) {
+            int n = std::min(end - pos, block);
+            inst.render(a.l.data() + pos, a.r.data() + pos, n);
+            pos += n;
+        }
+    };
+    inst.noteOn(0, 48, .9f);
+    until(1875);
+    inst.cc(0, 64, 127);
+    inst.noteOn(1, 48, .6f);
+    inst.noteOn(2, 55, .7f);
+    until(5561);
+    inst.noteOff(0, 48);
+    inst.bend(1, .78f);
+    until(9973);
+    inst.cc(0, 1, 96);
+    inst.cc(0, 11, 80);
+    inst.cc(0, 74, 99);
+    inst.set(P::Tuning, .5f);
+    inst.pressure(.75f);
+    until(15800);
+    inst.noteOff(1, 48);
+    inst.noteOff(2, 55);
+    inst.cc(0, 64, 0);
+    until(23009);
+    inst.noteOn(0, 55, .8f);
+    until(33000);
+    inst.allNotesOff();
+    until(static_cast<int>(a.l.size()));
+    return a;
+}
+
+void menus() {
+    for (const auto& p : parameters) {
+        for (int i = 0; i <= p.steps() && p.steps() > 0; ++i)
+            check(!p.choice(i).empty(), "menu label");
+    }
+}
+
+void repeatability() {
+    Instrument inst;
+    inst.prepare(48000);
+    auto ref = phrase(inst, 128);
+    check(ref.rms() > .004 && ref.peak() < 1, "hybrid bounded and audible");
+    for (int block : {1, 17, 256, 2048}) {
+        inst.reset();
+        auto other = phrase(inst, block);
+        if (ref != other) {
+            auto i = std::mismatch(ref.l.begin(), ref.l.end(), other.l.begin()).first - ref.l.begin();
+            std::printf("First left mismatch at %td for block %d\n", i, block);
+        }
+        check(ref == other, "identical after reset and buffer splits");
+    }
+    inst.reset();
+    Audio quiet(9000);
+    inst.render(quiet.l.data(), quiet.r.data(), 9000);
+    check(quiet.peak() == 0, "reset clears tails and controllers");
+}
+
+void isolated() {
+    Instrument inst;
+    inst.prepare(48000);
+    Patch empty;
+    empty[P::Piano] = empty[P::Section] = empty[P::Space] = 0;
+    for (P id : {P::Piano, P::Mallet, P::Drum, P::Pluck, P::Section, P::Synth}) {
+        auto p = empty;
+        p[id] = 1;
+        p[P::Master] = .70710678f;
+        inst.reset();
+        inst.setPatch(p);
+        inst.noteOn(0, 55, .8f);
+        Audio a(48000);
+        inst.render(a.l.data(), a.r.data(), 48000);
+        std::printf("%-12s peak %6.2f  RMS %6.2f dBFS\n", info(id).name, 20 * std::log10(a.peak()),
+                    20 * std::log10(a.rms()));
+        check(a.rms() > .002 && a.peak() < 1, info(id).name);
+    }
+    inst.reset();
+    inst.setPatch(empty);
+    inst.noteOn(0, 55, .8f);
+    Audio quiet(4800);
+    inst.render(quiet.l.data(), quiet.r.data(), 4800);
+    check(quiet.peak() == 0, "all-off mixer is silent");
+}
+
+void controllers() {
+    Instrument inst;
+    inst.prepare(48000);
+    Patch p;
+    p[P::Piano] = p[P::Space] = 0;
+    p[P::Section] = .8f;
+    p[P::Tail] = 0;
+    inst.setPatch(p);
+    inst.noteOn(0, 55, .7f);
+    inst.noteOn(0, 55, .7f);
+    inst.noteOff(0, 55);
+    Audio audio(24000);
+    auto render = [&] {
+        inst.render(audio.l.data(), audio.r.data(), 24000);
+        return audio.rms(20000);
+    };
+    check(render() > .001, "one overlapping note still sounding");
+    inst.cc(0, 64, 127);
+    inst.noteOn(0, 55, 0);
+    check(render() > .001, "pedal sustains second note");
+    inst.cc(0, 64, 0);
+    check(render() < .00001, "pedal releases second note");
+    inst.cc(0, 1, 100);
+    inst.cc(0, 11, 45);
+    inst.cc(0, 74, 77);
+    check(inst.patch()[P::Dynamics] == 100 / 127.f && inst.patch()[P::Expression] == 45 / 127.f &&
+              inst.patch()[P::Timbre] == 77 / 127.f,
+          "independent performance controls");
+    inst.set(P::Tuning, .4f);
+    inst.set(P::Dynamics, INFINITY);
+    inst.set(P::Echo, -42.f);
+    inst.set(P::Master, 42.f);
+    check(inst.patch()[P::Dynamics] == .5f && inst.patch()[P::Echo] == 0 && inst.patch()[P::Master] == 1 &&
+              inst.patch()[P::Tuning] == .5f,
+          "parameter normalization");
+}
+
+// Measure actual output, not just internal voice IDs. This projection is
+// intentionally evaluated after the attack and glide have settled.
+double magnitude(const Audio& a, int hz) {
+    double sine = 0, cosine = 0;
+    for (int i = 12000; i < 24000; ++i) {
+        const double phase = (6.283185307179586 * i / 48000) * hz;
+        const double v = a.l[i] + a.r[i];
+        sine += v * std::sin(phase);
+        cosine += v * std::cos(phase);
+    }
+    return std::hypot(sine, cosine) / 12000.;
+}
+
+void legato() {
+    Patch p;
+    p[P::Section] = p[P::Piano] = p[P::Space] = p[P::Sub] = p[P::Unison] = p[P::Motion] = 0;
+    p[P::Synth] = p[P::Legato] = 1;
+    p[P::Glide] = .32f;
+    Instrument inst;
+    inst.prepare(48000);
+    inst.setPatch(p);
+    Audio audio(24000);
+    auto render = [&] { inst.render(audio.l.data(), audio.r.data(), 24000); };
+    inst.noteOn(0, 57, .95f, 3);
+    render();
+    const double original = magnitude(audio, 220);
+    check(original > .015, "legato fundamental");
+    inst.noteOn(0, 69, .015f, 4);
+    render();
+    check(magnitude(audio, 440) > .4 * original && magnitude(audio, 220) < .05 * original,
+          "last priority glides without a soft retrigger or double stop");
+    inst.set(P::Priority, 1);
+    render();
+    check(magnitude(audio, 220) > .4 * original, "low priority returns to held key");
+    inst.set(P::Priority, .5f);
+    render();
+    check(magnitude(audio, 220) < .05 * original, "high priority");
+    inst.cc(0, 64, 127);
+    inst.noteOff(0, 69, 4);
+    render();
+    check(magnitude(audio, 220) > .4 * original, "held key wins over pedal");
+    inst.noteOn(1, 69, .65f, 10);
+    render();
+    check(magnitude(audio, 220) > .4 * original && magnitude(audio, 440) > .25 * original,
+          "independent legato lines on two MIDI channels");
+    inst.allNotesOff();
+    render();
+    render();
+    render();
+    check(audio.rms(20000) < .00001, "legato panic releases both channels");
+
+    inst.reset();
+    inst.set(P::Legato, 0);
+    inst.noteOn(0, 57, .95f, 32);
+    inst.noteOn(0, 57, .01f, 33);
+    inst.noteOff(0, 57, 33);
+    render();
+    check(magnitude(audio, 220) > .8 * original, "release by ID preserves older unison");
+    inst.noteOff(0, 57, 32);
+    render();
+    render();
+    render();
+    check(audio.rms(20000) < .00001, "release by ID frees the remaining unison");
+}
+
+void exchange() {
+    for (const auto& item : factory()) {
+        const auto encoded = encodePatch(item.patch, item.name);
+        Patch roundtrip;
+        std::string name;
+        check(decodePatch(encoded, roundtrip, name) && roundtrip.values == item.patch.values &&
+                  name == item.name,
+              "versioned preset roundtrip");
+        const auto before = roundtrip;
+        check(!decodePatch(encoded.substr(0, encoded.size() / 2), roundtrip, name) &&
+                  before.values == roundtrip.values && name == item.name,
+              "atomic truncated patch rejection");
+    }
+    auto text = encodePatch(Patch{}, "One");
+    const auto at = text.find("Dynamics=");
+    for (auto row :
+         {"Dynamics=nan", "Dynamics=1e999", "Dynamics=-0.1", "Dynamics=1.01", "Unknown=.4", "Air=.3"}) {
+        auto invalid = text;
+        invalid.replace(at, text.find('\n', at) - at, row);
+        Patch p;
+        std::string name;
+        check(!decodePatch(invalid, p, name), "reject malformed or duplicate patch control");
+    }
+}
+
+void automation() {
+    Instrument a;
+    a.prepare(48000);
+    for (int i = 0; i < parameterCount; ++i) {
+        const int channel = i % 16;
+        const auto key = static_cast<P>(i);
+        const auto initial = a.patch()[key];
+        a.cc(channel, 99, 83);
+        a.cc(channel, 98, i);
+        a.cc((channel + 1) % 16, 6, 57);
+        a.cc(channel, 38, 60);
+        check(a.patch()[key] == initial, "isolated NRPN selection, LSB requires data entry");
+        a.cc(channel, 6, 48);
+        a.cc(channel, 38, 113);
+        Patch expected;
+        expected.set(key, 6257.f / 16383);
+        check(a.patch()[key] == expected[key], "high resolution edit");
+        a.cc(channel, 101, 0);
+        a.cc(channel, 6, 127);
+        check(a.patch()[key] == expected[key], "RPN cancels NRPN");
+    }
+    a.cc(0, 99, 83);
+    a.cc(0, 98, static_cast<int>(P::Lookback));
+    a.cc(0, 6, 45);
+    check(a.patch()[P::Lookback] == 45 / 127.f, "coarse data entry");
+    a.cc(0, 121, 0);
+    a.cc(0, 38, 1);
+    check(a.patch()[P::Lookback] == 45 / 127.f, "controller reset clears data entry");
+    a.cc(0, 7, 0);
+    a.setPatch(factory()[0].patch);
+    a.cc(0, 99, 83);
+    a.cc(0, 98, static_cast<int>(P::Master));
+    a.cc(0, 6, 127);
+    a.cc(0, 38, 127);
+    a.cc(0, 10, 64);
+    check(a.patch()[P::Master] == 1.f && a.patch()[P::Pan] == .5f,
+          "CC7 independent of master automation, exact CC10 centre");
+    Audio audio(4096);
+    a.noteOn(0, 60, .7f);
+    a.render(audio.l.data(), audio.r.data(), 4096);
+    check(audio.peak() == 0, "volume remains muted through patch recall and master automation");
+    a.cc(0, 7, 127);
+    a.render(audio.l.data(), audio.r.data(), 4096);
+    check(audio.peak() > .001f, "volume recovers without retrigger");
+}
+
+void dormancy() {
+    constexpr int rate = 32000;
+    Instrument a, b;
+    a.prepare(rate);
+    b.prepare(rate);
+    a.setTempo(120);
+    b.setTempo(120);
+    auto p = factory()[30].patch;
+    p[P::Echo] = p[P::Reverb] = 0;
+    p[P::Fall] = 0.f;
+    a.setPatch(p);
+    b.setPatch(p);
+    Audio rest(5 * rate + 3711);
+    check(a.idle(), "new instances skip silent work");
+    a.render(rest.l.data(), rest.r.data(), rest.l.size());
+    check(a.idle() && rest.peak() == 0, "silent preroll");
+    b.sync(2. * rest.l.size() / rate);
+    for (auto* inst : {&a, &b})
+        inst->noteOn(1, 55, .8f);
+    Audio x(14000), y(14000);
+    a.render(x.l.data(), x.r.data(), 14000);
+    b.render(y.l.data(), y.r.data(), 14000);
+    check(x == y && !a.idle() && x.peak() > .001f, "clock advances while silent");
+    a.noteOff(1, 55);
+    a.render(rest.l.data(), rest.r.data(), rest.l.size());
+    check(a.idle(), "released instance suspends after tails");
+    b.set(P::GrainMix, 1);
+    b.cc(1, 69, 127);
+    b.render(x.l.data(), x.r.data(), 14000);
+    b.allNotesOff();
+    b.render(rest.l.data(), rest.r.data(), rest.l.size());
+    check(!b.idle() && rest.rms(4 * rate) > .001, "held grains outlive note release");
+    b.cc(1, 69, 0);
+    b.render(rest.l.data(), rest.r.data(), rest.l.size());
+    b.render(rest.l.data(), rest.r.data(), rest.l.size());
+    check(b.idle() && rest.peak() == 0, "grain release permits suspension");
+}
+
+void stress(double rate) {
+    Instrument inst;
+    inst.prepare(rate);
+    auto p = hybrid();
+    Audio a(127);
+    bool safe = true;
+    proto::resetTrackedAllocations();
+    proto::setAllocationTracking(true);
+    inst.setPatch(p);
+    inst.cc(0, 64, 127);
+    for (int i = 0; i < 160; ++i) {
+        const int c = i % 16;
+        inst.noteOn(c, (37 * i) % 128, .98f);
+        inst.bend(c, i % 2 ? 1.f : -1.f);
+        if (i == 40)
+            inst.set(P::Legato, 1.f);
+        if (i == 90)
+            inst.set(P::Priority, .5f);
+        inst.set(P::Resonance, 1);
+        inst.set(P::Drive, (i % 32) / 31.f);
+        inst.set(P::Size, (i % 16) / 15.f);
+        inst.set(P::Sweep, (i % 25) / 24.f);
+        inst.set(P::Bend, 1.f);
+        inst.render(a.l.data(), a.r.data(), 127);
+        safe &= a.peak() < 1.f;
+    }
+    inst.allNotesOff();
+    inst.reset();
+    proto::setAllocationTracking(false);
+    check(safe, "stress finite and bounded");
+#ifndef FILM_PROTOTYPE_NO_ALLOC_HOOKS
+    check(proto::trackedAllocations() == 0, "no allocation during events, steals, controls, FX or reset");
+#endif
+}
+} // namespace
+
+int main() {
+    menus();
+    repeatability();
+    isolated();
+    controllers();
+    legato();
+    exchange();
+    automation();
+    dormancy();
+    stress(44100);
+    stress(96000);
+    std::printf("Strata: %d passed, %d failed\n", passed, failed);
+    return failed != 0;
+}
