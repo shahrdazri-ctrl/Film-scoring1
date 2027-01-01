@@ -53,7 +53,7 @@ class Friction {
                 m.ring = static_cast<float>(std::exp(-(1.75 + k * 1.3) / rate) / radius);
                 m.c = radius * std::cos(angle);
                 m.s = radius * std::sin(angle);
-                m.grain = .36 * std::sqrt(1. - radius * radius);
+                m.grain = .293 * std::sqrt(1. - radius * radius);
                 m.slip = 1.47 * (1. - radius);
                 m.gain = position / (k + 1) * std::clamp((.44 - f / rate) / .055, 0., 1.);
             }
@@ -76,7 +76,7 @@ class Friction {
             if (motion >= proto::kTwoPi) motion -= proto::kTwoPi;
             const float stroke = proto::sharedSineLookup(sine, motion);
             const float turn = 1.f - std::min(1.f, 14.f * stroke * stroke);
-            phase += step * (1. + .105 * drift + .00089 * stroke * pressure);
+            phase += step * (1. + .063 * drift + .00059 * stroke * pressure);
             if (phase >= proto::kTwoPi) phase -= proto::kTwoPi;
             const float x = proto::sharedSineLookup(sine, phase);
             const float force = contact * (1.f - .29f * turn + .067f * stroke);
@@ -124,8 +124,11 @@ public:
         v->strength = .081f + .105f * velocity;
         v->pan = .22f * std::tanh((key - 60) / 24.f);
         v->rng = proto::SplitMix64(seed ^ (uint64_t(key) << 32));
-        v->point = .13f + .047f * v->rng.bipolar();
-        v->phase = proto::kTwoPi * v->rng.unipolar();
+        v->point = .13f + .038f * v->rng.bipolar();
+        // Capture the first slip in the direction of the struck string.
+        // An arbitrary full-turn offset can cancel the hammer fundamental
+        // for most of a quiet attack. Keep a small variation in contact.
+        v->phase = .25 * proto::kPi + .21 * v->rng.bipolar();
         v->motion = proto::kTwoPi * v->rng.unipolar();
         v->speed = 1.83f + .52f * velocity + .43f * v->rng.bipolar();
         v->tune(hz, rate);
