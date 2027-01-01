@@ -2,6 +2,7 @@
 
 #include "core/body_resonator.h"
 #include "core/dsp_util.h"
+#include "core/impact.h"
 #include "core/poly_instrument.h"
 
 #include <algorithm>
@@ -11,6 +12,8 @@
 #include <vector>
 
 namespace proto {
+
+enum class PluckTouch { Finger, Nail, Muted };
 
 struct PluckedStringParams {
     float damping = 0.55f;      // 0 = bright/long highs, 1 = mellow/fast high decay
@@ -27,6 +30,7 @@ struct PluckedStringParams {
     double releaseSeconds = 0.035;
     float pickTransient = -1.f;  // negative links direct pick to loop excitation
     bool displacement = false; // launch a deflected string and a second polarization
+    PluckTouch touch = PluckTouch::Finger;
     uint64_t strikeSeed = 0; // zero uses the owning note ID
 };
 
@@ -169,7 +173,12 @@ private:
     int pitchGlideTotal_ = 1;
 
     // Driven wooden body resonances (main path only).
-    BodyResonator body_{};
+    using Plate = BodyResonatorT<8>;
+    Plate body_{};
+    Impact contactWaves_{};
+    float releaseState_ = 0, releaseRate_ = 0;
+    float muteDrive_ = 0;
+    uint64_t muteSeed_ = 0;
 
     // Direct pick/finger transient noise.
     bool pickNoiseActive_ = false;
@@ -207,7 +216,7 @@ private:
     std::array<Polarization, 3> cross_{};
     bool displacement_ = false;
     void tuneCross(double hz);
-    float radiation(float hp, float amount);
+    float radiation(float& main, float hp, float amount);
     float releaseGain_ = 1.0f;
     float releaseCoeff_ = 1.0f;
     float levelEstimate_ = 0.0f;

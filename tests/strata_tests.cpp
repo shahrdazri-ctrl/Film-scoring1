@@ -511,6 +511,44 @@ void registerDamping() {
     check(decay(76, true) < .2 * decay(76, false), "lower strings damp after lift");
 }
 
+void fingerContact() {
+    const int sr = 48000;
+    proto::PluckedStringVoice v;
+    v.prepare(sr);
+    auto play = [&](proto::PluckTouch touch, float contact, int block) {
+        proto::PluckedStringParams p;
+        p.displacement = true;
+        p.touch = touch;
+        p.pickTransient = contact;
+        p.pickNoiseMix = .07f;
+        p.stereoSpread = .43f;
+        p.releaseSeconds = .1;
+        v.start(1, 57, .75f, p);
+        Audio a(sr);
+        const int stop = sr / 2;
+        for (int i = 0; i < sr;) {
+            if (i == stop) v.release();
+            const int size = std::min(block, (i < stop ? stop : sr) - i);
+            v.addSamples(a.l.data() + i, a.r.data() + i, size);
+            i += size;
+        }
+        return a;
+    };
+    for (auto t : {proto::PluckTouch::Finger, proto::PluckTouch::Nail, proto::PluckTouch::Muted}) {
+        const auto a = play(t, .47f, sr);
+        const auto b = play(t, 0.f, 53);
+        check(a == play(t, .47f, 157), "pluck contact and mute are independent of host buffer size");
+        auto delta = [&](int start) {
+            double sum = 0;
+            for (int i = start; i < start + sr / 30; ++i)
+                sum += std::abs(a.l[i] - b.l[i]);
+            return sum;
+        };
+        check(delta(0) > .1 && delta(sr / 2) > .001, "string slip and return follow pick detail");
+        check(delta(sr / 3) < .0001, "pick detail does not change the sustained string");
+    }
+}
+
 void pluckRates() {
     // Resolve the 15th partial of a G3 pluck near 3 kHz, including its
     // small upward stretch. Project onto a Hann window after the glide.
@@ -806,6 +844,7 @@ int main() {
     sectionTakes();
     surfaceStrikes();
     pluckRates();
+    fingerContact();
     automation();
     dormancy();
     stress(44100);

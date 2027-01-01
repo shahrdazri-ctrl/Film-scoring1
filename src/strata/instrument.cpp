@@ -446,22 +446,28 @@ struct Instrument::State {
             p.strikeSeed = seed;
             p.pickTransient = unit(2.f * mod[P::PickClick] * (.16f + .55f * air));
             p.displacement = true;
+            p.touch = static_cast<proto::PluckTouch>(mod.index(P::Touch));
             p.bodyMix = .44f;
             p.pickNoiseMix = .045f + .065f * air;
             p.pickToneScale = 1.f + color;
             p.stereoSpread = .5f;
             p.decayScale = ring;
             p.releaseSeconds = .095 * ring;
-            if (mod.index(P::Touch) == 1) {
+            if (p.touch == proto::PluckTouch::Nail) {
                 p.pickWidth = .009;
                 p.pickToneScale *= 1.28f;
                 p.damping *= .76f;
-            } else if (mod.index(P::Touch) == 2) {
+            } else if (p.touch == proto::PluckTouch::Muted) {
                 p.damping = unit(p.damping + .34f);
                 p.decayScale *= .21f;
-                p.pickTransient *= .55f;
+                p.pickTransient *= .83f;
             }
-            pluck.noteOnWithParams(id, key, soft, ratio, proto::varyPluckedStringParams(p, var, seed, key));
+            auto varied = proto::varyPluckedStringParams(p, var, seed, key);
+            // Move the finger between repeats, never the body itself.
+            proto::SplitMix64 point(proto::mixSeed(n.take, 0x4265));
+            varied.pluckPosition = std::clamp(p.pluckPosition + .045f * var * point.bipolar(), .05f, .5f);
+            varied.bodyMix = p.bodyMix;
+            pluck.noteOnWithParams(id, key, soft, ratio, varied);
         }
     }
 

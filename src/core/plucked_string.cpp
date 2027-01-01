@@ -245,9 +245,12 @@ void PluckedStringVoice::tuneCross(double hz) {
     }
 }
 
-float PluckedStringVoice::radiation(float hp, float amount) {
+float PluckedStringVoice::radiation(float& main, float hp, float amount) {
     if (!displacement_) return hp * amount;
     const float polar = cross_[0].tick() + cross_[1].tick() + cross_[2].tick();
+    // Both planes radiate into the plate. The more weakly coupled
+    // string plane outlasts the first, including in a mono fold.
+    main += .29f * polar;
     return (polar + .11f * hp) * amount;
 }
 
@@ -263,14 +266,22 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     midi_ = std::clamp(midi, 0, 127);
     ageSamples_ = 0;
     releaseGain_ = 1.0f;
-    BodyResonanceSpec bodySpecs[4];
+    BodyResonanceSpec bodySpecs[8];
     const float bodyMix = std::isfinite(params.bodyMix) ? clampf(params.bodyMix, 0.0f, 1.0f) : 0.17f;
     const float bodyScale = std::isfinite(params.bodyScale) ? clampf(params.bodyScale, 0.25f, 4.0f) : 1.0f;
     for (int i = 0; i < 4; ++i) {
         bodySpecs[i] = kPluckBody[i];
         bodySpecs[i].gain *= bodyScale;
     }
-    body_.configure(bodySpecs, 4, bodyMix);
+    if (displacement_) {
+        // A small set of asymmetric plate and bridge resonances. Keep
+        // these fixed when the player bends or damps a string.
+        bodySpecs[4] = {296., 8.4, .43f * bodyScale};
+        bodySpecs[5] = {739., 11.7, .61f * bodyScale};
+        bodySpecs[6] = {1413., 8.9, .89f * bodyScale};
+        bodySpecs[7] = {2146., 7.3, 1.13f * bodyScale};
+    }
+    body_.configure(bodySpecs, displacement_ ? 8 : 4, bodyMix);
 
     const double sr = sampleRate_;
     const double baseHz = midiToHz(static_cast<double>(midi_));
@@ -302,6 +313,11 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     // Real string tension is slightly higher during the first cycles of a
     // plucked note: start a few cents sharp and settle to exact pitch in 40 ms.
     pitchGlideDrop_ = 0.003 + 0.008 * std::pow(vel, 1.5);
+    if (displacement_) {
+        const double pull = params.touch == PluckTouch::Muted ? 1.51 :
+                            params.touch == PluckTouch::Nail ? .78 : 1.;
+        pitchGlideDrop_ *= pull * clampd(std::sqrt(195. / f0), .43, 1.63);
+    }
     pitchGlideTotal_ = std::max(1, static_cast<int>(std::lround(0.050 * sr)));
     pitchGlideElapsed_ = 0;
     calibrateLoop(f0 * (1.0 + pitchGlideDrop_), d, t60_);
@@ -353,8 +369,11 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
         // sharper edge of a nail without overwhelming the first harmonic.
         const double force = clampd(.36 * vel + .20 * (1. - dampingParam_) +
                                      .22 * pickWidthTone * toneScale, .1, 1.);
-        const double height = out * (.232 + .038 * force);
-        const double width = std::min(.75 * pos, std::max(1. / period, pickWidth * 1.6));
+        const bool nail = params.touch == PluckTouch::Nail;
+        const bool muted = params.touch == PluckTouch::Muted;
+        const double height = out * (.229 + .038 * force);
+        const double pad = muted ? 3.1 : nail ? 1.32 : 2.13;
+        const double width = std::min(.75 * pos, std::max(1. / period, pickWidth * pad));
         auto shape = [&](double t) {
             t -= std::floor(t);
             const double x = t <= .5 ? 2. * t : 2. * (1. - t);
@@ -365,7 +384,8 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
             // Bridge force follows the slope at the termination. Mixing
             // slope with displacement makes a nail speak more sharply.
             const double slope = .5 - pos - .5 * clampd(d / width, -1., 1.);
-            const double edge = (.19 + 1.29*force*force) * (1. - .58*dampingParam_);
+            const double edge = (.10 + 1.37*force*force) * (1. - .58*dampingParam_) *
+                                (muted ? .57 : nail ? .99 : .70);
             return (t <= .5 ? y : -y) + edge * slope;
         };
         const double increment = (1. + pitchGlideDrop_) / period;
@@ -376,7 +396,9 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
                 height * shape((i-1+delayFrac_)*increment));
         prevApY_ = prevRaw_ = static_cast<float>(height * shape(-increment));
         dispersionState_ = prevRaw_ * (1.f - dispersion_);
-        excGain_ *= static_cast<float>(.08 + .30*force*force);
+        // The wire springs clear at a finite velocity. More of that
+        // impulse survives a hard nail than the yielding pad of a finger.
+        excGain_ *= static_cast<float>((.074 + .23*force*force) * (muted ? .61 : nail ? 1.24 : 1.));
         for (size_t i=0; i<cross_.size(); ++i) {
             auto& m = cross_[i];
             const double k = i+1.;
@@ -392,7 +414,33 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     const double transient = params.pickTransient >= 0 ? clampd(params.pickTransient, 0., 1.) : noiseMix;
     pickGain_ = static_cast<float>(out * (0.07 + 0.17 * vel) *
                                    (0.65 + 0.35 * (1.0 - dampingParam_)) * transient);
-    if (displacement_) pickGain_ *= static_cast<float>(std::sqrt(sr / 48000.));
+    contactWaves_.stop();
+    releaseState_ = muteDrive_ = 0;
+    if (displacement_) {
+        const bool nail = params.touch == PluckTouch::Nail;
+        const bool muted = params.touch == PluckTouch::Muted;
+        const double bite = nail ? 1. : muted ? .21 : .45;
+        const double wound = clampd((65. - midi_) / 31., 0., 1.);
+        const double drive = out * transient * (.61 + .63 * vel);
+        pickGain_ *= static_cast<float>((.45 + .66 * bite) * std::sqrt(sr / 48000.));
+        // The wire slips along the pad and finally clears the nail.
+        // The short, local string segment up to the player's hand moves
+        // with the pick position. The bridge and air modes do not.
+        const double segment = clampd(f0 / pos, 430., 3810.);
+        const float edge = static_cast<float>(bite * (.64 + .96 * vel));
+        const BodyResonanceSpec slip[]{
+            {186., 13., 1.07f}, {357., 18., 1.32f}, {694., 14., 1.28f},
+            {segment, 20., 1.12f}, {1.97 * segment, 15., 1.08f * edge},
+            {1725., 7., 1.35f}, {2870., 11., 1.24f * edge}, {4580., 8., 1.11f * edge}};
+        const auto seed = mixSeed(params.strikeSeed ? params.strikeSeed : noteId, midi_ + 0x7193);
+        const double width = (.00114 - .00065 * bite) * (1.26 - .55 * vel);
+        const double slipTime = .007 + .005 * wound + (muted ? .005 : 0.);
+        contactWaves_.strike(sr, slip, .13, width, slipTime,
+                             drive * (muted ? 3.43 : 1.36), drive * (1.78 + 1.2 * wound), seed);
+        muteDrive_ = static_cast<float>(drive * (muted ? .46 : .31));
+        muteSeed_ = mixSeed(seed, 0x778a);
+        releaseRate_ = static_cast<float>(1. - std::exp(-kTwoPi * (520. + .64 * f0) / sr));
+    }
     pickDecay_ = static_cast<float>(std::exp(-1.0 / ((0.0028 + 0.0010 * vel) * sr)));
     pickLp1_ = pickLp2_ = 0.0f;
     const double pickHighHz =
@@ -400,7 +448,9 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     const double pickLowHz = 450.0 + 700.0 * vel;
     pickA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * pickHighHz / sr));
     pickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * pickLowHz / sr));
-    pickAttackTotal_ = std::max(1, static_cast<int>(std::lround(0.00035 * sr)));
+    const double contactSeconds = displacement_ ? (.00154 - .00057 * vel) *
+        (params.touch == PluckTouch::Nail ? .55 : 1.) : .00035;
+    pickAttackTotal_ = std::max(1, static_cast<int>(std::lround(contactSeconds * sr)));
     pickAttackRemaining_ = pickAttackTotal_;
 
     const double spread = clampd(static_cast<double>(params.stereoSpread), 0.0, 1.0);
@@ -491,7 +541,18 @@ void PluckedStringVoice::startCleanPathProbe(double frequencyHz, double targetAm
 }
 
 void PluckedStringVoice::release() {
-    if (active_ && ghostFadeRemaining_ == 0) {
+    if (active_ && ghostFadeRemaining_ == 0 && !releasing_) {
+        // The returning pad absorbs short waves first. The contact it
+        // radiates falls with the string energy remaining at key-up.
+        if (displacement_ && muteDrive_ > 0 && !contactWaves_.active()) {
+            const BodyResonanceSpec stop[]{
+                {197., 10., .92f}, {344., 12., 1.24f}, {628., 9., 1.08f}, {907., 10., 1.26f},
+                {1261., 9., 1.08f}, {1878., 8., .81f}, {2680., 9., .54f}, {3564., 9., .48f}};
+            const double separation = clampd((ageSamples_ / sampleRate_ - .13) / .055, 0., 1.);
+            const double pressure = muteDrive_ * levelEstimate_ * separation;
+            contactWaves_.strike(sampleRate_, stop, .09, .00163, .0073,
+                                 pressure, pressure * .84, muteSeed_);
+        }
         releasing_ = true;
     }
 }
@@ -613,9 +674,9 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
     // ghost fade/release): one tight pass with the loop and body state in
     // locals. The arithmetic matches the general path below, so the output
     // stays bit-identical.
-    if (pitchGlideElapsed_ >= pitchGlideTotal_ && excPos_ >= excTotalSamples_ && !pickNoiseActive_ &&
-        ghostFadeRemaining_ == 0 && !releasing_) {
-        BodyResonator::State bodyState = body_.captureState();
+    if (!contactWaves_.active() && pitchGlideElapsed_ >= pitchGlideTotal_ && excPos_ >= excTotalSamples_ &&
+        !pickNoiseActive_ && ghostFadeRemaining_ == 0 && !releasing_) {
+        Plate::State bodyState = body_.captureState();
         float* const ring = buffer_.data();
         const int mask = bufferMask_;
         const int delayInt = delayInt_;
@@ -635,9 +696,9 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         uint64_t age = ageSamples_;
         int writePos = writePos_;
         auto emit = [&](int i, float raw) -> bool {
-            const float dry = BodyResonator::processWith(bodyState, raw);
+            float dry = Plate::processWith(bodyState, raw);
             radHp += radHpCoeff * (dry - radHp);
-            const float side = radiation(dry - radHp, radSideGain) * releaseGain;
+            const float side = radiation(dry, dry - radHp, radSideGain) * releaseGain;
             const float sample = dry * releaseGain;
             if (!std::isfinite(sample) || !std::isfinite(side)) {
                 prevApY_ = prevApY;
@@ -819,9 +880,17 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
                 pickNoiseActive_ = false;
             }
         }
-        const float drySample = body_.process(sample);
+        if (displacement_) {
+            if (releasing_) {
+                releaseState_ += releaseRate_ * (sample - releaseState_);
+                const float open = releaseGain_ * releaseGain_;
+                sample = releaseState_ + open * (sample - releaseState_);
+            }
+            sample += contactWaves_.tick();
+        }
+        float drySample = body_.process(sample);
         radHpState_ += radHpCoeff_ * (drySample - radHpState_);
-        float sideOut = radiation(drySample - radHpState_, radSideGain_) * releaseGain_;
+        float sideOut = radiation(drySample, drySample - radHpState_, radSideGain_) * releaseGain_;
         sample = drySample * releaseGain_;
 
         bool ghostDone = false;
