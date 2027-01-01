@@ -169,7 +169,12 @@ void PluckedStringVoice::calibrateLoop(double f0, double dampingCoeff, double t6
     // for an allpass with coefficient (1-f)/(1+f). Inverting it avoids
     // dozens of complex divisions for each sample-rate or pitch update.
     const double total = clampd(period + std::arg(loopFilter)/w, 1., bufferSize_ - 4.);
-    const double i0 = std::floor(total);
+    // A fractional delay just above zero puts the allpass pole near
+    // -1. A moving read head can then leave a long Nyquist whistle.
+    // Borrow one whole sample around the boundary so the allpass always
+    // has room to settle. Stay below its pi-radian phase limit at the top.
+    const double margin = displacement_ ? std::min(.39, .43 * period - 1.) : 0.;
+    const double i0 = std::max(1., std::floor(total - margin));
     const double frac = std::tan(.5*w*(total-i0)) / std::tan(.5*w);
     const double q = i0 + frac;
     const double a = (1. - frac) / (1. + frac);
@@ -219,6 +224,19 @@ double PluckedStringVoice::dampingForLoop(double f0, double dampingParam, double
     return 1.0 - avgWeight;
 }
 
+// The bridge cannot radiate an alternating-sample vibration. Roll off
+// the last octave at the pickup, outside the pitch-defining feedback
+// path. Symmetric FIR with response 1 - sin^6(omega/2) and unity DC.
+float PluckedStringVoice::bridgeForce(float current) {
+    if (!displacement_) return current;
+    const auto& h = bridge_;
+    const float sample = ((current + h[5]) - 6.f*(h[0] + h[4]) +
+                          15.f*(h[1] + h[3]) + 44.f*h[2]) * (1.f / 64.f);
+    for (int i = 5; i > 0; --i) bridge_[i] = bridge_[i-1];
+    bridge_[0] = current;
+    return sample;
+}
+
 float PluckedStringVoice::filterReturn(float raw, float& history) {
     if (!displacement_) {
         const float avg = .5f * (raw + history);
@@ -260,6 +278,7 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     releasing_ = false;
     cleanProbe_ = false;
     displacement_ = params.displacement;
+    bridge_.fill(0.f);
     ghostFadeRemaining_ = 0;
     ghostFadeTotal_ = 1;
     noteId_ = noteId;
@@ -696,7 +715,7 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         uint64_t age = ageSamples_;
         int writePos = writePos_;
         auto emit = [&](int i, float raw) -> bool {
-            float dry = Plate::processWith(bodyState, raw);
+            float dry = Plate::processWith(bodyState, bridgeForce(raw));
             radHp += radHpCoeff * (dry - radHp);
             const float side = radiation(dry, dry - radHp, radSideGain) * releaseGain;
             const float sample = dry * releaseGain;
@@ -738,7 +757,7 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
                     return;
                 }
             }
-        } else if (delayFrac >= 0.999999f) {
+        } else if (delayFrac >= 0.999999f && !displacement_) {
             for (int i = 0; i < frames; ++i) {
                 const float raw = ring[(writePos - delayInt - 1) & mask];
                 const float loopFiltered = filterReturn(raw, prevRaw);
@@ -799,7 +818,7 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         float raw;
         if (delayFrac_ <= 0.0001f) {
             raw = raw0;
-        } else if (delayFrac_ >= 0.999999f) {
+        } else if (delayFrac_ >= 0.999999f && !displacement_) {
             raw = raw1;
         } else {
             raw = allpassCoeff_ * raw0 + raw1 - allpassCoeff_ * prevApY_;
@@ -856,7 +875,7 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         buffer_[static_cast<size_t>(writePos_)] = loopGain_ * loopFiltered + excitation;
         writePos_ = (writePos_ + 1) & bufferMask_;
 
-        float sample = raw;
+        float sample = bridgeForce(raw);
         if (displacement_ && ageSamples_ < static_cast<uint64_t>(pickAttackTotal_)) {
             const float t = static_cast<float>(ageSamples_) / pickAttackTotal_;
             sample *= t*t*(3.f-2.f*t);

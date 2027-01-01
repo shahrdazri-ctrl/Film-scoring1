@@ -511,6 +511,37 @@ void registerDamping() {
     check(decay(76, true) < .2 * decay(76, false), "lower strings damp after lift");
 }
 
+void movingStringDelay() {
+    Instrument inst;
+    inst.prepare(48000);
+    inst.setPatch(factory()[4].patch);
+    // Near whole-sample delay crossings this used to whistle at one
+    // specific touch, with a sudden jump of up to 2 dB and a louder
+    // Nyquist component than the entire neighbouring note.
+    for (auto [note, velocity] : {std::pair{80, 18}, std::pair{93, 99}}) {
+        double previous = 0, previousSlope = 0;
+        for (int v = velocity - 1; v <= velocity + 1; ++v) {
+            inst.reset();
+            inst.setPatch(factory()[4].patch);
+            inst.noteOn(0, note, v / 127.f);
+            Audio a(12000);
+            inst.render(a.l.data(), a.r.data(), 12000);
+            double slope = 0;
+            for (int i = 1; i < 12000; ++i) {
+                const double d = a.l[i] - a.l[i-1] + a.r[i] - a.r[i-1];
+                slope += d * d;
+            }
+            const double level = a.rms();
+            const double tilt = std::sqrt(slope) / level;
+            check(level > previous, "moving string delay preserves velocity ordering");
+            check(!previousSlope || (tilt < 1.15 * previousSlope && tilt > .85 * previousSlope),
+                  "whole-sample delay crossing avoids a bright transient");
+            previous = level;
+            previousSlope = tilt;
+        }
+    }
+}
+
 void fingerContact() {
     const int sr = 48000;
     proto::PluckedStringVoice v;
@@ -845,6 +876,7 @@ int main() {
     surfaceStrikes();
     pluckRates();
     fingerContact();
+    movingStringDelay();
     automation();
     dormancy();
     stress(44100);

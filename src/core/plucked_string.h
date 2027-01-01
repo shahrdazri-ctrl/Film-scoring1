@@ -126,6 +126,8 @@ private:
 
     float filterReturn(float raw, float& history);
     float dispersion_ = 0, dispersionState_ = 0;
+    std::array<float, 6> bridge_{};
+    float bridgeForce(float current);
 
     double sampleRate_ = 48000.0;
     int bufferSize_ = 8192;
