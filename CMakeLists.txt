@@ -121,6 +121,8 @@ foreach(suite strata ensemble kinetic grains space factory)
   add_test(NAME ${suite}_tests COMMAND ${suite}_tests)
 endforeach()
 
+add_test(NAME scoring_tests COMMAND factory_tests "${CMAKE_CURRENT_SOURCE_DIR}/artifacts/strata/Scoring")
+
 add_executable(strata_catalog studio/catalog.cpp)
 target_link_libraries(strata_catalog PRIVATE strata)
 add_subdirectory(src/bounce)

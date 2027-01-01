@@ -381,6 +381,8 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     // where the loop is too long to contribute to the first 30 ms.
     contact_ = SplitMix64(mixSeed(0x57495245ULL, static_cast<uint64_t>(midi_)));
     contactBlend_ = static_cast<float>(.86 * clampd((period / sr - .022) / .008, 0., 1.));
+    const bool nail = params.touch == PluckTouch::Nail;
+    const bool muted = params.touch == PluckTouch::Muted;
     if (displacement_) {
         // A string drawn aside at p has two straight segments. The odd
         // continuation of that shape drives the travelling loop. A finite
@@ -388,8 +390,6 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
         // sharper edge of a nail without overwhelming the first harmonic.
         const double force = clampd(.36 * vel + .20 * (1. - dampingParam_) +
                                      .22 * pickWidthTone * toneScale, .1, 1.);
-        const bool nail = params.touch == PluckTouch::Nail;
-        const bool muted = params.touch == PluckTouch::Muted;
         const double height = out * (.229 + .038 * force);
         const double pad = muted ? 3.1 : nail ? 1.32 : 2.13;
         const double width = std::min(.75 * pos, std::max(1. / period, pickWidth * pad));
@@ -436,8 +436,6 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     contactWaves_.stop();
     releaseState_ = muteDrive_ = 0;
     if (displacement_) {
-        const bool nail = params.touch == PluckTouch::Nail;
-        const bool muted = params.touch == PluckTouch::Muted;
         const double bite = nail ? 1. : muted ? .21 : .45;
         const double wound = clampd((65. - midi_) / 31., 0., 1.);
         const double drive = out * transient * (.61 + .63 * vel);
@@ -452,10 +450,15 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
             {segment, 20., 1.12f}, {1.97 * segment, 15., 1.08f * edge},
             {1725., 7., 1.35f}, {2870., 11., 1.24f * edge}, {4580., 8., 1.11f * edge}};
         const auto seed = mixSeed(params.strikeSeed ? params.strikeSeed : noteId, midi_ + 0x7193);
-        const double width = (.00114 - .00065 * bite) * (1.26 - .55 * vel);
+        const double tip = muted ? .00088 : nail ? .00049 : .00095;
+        const double width = tip * (1.26 - .55 * vel);
         const double slipTime = .007 + .005 * wound + (muted ? .005 : 0.);
-        contactWaves_.strike(sr, slip, .13, width, slipTime,
-                             drive * (muted ? 3.43 : 1.36), drive * (1.78 + 1.2 * wound), seed);
+        // A yielding pad transfers less coherent force than a nail.
+        // Keep its moving fibres audible without piling up simultaneous
+        // pressure impulses on the first millisecond of a wide chord.
+        const double pressure = drive * (muted ? 1.24 : nail ? 1.36 : .75);
+        const double brush = drive * (1.78 + 1.2 * wound) * (muted ? .94 : 1.);
+        contactWaves_.strike(sr, slip, .13, width, slipTime, pressure, brush, seed);
         muteDrive_ = static_cast<float>(drive * (muted ? .46 : .31));
         muteSeed_ = mixSeed(seed, 0x778a);
         releaseRate_ = static_cast<float>(1. - std::exp(-kTwoPi * (520. + .64 * f0) / sr));
@@ -467,8 +470,15 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     const double pickLowHz = 450.0 + 700.0 * vel;
     pickA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * pickHighHz / sr));
     pickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * pickLowHz / sr));
-    const double contactSeconds = displacement_ ? (.00154 - .00057 * vel) *
-        (params.touch == PluckTouch::Nail ? .55 : 1.) : .00035;
+    double contactSeconds = .00035;
+    if (displacement_) {
+        // The pad rolls clear over a finite distance. Allow part of
+        // the travel time from the pick to the bridge for the string to
+        // open up. A rigid nail frees the string almost immediately.
+        const double travel = .5 * pos / f0;
+        contactSeconds = (.00154 - .00057 * vel) * (nail ? .55 : muted ? 3.88 : 2.87)
+                       + travel * (nail ? 0. : muted ? 1.35 : .61);
+    }
     pickAttackTotal_ = std::max(1, static_cast<int>(std::lround(contactSeconds * sr)));
     pickAttackRemaining_ = pickAttackTotal_;
 
