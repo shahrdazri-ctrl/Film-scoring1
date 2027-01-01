@@ -137,6 +137,34 @@ void rhythm() {
     check(rms(down.l, 60000, 12000) < 1.e-6, "held impact decays completely");
 }
 
+void repeatedContact() {
+    // With a low, dark voice the inharmonic modes stand clear of the
+    // filter. Measure the second stroke of a held note, not its key-on.
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        Performance p;
+        p.air = p.motion = 0.f;
+        p.timbre = .25f;
+        p.dynamics = .45f;
+        p.bpm = 120.f;
+        KineticParams k;
+        k.unison = k.sub = k.attack = 0.f;
+        k.edge = .87f;
+        k.resonance = .5f;
+        k.pulse = 1.f;
+        Kinetic synth;
+        synth.prepare(rate);
+        synth.noteOn(3, 74.f, .86f);
+        const Audio a = render(synth, rate / 2, p, k);
+        const int n = rate / 50;
+        const int edge = rate / 4;
+        const double body = magnitude(a.l, edge, n, 38); // 1.9 kHz
+        const double rim = magnitude(a.l, edge, n, 63);  // 3.15 kHz
+        check(body > .0015 && rim > .0025, "gate re-excites both contact bands");
+        check(body > 5. * magnitude(a.l, edge + rate / 10, n, 38),
+              "contact decays while the key is held");
+    }
+}
+
 Audio performance(Kinetic& synth, int block) {
     synth.reset();
     Performance p;
@@ -267,6 +295,7 @@ void extremes() {
 int main() {
     tone();
     rhythm();
+    repeatedContact();
     repeatability();
     spectral();
     extremes();

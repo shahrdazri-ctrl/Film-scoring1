@@ -117,6 +117,23 @@ float Kinetic::Filter::high(float x, float g, float k) {
     return x - (g + k) * b - old;
 }
 
+void Kinetic::Mode::strike(double rate, float hz, float decay, float speed) {
+    const double angle = proto::kTwoPi * hz / rate;
+    const double loss = std::exp(-1. / (decay * rate));
+    c = static_cast<float>(loss * std::cos(angle));
+    s = static_cast<float>(loss * std::sin(angle));
+    // Bound the energy if transport seeks retrigger a still-ringing mode.
+    const float available = std::sqrt(std::max(0.f, .25f - x * x));
+    y = std::clamp(y + speed, -available, available);
+}
+
+float Kinetic::Mode::next() {
+    const float old = x;
+    x = c * old + s * y;
+    y = c * y - s * old;
+    return x;
+}
+
 void Kinetic::prepare(double sampleRate) {
     static const Bank shared;
     bank_ = &shared;
@@ -309,6 +326,25 @@ void Kinetic::Voice::update(const Kinetic& s, int count) {
     pitch += std::clamp((target - pitch) * dt * 500.f, -slew, slew);
     if (std::abs(target - pitch) < target * 1.e-5f) pitch = target;
     const float hz = pitch * std::exp2(2.f * (drop - rise));
+    // A physical attack on the opening gate. Low Edge taps a hollow
+    // wooden body, high Edge excites a short metal tine. Follow register
+    // more slowly than the oscillator, like striking a fixed-size frame.
+    if (gateLevel <= .05f && s.pulse_ > .05f && !released && k.pulse > .001f) {
+        const float hard = ease((k.edge - .37f) * 2.30f);
+        const float scale = std::sqrt(110.f * std::min(hz, 750.f));
+        const float body = 175.f + 2.25f * scale + hard * (378.f + 12.8f * scale);
+        const float decay = .008f + .012f * k.resonance + .010f * hard;
+        const float force = square(k.pulse) * (.30f + .7f * velocity) * (.4f + .6f * p.motion)
+                          * (.28f + .72f * p.timbre) * (1.f - ease(3.f * k.attack));
+        const float point = .16f * p.motion * noise.bipolar();
+        modes[0].strike(s.rate_, body, decay, force * (.44f - .16f * hard));
+        modes[1].strike(s.rate_, body * (2.35f - .69f * hard), .75f * decay,
+                        force * (.21f + .24f * hard + point));
+        modes[2].strike(s.rate_, body * (3.58f - 1.55f * hard), .4f * decay,
+                        force * (.11f + .49f * hard - point));
+        ring = static_cast<int>(s.rate_ * 11.f * decay);
+    }
+    gateLevel = s.pulse_;
     const float allowed = static_cast<float>(s.rate_ * .435) / hz;
     const float upper = ease((allowed - 1.f) * 4.f);
     const float root = ease((hz - 9.f) / 12.f);
@@ -399,7 +435,12 @@ void Kinetic::Voice::render(const Kinetic& s, float* mid, float* side, int count
         const float lower = edgeAir.band(wind, eg, 1.f / (1.f + eg * (eg + .29f)));
         const float odd = sine(3u * phase) - .47f * sine(5u * phase);
         const float bass = sub.next() * (sine(phase) + growl.next() * odd);
-        const float center = toneMid.low(sourceMid, g, d) + bass
+        float tap = 0.f;
+        if (ring > 0) {
+            tap = modes[0].next() + modes[1].next() + modes[2].next();
+            if (--ring == 0) modes = {};
+        }
+        const float center = toneMid.low(sourceMid, g, d) + bass + tap
                            + air * (airMid.band(wind, ng, nd) + breeze.next() * lower);
         const float stereo = toneSide.low(sourceSide, g, d)
                            + air * .58f * airSide.band(noise.bipolar(), ng, nd);

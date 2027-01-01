@@ -42,6 +42,14 @@ private:
         float high(float x, float g, float k);
     };
 
+    // A stroke changes the velocity of a mode, leaving its displacement
+    // continuous. The ringing body keeps its tuning between clock edges.
+    struct Mode {
+        float x = 0, y = 0, c = 0, s = 0;
+        void strike(double rate, float hz, float decay, float speed);
+        float next();
+    };
+
     struct Voice {
         uint32_t id = 0;
         bool active = false, fresh = true, released = false;
@@ -51,6 +59,9 @@ private:
         float attack = 0.f, tail = 1.f;
         float driftRate = 0.f, driftStart = 0.f;
         float transient = 1.f, lastPulse = 0.f;
+        float gateLevel = 0.f;
+        int ring = 0;
+        std::array<Mode, 3> modes{};
         proto::SplitMix64 noise{};
         uint32_t phase = 0, metalPhase = 0;
         std::array<uint32_t, 4> stack{};
