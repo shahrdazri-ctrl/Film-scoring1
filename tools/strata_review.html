@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strata · Listening room</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--sky:#c8e3ef;--ink:#121d24;--fg:#f5f2e8;--line:#3b4a50;--gold:#f6cb89;--dim:#b1c0c6}
+body{margin:0;background:var(--ink);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+header,main,footer{max-width:1170px;margin:auto;padding:20px 36px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{min-height:86px;border-bottom:1px solid var(--line)}
+.logo{font:italic 34px Georgia,serif;margin-right:14px}
+small,.tag{font-size:12px;letter-spacing:.13em;text-transform:uppercase;font-weight:600;color:var(--dim)}
+.tag{color:var(--gold)}
+main{display:grid;grid-template-columns:minmax(218px,26%) 1fr;gap:5%;padding-block:36px}
+aside{border-right:1px solid var(--line);padding-right:16px}
+#list{overflow:auto;max-height:min(70vh,675px);padding-right:6px;scrollbar-color:var(--line) transparent}
+#list button{display:block;text-align:left;width:100%;font-size:14px;padding:8px 9px;border:none}
+#list button[aria-current=true]{background:#30414a;color:var(--gold)}
+#list small{display:block;padding:18px 8px 5px}
+#list small:first-child{padding-top:4px}
+#list .num{font:12px monospace;color:var(--dim);margin-right:12px}
+.ok{float:right;color:var(--gold)}
+h1{font:normal clamp(34px,5vw,60px)/1.13 Georgia,serif;letter-spacing:-.03em;margin:9px 0}
+h2{font:normal 25px Georgia,serif;margin:0 0 12px}
+p{margin:8px 0;color:var(--dim)}
+button,textarea,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:6px;background:transparent;padding:9px 14px}
+button,select,input{cursor:pointer}
+button:hover{background:#26353f}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#1c252a}
+button:disabled{opacity:.6;cursor:wait}
+.playback{padding:22px 0 24px;border-bottom:1px solid var(--line);margin-bottom:24px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.choices button{padding:10px 18px;text-align:left;display:flex;align-items:center;justify-content:space-between}
+.choices b{font:normal 42px Georgia,serif}
+.choices span{font-size:13px}
+input{width:100%;accent-color:var(--gold);min-height:30px;margin:12px 0 0}
+.time{font:14px monospace;color:var(--dim);min-width:48px;white-space:nowrap}
+#play{min-width:95px;color:var(--ink);background:var(--sky);font-weight:600}
+.controls,.actions,.votes{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.votes button{flex:1;white-space:nowrap}
+textarea{display:block;width:100%;resize:vertical;margin:12px 0 16px;min-height:78px;line-height:1.45}
+textarea::placeholder{color:#a1afb5}
+#reveal,#stamp{color:var(--sky);border:0;font-size:14px;padding:6px 0}
+#feedback{color:var(--gold);min-height:25px}
+footer{border-top:1px solid var(--line);font-size:13px;color:var(--dim);align-items:baseline;flex-wrap:wrap}
+.key{color:var(--fg)}
+#mobile{display:none;width:100%;background:var(--ink);margin-bottom:14px}
+#save{font-size:14px}
+@media(max-width:800px){
+  main{display:block;padding-block:16px}header,main,footer{padding-inline:18px}header{min-height:72px}
+  aside,header small{display:none}#mobile{display:block}
+  .logo{font-size:27px;margin:0}.row{flex-wrap:wrap}.time{font-size:12px}
+  .controls button,.votes button{padding:7px 12px}#play{min-width:72px}
+  .choices button{padding:7px 12px}.choices b{font-size:33px}
+  #feedback{font-size:14px}.playback{padding-block:16px}
+}
+</style>
+<header>
+  <div><span class="logo">Strata</span> <small>Listening room</small></div>
+  <div class="actions"><span id="progress" class="time"></span><button id="save">Save notes</button></div>
+</header>
+<main>
+  <aside aria-label="Sound index"><nav id="list"></nav></aside>
+  <section>
+    <select id="mobile" aria-label="Choose a sound"></select>
+    <div class="row">
+      <div id="group" class="tag"></div>
+      <div class="actions"><button id="prev" aria-label="Previous sound">←</button><button id="next" aria-label="Next sound">→</button></div>
+    </div>
+    <h1 id="name"></h1>
+    <p id="cue"></p>
+    <div class="playback">
+      <div class="choices">
+        <button id="A" aria-label="Listen to A"><b>A</b><span></span></button>
+        <button id="B" aria-label="Listen to B"><b>B</b><span></span></button>
+      </div>
+      <input type="range" id="seek" min="0" max="10" step=".01" value="0" aria-label="Playback position">
+      <div class="row">
+        <div class="controls">
+          <button id="play">Play</button>
+          <span class="time" id="time">0.0 / 10s</span>
+        </div>
+        <div class="controls">
+          <button id="loop" aria-pressed="false">Repeat</button>
+          <button id="mono" aria-pressed="false">Mono</button>
+        </div>
+      </div>
+    </div>
+    <h2>Which would you keep for a cue?</h2>
+    <div class="votes" aria-label="Preference">
+      <button>A</button><button>B</button><button>Tie</button><button>Neither</button>
+    </div>
+    <textarea id="note" rows="2" aria-label="Listening notes" placeholder="What stood out? Where would you use it, and what would need editing?"></textarea>
+    <div class="row">
+      <button id="stamp">+ Mark time</button><button id="reveal">Reveal this pair</button>
+    </div>
+    <div id="feedback" role="status"></div>
+  </section>
+</main>
+<footer>
+  <span><span class="key">A / B</span> switch in time · <span class="key">Space</span> play or pause · <span class="key">← / →</span> change sound</span>
+  <span>0.3.0 and 0.4.0 · Level-matched MP3 · 48 kHz</span>
+  <span>Versions are shuffled separately for each sound. Notes stay in this tab until you save a copy.</span>
+</footer>
+<script>
+'use strict';
+const bank = /*PRINTS*/[];
+const el = id => document.getElementById(id);
+const hints = {
+  Keys: 'Listen to the strike, repeated notes and the way the chord dies away.',
+  Strings: 'Follow the line into the high register. Listen for bow changes during the swell.',
+  Brass: 'Compare the short attacks with the longer crescendo. Does the tone open up smoothly?',
+  Voices: 'Listen to the vowel as the voices enter, swell and let go.',
+  Textures: 'Can you follow individual layers as the chord fills the room?',
+  Pulses: 'Listen to the edges of each beat and the space between them.',
+  Bass: 'Try mono. Listen for a stable low note and a clear attack.',
+  Effects: 'Listen for weight, timing and how much space the tail leaves.',
+  Scoring: 'Follow the changes in touch, resonance and release at different strengths.'
+};
+const reviews = bank.map(() => ({vote:'', note:'', shown:false}));
+const list = [];
+let index=0, side='A', cursor=0, context, loaded, nodes, start=0, sequence=0, loading=false;
+let repeat=false, mono=false, dirty=false;
+const selected = (id, value) => el(id).setAttribute('aria-pressed', String(value));
+const current = () => nodes ? Math.max(0, context.currentTime-start) : cursor;
+const position = () => repeat ? current()%10 : Math.min(10,current());
+const status = message => {el('feedback').textContent=message};
+const votes = [...document.querySelectorAll('.votes button')];
+
+function reflect() {
+    const item=bank[index], review=reviews[index];
+    list[index].querySelector('.ok').textContent=review.vote?'✓':'';
+    el('progress').textContent=reviews.filter(x=>x.vote).length+' / '+bank.length;
+    for (const v of votes) v.setAttribute('aria-pressed',String(v.textContent===review.vote));
+    for (const id of ['A','B']) {
+        selected(id,id===side);
+        el(id).querySelector('span').textContent=review.shown ?
+          (item.after===id?'0.4.0':'0.3.0') : (side===id?'Selected':'Switch');
+    }
+    el('reveal').textContent=review.shown?'Versions revealed':'Reveal this pair';
+    el('reveal').disabled=review.shown;
+    el('play').textContent=loading?'Loading…':nodes?'Pause':'Play';
+}
+
+function halt(reset=false) {
+    cursor=reset?0:position();
+    ++sequence;
+    loading=false;
+    if (nodes) {
+        const old=nodes;
+        nodes=null;
+        old.output.gain.setTargetAtTime(0,context.currentTime,.002);
+        old.sources.forEach(source=>source.stop(context.currentTime+.014));
+    }
+    reflect();
+}
+
+function choose(n) {
+    halt(true);
+    list[index].setAttribute('aria-current','false');
+    index=(n+bank.length)%bank.length;
+    side='A';
+    loaded=null;
+    list[index].setAttribute('aria-current','true');
+    list[index].scrollIntoView({block:'nearest'});
+    el('mobile').selectedIndex=index;
+    el('group').textContent=bank[index].id+'  /  '+bank[index].group;
+    el('name').textContent=bank[index].name;
+    el('note').value=reviews[index].note;
+    el('cue').textContent=hints[bank[index].group];
+    status('');
+    reflect();
+}
+
+async function decode(payload) {
+    const binary=atob(payload);
+    const data=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;++i) data[i]=binary.charCodeAt(i);
+    return context.decodeAudioData(data.buffer);
+}
+
+async function play() {
+    if (loading || nodes) return;
+    if (cursor>=9.995) cursor=0;
+    const token=++sequence;
+    loading=true;
+    reflect();
+    status('');
+    try {
+        context ??= new AudioContext({sampleRate:48000});
+        await context.resume();
+        if (token!==sequence) return;
+        const buffers=loaded || await Promise.all([decode(bank[index].A),decode(bank[index].B)]);
+        if (token!==sequence) return;
+        loaded=buffers;
+        const gains={},sources=[],output=context.createGain();
+        output.channelCountMode='explicit';
+        output.channelCount=mono?1:2;
+        output.connect(context.destination);
+        for (const [i,id] of ['A','B'].entries()) {
+            const source=context.createBufferSource(), gain=context.createGain();
+            source.buffer=buffers[i];
+            source.loop=repeat;
+            source.loopEnd=10;
+            gain.gain.value=Number(id===side);
+            source.connect(gain).connect(output);
+            gains[id]=gain;
+            sources.push(source);
+        }
+        const when=context.currentTime+.012;
+        start=when-cursor;
+        output.gain.setValueAtTime(0,when);
+        output.gain.linearRampToValueAtTime(1,when+.004);
+        sources.forEach(source=>source.start(when,cursor));
+        nodes={sources,gains,output};
+        sources[0].onended=()=>{if (sequence===token && nodes) halt(true)};
+        loading=false;
+        reflect();
+    } catch (error) {
+        if (sequence!==token) return;
+        halt();
+        status('This browser could not play the audio. Try a current desktop browser or use the WAV pack.');
+    }
+}
+
+function switchTo(id) {
+    side=id;
+    if (nodes) {
+        for (const key of ['A','B'])
+            nodes.gains[key].gain.setTargetAtTime(Number(key===side),context.currentTime,.004);
+        reflect();
+    } else if (!loading) play();
+    else reflect();
+}
+
+const toggle = () => nodes || loading ? halt() : play();
+el('play').onclick=toggle;
+el('prev').onclick=()=>choose(index-1);
+el('next').onclick=()=>choose(index+1);
+el('mobile').onchange=()=>choose(el('mobile').selectedIndex);
+for (const id of ['A','B']) el(id).onclick=()=>switchTo(id);
+el('seek').oninput=()=>{
+    const playing=Boolean(nodes || loading);
+    if (playing) halt();
+    cursor=Number(el('seek').value);
+    if (playing) play();
+};
+el('mono').onclick=()=>{
+    mono=!mono;
+    selected('mono',mono);
+    if (nodes) nodes.output.channelCount=mono?1:2;
+};
+el('loop').onclick=()=>{
+    const offset=position();
+    repeat=!repeat;
+    selected('loop',repeat);
+    if (nodes) {
+        start=context.currentTime-offset;
+        nodes.sources.forEach(s=>{s.loop=repeat});
+    }
+};
+function tick() {
+    const t=position();
+    el('time').textContent=t.toFixed(1)+' / 10s';
+    if (!el('seek').matches(':active')) el('seek').value=t;
+    requestAnimationFrame(tick);
+}
+for (const v of votes) v.onclick=()=>{
+    const review=reviews[index];
+    review.vote=review.vote===v.textContent?'':v.textContent;
+    dirty=true;
+    reflect();
+};
+el('note').oninput=()=>{reviews[index].note=el('note').value;dirty=true};
+el('stamp').onclick=()=>{
+    el('note').value+='['+side+' '+position().toFixed(1)+'s] ';
+    el('note').oninput();
+    el('note').focus();
+};
+el('reveal').onclick=()=>{
+    reviews[index].shown=true;
+    reflect();
+    status('Version labels are now visible above.');
+};
+el('save').onclick=()=>{
+    const entries=bank.map((b,i)=>({id:b.id,name:b.name,...reviews[i]}));
+    const url=URL.createObjectURL(new Blob([JSON.stringify(entries,null,2)],{type:'application/json'}));
+    const a=document.createElement('a');
+    a.href=url;
+    a.download='Strata-listening-notes.json';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+    dirty=false;
+    status('Notes exported. Keep the file with your listening pack.');
+};
+addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true}});
+addEventListener('keydown',event=>{
+    if (event.ctrlKey || event.altKey || event.metaKey || event.repeat ||
+        ['TEXTAREA','SELECT','INPUT'].includes(event.target.tagName)) return;
+    const key=event.key.toLowerCase();
+    if (key==='a' || key==='b') switchTo(key.toUpperCase());
+    else if (key===' ' && (event.target.tagName!=='BUTTON' || ['A','B'].includes(event.target.id))) toggle();
+    else if (key==='arrowleft' || key==='arrowright') choose(index+(key==='arrowright'?1:-1));
+    else return;
+    event.preventDefault();
+});
+bank.forEach((item,i)=>{
+    if (!i || bank[i-1].group!==item.group) {
+        const group=document.createElement('small');
+        group.textContent=item.group;
+        el('list').append(group);
+    }
+    const button=document.createElement('button');
+    for (const [cls,text] of [['num',item.id],['label',item.name],['ok','']]) {
+        const span=document.createElement('span');
+        span.className=cls;
+        span.textContent=text;
+        button.append(span);
+    }
+    button.onclick=()=>choose(i);
+    el('list').append(button);
+    el('mobile').add(new Option(item.id+' · '+item.name));
+    list.push(button);
+});
+if (bank.length) {choose(0);tick()}
+else status('Build this page with tools/strata_review.py and a matched listening set.');
+</script>
+</html>

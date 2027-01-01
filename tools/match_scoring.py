@@ -7,7 +7,6 @@ from pathlib import Path
 import random
 import shutil
 import subprocess
-import tempfile
 
 
 def ffmpeg(*args):
@@ -24,6 +23,16 @@ def measure(path):
     return float(stats["input_i"]), float(stats["input_tp"])
 
 
+def reel(clips, output):
+    # Pass literal paths to FFmpeg. The concat demuxer leaves URI escapes
+    # such as %20 in filenames, so it could not find Glass Meridian.wav.
+    inputs = [arg for clip in clips for arg in ("-i", clip)]
+    streams = "".join(f"[{i}:a]" for i in range(len(clips)))
+    ffmpeg("-v", "error", *inputs, "-filter_complex",
+           f"{streams}concat=n={len(clips)}:v=0:a=1", "-c:a", "libmp3lame",
+           "-b:a", "256k", output)
+
+
 def match(before, after, output, seed):
     sources = sorted(before.glob("*.wav"))
     if not sources or [x.name for x in sources] != sorted(x.name for x in after.glob("*.wav")):
@@ -34,37 +43,33 @@ def match(before, after, output, seed):
         (output / folder).mkdir(parents=True, exist_ok=True)
     rows = []
     pairs = []
-    with tempfile.TemporaryDirectory() as scratch:
-        for index, original in enumerate(sources, 1):
-            takes = [original, after / original.name]
-            measurements = [measure(x) for x in takes]
-            target = min(-23., *(i - peak - 2.1 for i, peak in measurements))
-            matched = []
-            codes = rng.sample(["A", "B"], 2)
-            for source, (level, tp), label, code in zip(takes, measurements, ["Before", "After"], codes):
-                dest = output / label / original.name
-                gain = target - level
-                ffmpeg("-v", "error", "-i", source, "-map_metadata", "-1", "-af",
-                       f"volume={gain:.5f}dB:precision=double", "-ar", "48000", "-c:a", "pcm_s24le", dest)
-                printed, peak = measure(dest)
-                if peak > -1.9:
-                    raise ValueError(f"Peak too high in {dest}")
-                matched.append(printed)
-                blind = f"{index:02}-{code}.wav"
-                shutil.copyfile(dest, hidden / blind)
-                rows.append([original.stem, label, level, tp, round(gain, 2), printed, peak, blind])
-                if index <= 5:
-                    pairs.append(dest)
-            if abs(matched[0] - matched[1]) > .3:
-                raise ValueError(f"Loudness mismatch for {original.name}")
-        playlist = Path(scratch) / "files.txt"
-        playlist.write_text("".join(f"file '{p.resolve().as_uri()}'\n" for p in pairs))
-        ffmpeg("-v", "error", "-f", "concat", "-safe", "0", "-i", playlist,
-               "-c:a", "libmp3lame", "-b:a", "256k", output / "Listening-reel.mp3")
+    for index, original in enumerate(sources, 1):
+        takes = [original, after / original.name]
+        measurements = [measure(x) for x in takes]
+        target = min(-23., *(i - peak - 2.1 for i, peak in measurements))
+        matched = []
+        codes = rng.sample(["A", "B"], 2)
+        for source, (level, tp), label, code in zip(takes, measurements, ["Before", "After"], codes):
+            dest = output / label / original.name
+            gain = target - level
+            ffmpeg("-v", "error", "-i", source, "-map_metadata", "-1", "-af",
+                   f"volume={gain:.5f}dB:precision=double", "-ar", "48000", "-c:a", "pcm_s24le", dest)
+            printed, peak = measure(dest)
+            if peak > -1.9:
+                raise ValueError(f"Peak too high in {dest}")
+            matched.append(printed)
+            blind = f"{index:02}-{code}.wav"
+            shutil.copyfile(dest, hidden / blind)
+            rows.append([original.stem, label, level, tp, round(gain, 2), printed, peak, blind])
+            if index <= 5:
+                pairs.append(dest)
+        if abs(matched[0] - matched[1]) > .3:
+            raise ValueError(f"Loudness mismatch for {original.name}")
     with (output / "Measurements.csv").open("w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["Excerpt", "Version", "Input LUFS", "Input dBTP", "Gain dB", "LUFS", "dBTP", "Blind file"])
         w.writerows(rows)
+    reel(pairs, output / "Listening-reel.mp3")
     (hidden / "Listen.txt").write_text(
         "Play each number as a pair at a fixed monitor level. Try headphones and mono.\n"
         "Log your preference (A, B or tie), a timestamp and what you heard.\n"
