@@ -345,6 +345,7 @@ struct Player {
     // closure. Their clock is independent of the slow phrase envelope.
     Force pressure, texture;
     float turbulence = 0;
+    float tracking = 0;
 
     void seat(int index, Family family, float seconds, proto::SplitMix64& rng) {
         constexpr float seats[]{0.f, -.87f, .58f, .88f, -.43f, -.68f, .21f};
@@ -417,8 +418,26 @@ struct Player {
         const float scoop = family == Brass ? -8.f + 31.f * velocity :
                             family == Strings ? -16.f : -32.f;
         const float capture = 1.f - smoothstep((age - arrival) / (settle[family] * .62f));
+        // The principal changes fingers on the beat. Supporting
+        // players settle from the previous pitch over a few ms.
+        if (start || join == 0.f) {
+            tracking = phaseStep;
+        } else {
+            constexpr float lagTime[]{.014f, .009f, .020f};
+            const float lag = delay * p.spread * lagTime[family];
+            const float deviation = (tracking - phaseStep) * (lag / (lag + dt));
+            // Keep the pitch inside the guard band of the selected
+            // waveform even during a rapid downward leap.
+            const float limit = phaseStep * std::min(.082f, (.16f + .18f * delay) * join);
+            tracking = phaseStep + std::clamp(deviation, -limit, limit);
+        }
         const float startPitch = index ? ((family == Choir ? 32.f : 22.f) * variation) * capture : 0.f;
-        const float cents = startPitch + extent * (driftCents + vibratoCents) +
+        // A bow change or a new syllable interrupts the vibrato and
+        // player pressure before the next pitch comes into focus.
+        constexpr float captureCents[]{-18.f, 17.f, -27.f};
+        const float catchPitch = (captureCents[family] + 20.f * variation) * join;
+        const float vibratoPitch = vibratoCents * (1.f - .9f * join);
+        const float cents = startPitch + catchPitch + extent * (driftCents + vibratoPitch) +
                             (scoop + 15.f * variation) * accent - release * (4.f + 7.f * variation);
         timeToChange -= dt;
         if (timeToChange < 0.f)
@@ -449,13 +468,14 @@ struct Player {
         gain *= 1.f - .88f * retake;
         gain *= 1.f - trem * (.32f + .46f * change);
         gain *= 1.f + square(velocity) * accent * (family == Choir ? .09f : .39f);
-        gain *= 1.f - join * (.26f + .11f * variation);
+        constexpr float gap[]{.42f, .51f, .31f};
+        gain *= 1.f - join * (gap[family] + .15f * variation);
         amplitude.aim(gain * (1.f + 2.33f * pulse));
         color.aim(.29f * (.16f + .5f * p.dynamics + .29f * accent + .18f * p.motion * force)
                   * (1.f - release), start);
         const float limit = .065f * phaseStep;
         const float shift = std::clamp(static_cast<float>(slip * dt * cycle / controlFrames), -limit, limit);
-        rate.aim(phaseStep * std::exp2(cents / 1200.f) + shift, start);
+        rate.aim(tracking * std::exp2(cents / 1200.f) + shift, start);
         return retake;
     }
 
@@ -648,7 +668,7 @@ struct Section {
         constexpr float initial[]{3.82f, 3.56f, 3.85f};
         const float contactTime = duration[family] + .16f * attack;
         const float bite = 1.f - smoothstep(age / contactTime);
-        const float change = .71f * join + .41f * retakes;
+        const float change = 1.15f * join + .41f * retakes;
         const float chiff = initial[family] * (bite + change + .31f * release) * (.26f + .83f * velocity);
         const float startWeight = .12f + .88f * smoothstep(.13f + held / (.022f + .37f * attack));
         const float noiseLevel = density * p.air * startWeight * smoothstep(held * 240.f) *

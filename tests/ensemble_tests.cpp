@@ -251,6 +251,40 @@ Audio gesture(Ensemble& synth, int block) {
     return a;
 }
 
+// Join two held pitches without restarting the attack. A large
+// interval should briefly interrupt pressure, then settle in tune.
+void slurs() {
+    Ensemble synth;
+    synth.prepare(48000);
+    Performance p;
+    p.air = p.motion = 0;
+    for (int family = 0; family < 3; ++family) {
+        auto e = only(family);
+        e.vibrato = e.spread = 0;
+        e.attack = .44f;
+        auto line = [&](int block, bool connect) {
+            synth.reset();
+            synth.noteOn(1, 220, .8f, 716);
+            render(synth, p, e, 21000);
+            if (connect) synth.connect(1, .8f, 12);
+            synth.retune(1, 440);
+            Audio out(48000);
+            for (int j = 0; j < 48000; j += block)
+                synth.renderAdd(out.l.data() + j, out.r.data() + j, std::min(block, 48000 - j), p, e);
+            return out;
+        };
+        const auto joined = line(512, true);
+        const auto bend = line(512, false);
+        const double dip = joined.rms(900, 1000) / bend.rms(900, 1000);
+        check(dip > .25 && dip < .94, "connected interval eases pressure without a fresh attack");
+        check(joined.amplitude(440) > .005 && joined.amplitude(220) < .0005,
+              "slurred principal settles at the new pitch");
+        e.spread = .83f;
+        e.vibrato = .6f;
+        check(line(511, true) == line(53, true), "players settle independently of host block size");
+    }
+}
+
 void stress() {
     Ensemble synth;
     for (int rate : {32000, 44100, 48000, 96000, 192000}) {
@@ -280,6 +314,7 @@ int main() {
     registration();
     performance();
     articulation();
+    slurs();
     stress();
     std::printf("Ensemble: %d passed, %d failed\n", checks - failures, failures);
     return failures != 0;
