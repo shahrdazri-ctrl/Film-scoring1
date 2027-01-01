@@ -33,6 +33,7 @@ struct SpaceParams {
     float drive = 0.f, cutoff = 1.f, resonance = 0.f;
     float echo = 0.f, division = .5f, feedback = .35f;
     float mix = .25f, size = .6f, decay = .5f, damping = .5f, predelay = .25f;
+    float direct = .5f, early = .5f, late = .5f;
 };
 
 } // namespace strata

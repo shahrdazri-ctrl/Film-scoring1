@@ -27,8 +27,8 @@ using Controller = Steinberg::Vst::EditController;
 constexpr int width = 1060, height = 640, sidebar = 232;
 constexpr CColor ink{235,236,234}, subdued{166,177,189}, amber{243,190,140}, teal{148,201,200};
 constexpr CColor dark{18,22,28}, panel{26,31,38}, line{51,58,67}, active{64,53,45};
-constexpr const char* pages[]{"Perform","Body","Ensemble","Kinetic","Effects","Motion","Setup","Grains"};
-constexpr std::string_view groups[]{"Play","Body","Ensemble","Kinetic","Effects","Motion","Setup","Grains"};
+constexpr const char* pages[]{"Perform","Body","Ensemble","Kinetic","Effects","Motion","Setup","Grains","Acoustic"};
+constexpr std::string_view groups[]{"Play","Body","Ensemble","Kinetic","Effects","Motion","Setup","Grains","Acoustic"};
 
 enum class Action { Role, Program, Page, Preview, Import, Export, Slot, Copy, Bypass,
                     Knob, Slider, Step, Choice, Item };
@@ -342,11 +342,11 @@ class Panel final : public CView {
         button(c,{900,16,956,46},slot ? "B > A" : "A > B",Action::Copy);
         button(c,{964,16,1038,46},"Bypass",Action::Bypass,0,bypass);
         fill(c,{sidebar,164,width,210},dark);
-        for (int i = 0; i < 8; ++i) {
-            double x = sidebar+14 + 100*i;
-            CRect r{x,164,x+100,210};
+        for (int i = 0; i < 9; ++i) {
+            double x = sidebar+14 + 88*i;
+            CRect r{x,164,x+88,210};
             text(c,r,pages[i],13,i == page ? amber : subdued);
-            if (i == page) fill(c,{x+17,208,x+83,210},amber);
+            if (i == page) fill(c,{x+11,208,x+77,210},amber);
             add(r,Action::Page,i);
         }
     }

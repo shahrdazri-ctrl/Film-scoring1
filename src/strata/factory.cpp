@@ -64,7 +64,7 @@ constexpr Preset sound(const char* name, const char* role, int root, const char*
 constexpr Preset bank[] = {
     sound("Glass Meridian", "Keys", 50,
           "Felt and glass bloom into bowed voices. Hold an open chord and ride the wheel.",
-          .72, {{Piano,.84},{Mallet,.078},{Section,.39},{Felt,.8},{Sympathy,.76},
+          .72, {{Material,"Glass"},{Friction,.28},{Piano,.84},{Mallet,.078},{Section,.39},{Felt,.8},{Sympathy,.76},
           {Hardness,.28},{Strike,.69},{Ring,.64},{Variation,.35},{Strings,.79},{Choir,.48},
           {Vowel,.47},{Spread,.62},{Vibrato,.32},{Bow,.48},{Tail,.61},{Width,.65},
           {Air,.4},{Weight,.55},{Reverb,.42},{Predelay,.36},{Decay,.63},{Size,.72},
@@ -80,14 +80,14 @@ constexpr Preset bank[] = {
 
     sound("Wire Lanterns", "Keys", 55,
           "Hard hammers over a bright pluck. Leave room for dotted echoes.",
-          .77, {{Piano,.79},{Pluck,.35},{Felt,.32},{Pick,.21},{Damping,.37},
+          .77, {{Touch,"Nail"},{Piano,.79},{Pluck,.35},{Felt,.32},{Pick,.21},{Damping,.37},
           {Sympathy,.26},{Ring,.57},{Air,.57},{Weight,.41},{Timbre,.57},{Width,.64},
           {Echo,.34},{Feedback,.56},{Division,"1/8 dotted"},{Reverb,.26},{Decay,.51}},
           {"Triangle","Pan",.1,"2 bars"},{"Pressure","Echo",.25}),
 
     sound("Bone Marimba", "Keys", 55,
           "A soft bar with a woody knock. Alternate velocities to change the strike.",
-          .66, {{Mallet,.57},{Hardness,.27},{Strike,.6},{Variation,.61},
+          .66, {{Material,"Rosewood"},{Roll,"Alternating"},{Mallet,.57},{Hardness,.27},{Strike,.6},{Variation,.61},
           {Timbre,.38},{Ring,.29},{Air,.4},{Curve,.48},{Width,.53},{Weight,.62},
           {Reverb,.2},{Size,.27},{Predelay,.1},{Decay,.28},{Absorb,.63}},
           {"Velocity","Timbre",.21}),
@@ -392,7 +392,7 @@ constexpr Preset bank[] = {
 
     sound("Hide and Ash", "Effects", 43,
           "A slack drum with a deep cavity. Alternate soft taps and open strokes.",
-          .71, {{Drum,.86},{Drop,.46},{Shell,.77},{Ring,.77},{Variation,.57},
+          .71, {{Roll,"Alternating"},{Drum,.86},{Drop,.46},{Shell,.77},{Ring,.77},{Variation,.57},
           {Timbre,.43},{Air,.38},{Weight,.62},{Width,.5},{Curve,.51},{Reverb,.33},
           {Size,.64},{Predelay,.32},{Decay,.47},{Absorb,.59}},
           {"Velocity","Timbre",.19},{"Pressure","Space",.16}),

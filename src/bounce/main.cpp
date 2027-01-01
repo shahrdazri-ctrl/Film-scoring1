@@ -21,6 +21,8 @@ constexpr auto usage = R"(Strata / offline stereo and stem renderer
   --start-sample N    BWF sample timestamp overriding the MIDI SMPTE offset
   --stems DIR         Write aligned ch01.wav, ch02.wav, ... for played channels
   --report FILE       Write JSON with timing, patch assignments and measured levels
+  --float-stems       Print 32-bit float stems before mix attenuation and dither
+  --no-guard          Disable channel peak limiting, preserving print alignment
   --replace           Allow replacement of previous renders
   --help              Print this guide
 )";
@@ -42,6 +44,8 @@ Options parse(int argc, char** argv) {
     o.mix = argv[2];
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
+        if (arg == "--float-stems") { o.floatStems = true; continue; }
+        if (arg == "--no-guard") { o.guard = false; continue; }
         if (arg == "--replace") { o.replace = true; continue; }
         if (++i == argc || !argv[i][0]) throw std::runtime_error("missing value for " + arg);
         const std::string value = argv[i];

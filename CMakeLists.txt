@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(film_scoring_prototype VERSION 0.2.0 LANGUAGES CXX)
+project(film_scoring_prototype VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -128,3 +128,10 @@ add_subdirectory(src/bounce)
 add_executable(strata_bench src/standalone/strata_bench.cpp)
 target_link_libraries(strata_bench PRIVATE strata)
 film_compile_settings(strata_bench)
+
+add_executable(scoring_comparison tools/scoring_comparison.cpp)
+target_link_libraries(scoring_comparison PRIVATE strata)
+add_executable(scoring_audit tools/scoring_audit.cpp)
+target_link_libraries(scoring_audit PRIVATE filmcore)
+film_compile_settings(scoring_audit)
+add_test(NAME scoring_audit COMMAND scoring_audit)

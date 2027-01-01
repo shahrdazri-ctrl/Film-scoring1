@@ -21,13 +21,16 @@ class Instrument {
     void sync(double quarterNotes);
     // Supply an external ID when the host identifies overlapping notes.
     void noteOn(int channel, int key, float velocity, int noteId = -1);
-    void noteOff(int channel, int key, int noteId = -1);
+    void noteOff(int channel, int key, int noteId = -1, float lift = .5f);
     void setWheel(float normalized);
     void bend(int channel, float bipolar);
     void pressure(float amount);
     void cc(int channel, int number, int value);
     void allNotesOff();
     void render(float* left, float* right, int frames);
+    // Offline print options. Set before rendering. Bypass preserves latency.
+    void enableGuard(bool enabled);
+    float guardReductionDb() const;
     int latencySamples() const;
     bool idle() const;
 

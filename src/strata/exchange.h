@@ -10,7 +10,7 @@ namespace strata {
 // values make the file locale independent and easy to diff. Only the UI or
 // offline tools should use these helpers. No file IO on the audio thread.
 inline std::string encodePatch(const Patch& patch, std::string_view name) {
-    std::string result = "STRATA 1\nName=";
+    std::string result = "STRATA 2\nName=";
     const bool valid =
         !name.empty() && name.size() <= 128 &&
         std::none_of(name.begin(), name.end(), [](unsigned char c) { return c < 32 || c == 127; });
@@ -40,7 +40,9 @@ inline bool decodePatch(std::string_view text, Patch& patch, std::string& name) 
             token.remove_suffix(1);
         return token;
     };
-    if (line() != "STRATA 1")
+    const auto version = line();
+    const int count = version == "STRATA 1" ? legacyCount : parameterCount;
+    if (version != "STRATA 1" && version != "STRATA 2")
         return false;
     auto title = line();
     if (!title.starts_with("Name="))
@@ -51,7 +53,7 @@ inline bool decodePatch(std::string_view text, Patch& patch, std::string& name) 
         return false;
     Patch next;
     std::array<bool, parameterCount> found{};
-    for (int n = 0; n < parameterCount; ++n) {
+    for (int n = 0; n < count; ++n) {
         const auto row = line();
         const auto sep = row.find('=');
         if (sep == row.npos)
@@ -59,9 +61,9 @@ inline bool decodePatch(std::string_view text, Patch& patch, std::string& name) 
         const auto key = row.substr(0, sep);
         const auto value = row.substr(sep + 1);
         int i = 0;
-        while (i < parameterCount && key != parameters[i].key)
+        while (i < count && key != parameters[i].key)
             ++i;
-        if (i == parameterCount || found[i])
+        if (i == count || found[i])
             return false;
         float v = 0;
         const auto end = value.data() + value.size();
