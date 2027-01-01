@@ -383,16 +383,31 @@ struct Player {
     float turbulence = 0;
     float tracking = 0;
 
-    void seat(int index, Family family, float seconds, proto::SplitMix64& rng) {
+    void seat(int index, Family family, float seconds, proto::SplitMix64& rng,
+              proto::SplitMix64& seating) {
         constexpr float seats[]{0.f, -.87f, .58f, .88f, -.43f, -.68f, .21f};
-        phase = static_cast<uint32_t>(rng.next());
+        // Keep the same musicians on the stage. Fully independent phase
+        // draws can cancel the fundamental against another held layer.
+        // Move at most 2.5% of a cycle along the shorter arc on a new take.
+        phase = static_cast<uint32_t>(seating.next());
+        const auto delta = static_cast<int32_t>(static_cast<uint32_t>(rng.next()) - phase);
+        phase += static_cast<uint32_t>(static_cast<int32_t>(.05f * delta));
         panL = std::sqrt(.5f - .5f * seats[index]);
         panR = std::sqrt(.5f + .5f * seats[index]);
-        vibrato = rng.unipolar();
-        drift = rng.unipolar();
-        bow = rng.unipolar();
-        variation = rng.bipolar();
-        delay = index == 0 ? 0.f : rng.unipolar();
+        auto vary = [&](float depth) {
+            const float base = seating.unipolar();
+            return base + depth * (rng.unipolar() - base);
+        };
+        vibrato = vary(.065f);
+        drift = vary(.065f);
+        bow = vary(.15f);
+        variation = seating.bipolar();
+        variation += .15f * (rng.bipolar() - variation);
+        delay = index == 0 ? 0.f : vary(.15f);
+        // Keep both streams aligned for the next seat. Pressure and
+        // breath timing remain independent on every take.
+        seating.next();
+        seating.next();
         pressure.rng = proto::SplitMix64(rng.next());
         timeToChange = (.71f + 1.82f * rng.unipolar()) * (family == Strings ? 1.f : 2.2f);
         duration = (family == Strings ? .095f : .27f) * (1.f + .24f * variation);
@@ -550,12 +565,13 @@ struct Section {
     Stereo noiseLow, noiseHigh;
     bool active = false;
 
-    void start(uint64_t id, Family family, float seconds, float hz) {
+    void start(uint64_t id, uint64_t layout, Family family, float seconds, float hz) {
+        proto::SplitMix64 seating(proto::mixSeed(layout, 0x4445534bull + family));
         noise = proto::SplitMix64(proto::mixSeed(id, 0x4445534bull + family));
         const float key = 12.f * std::log2(hz / 220.f);
         const auto pitchSeed = static_cast<uint64_t>(std::lround(8192.f + key * 16.f));
         for (int i = 0; i < playerCount; ++i) {
-            players[i].seat(i, family, seconds, noise);
+            players[i].seat(i, family, seconds, noise, seating);
             players[i].phrase(i, key, pitchSeed);
         }
         noise = proto::SplitMix64(proto::mixSeed(noise.next(), pitchSeed));
@@ -922,7 +938,7 @@ bool Ensemble::playing() const noexcept {
     return false;
 }
 
-void Ensemble::noteOn(uint32_t id, float frequencyHz, float velocity, uint64_t take) {
+void Ensemble::noteOn(uint32_t id, float frequencyHz, float velocity, uint64_t take, uint64_t seating) {
     if (unit(velocity) == 0.f) {
         noteOff(id);
         return;
@@ -935,8 +951,10 @@ void Ensemble::noteOn(uint32_t id, float frequencyHz, float velocity, uint64_t t
     v.active = true;
     v.frequency = v.target = state_->pitch(frequencyHz);
     v.velocity = v.anchor = v.arrival = unit(velocity);
+    const auto gesture = take ? take : id;
     for (int i = 0; i < SectionCount; ++i)
-        v.section[i].start(take ? take : id, static_cast<Family>(i), state_->period, v.frequency);
+        v.section[i].start(gesture, seating ? seating : gesture, static_cast<Family>(i),
+                           state_->period, v.frequency);
 }
 
 void Ensemble::connect(uint32_t id, float velocity, float semitones) {

@@ -154,6 +154,19 @@ int main(int argc, char** argv) {
         check(firm.finite && forte.finite && forte.momentary() > firm.momentary() + .75,
               sound.name, "upper brass accent lost to phase cancellation");
     }
+    // Stone Organ layers a reed, brass and choir here. Re-seating
+    // everyone on each take used to move the same B3 by seven LU.
+    double quiet = 0, loud = -200;
+    const auto& organ = bank[41];
+    for (int i = 1; i <= 24; ++i) {
+        auto patch = organ.patch;
+        patch.set(Param::Sequence, ((3449 * i) % 65536) / 65535.f);
+        const auto stats = measure(inst, patch, 59, 99.f/127, 13);
+        check(stats.finite && stats.peak > 0., organ.name, "invalid repeated take");
+        quiet = std::min(quiet, stats.momentary());
+        loud = std::max(loud, stats.momentary());
+    }
+    check(loud - quiet > .1 && loud - quiet < 3., organ.name, "take variation outside range");
     double low = 0, high = -200, peak = 0, mono = 1;
     for (size_t i = 0; i < bank.size(); ++i) {
         const auto& preset = bank[i];

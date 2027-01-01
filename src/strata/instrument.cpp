@@ -70,6 +70,7 @@ struct Note {
     int linked = 0;
     float velocity = 0, lift = .5f;
     uint64_t take = 0, desks = 0;
+    uint64_t seating() const { return proto::mixSeed(1, 128 * channel + 60); }
 };
 
 // An overlapping line keeps the oscillator and envelope of its first note.
@@ -208,7 +209,7 @@ struct Instrument::State {
             if (index % 2)
                 kinetic.noteOn(line.voice, f, next->velocity, next->take);
             else
-                ensemble.noteOn(line.voice, f, next->velocity, next->desks);
+                ensemble.noteOn(line.voice, f, next->velocity, next->desks, next->seating());
         } else if (line.target != next->id || line.to != logHz) {
             // Finger changes reconnect pressure. Tuning edits, wheels and
             // the intermediate points of a glide must not rearticulate.
@@ -506,7 +507,8 @@ struct Instrument::State {
             if (legato & 1)
                 selectLine(2 * channel);
             else
-                ensemble.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->section), vel, slot->desks);
+                ensemble.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->section),
+                                vel, slot->desks, slot->seating());
         }
         if (base[P::Synth] > 0) {
             slot->linked |= legato & 2;

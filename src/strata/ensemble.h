@@ -8,7 +8,8 @@ namespace strata {
 
 // Three independently voiced sections, played from the same note stream.
 // Prepare before use. All remaining calls belong to the audio thread and do
-// not allocate. A nonzero take seeds the desks independently of voice ownership.
+// not allocate. Take controls each gesture. A shared seating seed gives
+// consecutive gestures the same underlying section of players.
 class Ensemble {
 public:
     static constexpr int polyphony = 16;
@@ -21,7 +22,7 @@ public:
     void prepare(double sampleRate);
     void reset();
     bool playing() const noexcept;
-    void noteOn(uint32_t id, float frequencyHz, float velocity, uint64_t take = 0);
+    void noteOn(uint32_t id, float frequencyHz, float velocity, uint64_t take = 0, uint64_t seating = 0);
     void connect(uint32_t id, float velocity, float semitones);
     void noteOff(uint32_t id);
     // For an ensemble layered over a half-pedalled keyboard. Fully
