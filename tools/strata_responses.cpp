@@ -92,21 +92,31 @@ struct Accumulator {
 };
 
 void run(Instrument& inst, const audit::Sound& sound, int number, int note, int velocity,
-         int take, int fs, int pedal = -1) {
+         int take, int fs, int pedal = -1, int wheel = -1) {
     inst.reset();
     inst.enableGuard(true);
     inst.setTempo(120);
     inst.setPatch(sound.patch);
     if (take) inst.set(Param::Sequence, take/65535.f);
     if (pedal >= 0) inst.cc(0, 64, pedal);
-    inst.noteOn(0, note, velocity / 127.f);
-    const int hold = (pedal >= 0 ? 6 : number == 47 ? 50 : number == 46 ? 28 : 13) * (fs / 10);
+    // Chord stress test. Attack together so adding voices can expose
+    // coherent peaks. Keep the patch's legato and note priority intact.
+    constexpr int voicing[]{0, 7, 15, 26};
+    const bool chord = wheel >= 0;
+    if (chord) inst.cc(0, 1, wheel);
+    const int keys = chord ? 4 : 1;
+    for (int i = 0; i < keys; ++i)
+        inst.noteOn(0, note + voicing[i], velocity / 127.f);
+    const int tenths = number == 47 ? 50 : number == 46 ? 28 : chord ? 25 : 13;
+    const int hold = (pedal >= 0 ? 6 : tenths) * (fs / 10);
     const int end = pedal >= 0 ? 9 * fs / 5 : hold + fs / 2;
     Accumulator meter(fs);
     std::array<float, 512> l{}, r{};
     double ring = 0;
     for (int t = 0; t < end;) {
-        if (t == hold) inst.noteOff(0, note);
+        if (t == hold)
+            for (int i = 0; i < keys; ++i)
+                inst.noteOff(0, note + voicing[i]);
         const int n = std::min(512, (t < hold ? hold : end) - t);
         inst.render(l.data(), r.data(), n);
         for (int i = 0; i < n; ++i) {
@@ -125,6 +135,7 @@ void run(Instrument& inst, const audit::Sound& sound, int number, int note, int 
                   << ',' << inst.guardReductionDb() << '\n';
         return;
     }
+    if (chord) std::cout << ',' << wheel;
     meter.report(inst.guardReductionDb());
 }
 } // namespace
@@ -133,24 +144,25 @@ int main(int argc, char** argv) try {
     const std::string_view mode = argc > 1 ? argv[1] : "";
     const bool pedal = mode == "--pedal";
     const bool velocity = mode == "--velocity";
-    if (pedal || velocity) {
+    const bool chords = mode == "--chords";
+    if (pedal || velocity || chords) {
         ++argv;
         --argc;
     }
     if (argc<3 || argc>9) {
-        std::cerr << "Usage: strata_responses [--pedal|--velocity] PROGRAM_BEGIN PROGRAM_END [RATE [TAKE [LOW [HIGH [STEP [SCORING_DIR]]]]]]\n";
+        std::cerr << "Usage: strata_responses [--pedal|--velocity|--chords] PROGRAM_BEGIN PROGRAM_END [RATE [TAKE [LOW [HIGH [STEP [SCORING_DIR]]]]]]\n";
         return 2;
     }
     int begin=std::stoi(argv[1]), end=std::stoi(argv[2]);
     int rate=argc>3 ? std::stoi(argv[3]) : 48000;
     int take=argc>4 ? std::stoi(argv[4]) : 0;
     int lo=argc>5 ? std::stoi(argv[5]) : 21;
-    int hi=argc>6 ? std::stoi(argv[6]) : 108;
+    int hi=argc>6 ? std::stoi(argv[6]) : chords ? 101 : 108;
     int step=argc>7 ? std::stoi(argv[7]) : 1;
     const std::filesystem::path dir=argc>8?argv[8]:"artifacts/strata/Scoring";
     if (begin<0 || end>audit::count || end<=begin || rate<32000 || rate>192000 || rate%20 ||
-        take<0 || take>65535 || lo<0 || hi>127 || hi<lo || step<1 || step>128) return 2;
-    std::cout << "program,note,velocity,take,rate,"
+        take<0 || take>65535 || lo<0 || hi>(chords ? 101 : 127) || hi<lo || step<1 || step>128) return 2;
+    std::cout << "program,note,velocity,take,rate," << (chords ? "wheel," : "")
               << (pedal ? "pedal,ring,peak,reduction\n"
                         : "peak,momentary,rms,onset,body,release,mono,step,tilt,reduction\n")
               << std::fixed << std::setprecision(pedal ? 5 : 4);
@@ -163,6 +175,10 @@ int main(int argc, char** argv) try {
                 for (int v : {30, 64, 101, 122})
                     for (int depth : {0, 24, 42, 58, 63, 64, 93, 127})
                         run(inst, p, i, key, v, take, rate, depth);
+            } else if (chords) {
+                for (int v : {72, 99, 122})
+                    for (int wheel : {64, 110, 127})
+                        run(inst, p, i, key, v, take, rate, -1, wheel);
             } else if (velocity) {
                 for (int v = 1; v <= 127; ++v) run(inst, p, i, key, v, take, rate);
             } else {
