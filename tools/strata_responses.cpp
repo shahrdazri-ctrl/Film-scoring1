@@ -142,6 +142,14 @@ void run(Instrument& inst, const audit::Sound& sound, int number, int note, int 
 
 int main(int argc, char** argv) try {
     const std::string_view mode = argc > 1 ? argv[1] : "";
+    if (mode == "--list" && argc <= 3) {
+        const std::filesystem::path dir = argc == 3 ? argv[2] : "artifacts/strata/Scoring";
+        for (int i = 0; i < audit::count; ++i) {
+            const auto p = audit::sound(i, dir);
+            std::cout << i << '\t' << p.root << '\t' << p.name << '\n';
+        }
+        return 0;
+    }
     const bool pedal = mode == "--pedal";
     const bool velocity = mode == "--velocity";
     const bool chords = mode == "--chords";
@@ -150,7 +158,8 @@ int main(int argc, char** argv) try {
         --argc;
     }
     if (argc<3 || argc>9) {
-        std::cerr << "Usage: strata_responses [--pedal|--velocity|--chords] PROGRAM_BEGIN PROGRAM_END [RATE [TAKE [LOW [HIGH [STEP [SCORING_DIR]]]]]]\n";
+        std::cerr << "Usage: strata_responses --list [SCORING_DIR]\n"
+                  << "       strata_responses [--pedal|--velocity|--chords] PROGRAM_BEGIN PROGRAM_END [RATE [TAKE [LOW [HIGH [STEP [SCORING_DIR]]]]]]\n";
         return 2;
     }
     int begin=std::stoi(argv[1]), end=std::stoi(argv[2]);
