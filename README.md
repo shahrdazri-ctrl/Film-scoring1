@@ -1,10 +1,12 @@
 # Strata · A film-scoring instrument
 
-[Play the instrument](artifacts/strata/Strata.html) · [Hear Between Tides](artifacts/strata/between-tides.mp3) · [Get the MIDI](artifacts/strata/between-tides.mid) · [Quick guide · PDF](artifacts/strata/Strata-Guide.pdf) · [Manual](docs/strata.md)
+[Play the instrument](artifacts/strata/Strata.html) · [Hear Between Tides](artifacts/strata/between-tides.mp3) · [Get the MIDI](artifacts/strata/between-tides.mid) · [Playing notes for 54 sounds](docs/strata-playing-notes.md) · [Manual](docs/strata.md)
 
-Strata 0.3.0 is a playable development build. Six layers share one set of performance controls, a live granular processor and a stereo effects rack. The editor, VST3 and offline MIDI renderer use the same C++ engine and 48 factory sounds. The instrument synthesizes its sources and rooms mathematically. It needs no sample downloads.
+Strata 0.4.0 is a playable development build. Six layers share one set of performance controls, a live granular processor and a stereo effects rack. The editor, VST3 and offline MIDI renderer use the same C++ engine and 48 factory sounds. The instrument synthesizes its sources and rooms mathematically. It needs no sample downloads.
 
-[Compare five sounds](artifacts/strata/comparison.mp3) · [Listen to the six scoring patches](artifacts/strata/scoring-set.mp3) · [Download patches](artifacts/strata/Scoring) · [Playing notes and test results](docs/strata-scoring.md)
+[Hear eight before-and-after pairs](artifacts/strata/listen-0.4.mp3) · [Hear the six scoring patches](artifacts/strata/scoring-set.mp3) · [Download patches](artifacts/strata/Scoring) · [Sound audit and tests](docs/strata-0.4.md)
+
+**Before upgrading**, print any cues that must sound exactly as approved. Strata keeps the same 48 program slots and 108 patch controls as 0.3.0. The models, rooms and factory settings have changed. The Linux VST3 recalled all saved values in 48 edited test sessions. All 48 rendered differently.
 
 ![Strata studio with Glass Meridian selected](artifacts/strata/studio.png)
 
@@ -24,7 +26,7 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory artifacts/strata
 - [Factory bank](docs/strata-bank.md) lists all sounds by role and register, with playing suggestions and level measurements.
 - [VST3 guide](docs/strata-vst.md) covers installation, MIDI assignments, host automation, project recall and builds for Linux and Windows.
 - [Render and deliver](docs/strata-bounce.md) covers MIDI tempo maps, 24-bit Broadcast Wave prints, aligned stems, session export and sample-accurate checks.
-- [Verification](docs/strata-validation.md) records what was tested, the timing results and the limits of this build.
+- [Sound audit](docs/strata-0.4.md) covers the 54 sounds, level matching, timing and the limits of this build. It includes instructions for creating a blind listening pack.
 
 To build the native engines and render the original demonstration cue, use CMake, Ninja and a C++20 compiler.
 
@@ -37,7 +39,7 @@ ctest --test-dir build --output-on-failure
 python3 tools/strata_session.py build/cue.json build/stems build/Between-Tides.dawproject
 ```
 
-The [prototype measurements](artifacts/prototype/) below describe earlier DSP work. Use the [Strata measurements](artifacts/strata/performance.json) for this instrument. Benchmarks on a shared machine recorded late audio blocks. Check your host under load and print critical parts before delivery.
+The [prototype measurements](artifacts/prototype/) below describe earlier DSP work. See the [0.4.0 measurements](artifacts/strata/validation/0.4.0/) for this instrument. Benchmarks on a shared machine recorded late audio blocks. Check your host under load and print critical parts before delivery.
 
 ---
 

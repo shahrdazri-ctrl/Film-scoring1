@@ -4,6 +4,8 @@ Strata turns a keyboard performance into layered acoustic and electronic sounds.
 
 [Open the instrument](../artifacts/strata/Strata.html) · [Hear the demo](../artifacts/strata/between-tides.mp3) · [Get the score](../artifacts/strata/between-tides.mid) · [Find a sound](strata-bank.md)
 
+**Moving to 0.4.0** — Keep a copy of the old plug-in and print approved cues before upgrading. Saved settings remain usable but the models and factory voicings have changed. See [the listening guide and measurements](strata-0.4.md).
+
 ## First minute
 
 1. Open **Strata.html** in a current desktop browser and click **Audition** to enable audio. If a file preview displays code, download the file and open the local copy. Some browsers require localhost, as described under [Browser setup](#browser-setup).
@@ -95,4 +97,4 @@ CHROMIUM=/usr/bin/chromium node tests/studio_smoke.cjs
 ./build/strata_bounce build/smoke.mid build/replay.wav --channel 1=build/smoke.strata --replace
 ```
 
-See [verification and limitations](strata-validation.md) for the measured range of the build.
+See [verification and limitations](strata-0.4.md) for the measured range of the build.

@@ -3,8 +3,8 @@
 Turn up the **Ensemble** mixer channel, hold a note, and move the three section levels. All three follow the same key, tuning and pitch bend. New sections can fade in during a held note. Keep the Ensemble channel open when playing the note so the engine starts a voice for it.
 
 - **Strings** has a bowed harmonic source, a register-dependent wooden body and an upper bridge resonance. Raise Timbre for a brighter edge. Push Motion above 68% for increasingly deep tremolo.
-- **Brass** starts slightly sharp and settles into pitch. Play firmly with a short Attack for an accent. Raise Dynamics during a held chord to open the upper harmonics.
-- **Choir** uses a glottal pulse, five vocal resonances and filtered breath. Vowel moves from a closed hum through *oo* at 33%, *oh* at 67% and *ah* at 100%. Each attack starts with a more closed vowel. A model of the harmonic energy compensates for level changes when a strong harmonic passes through a resonance.
+- **Brass** reaches the note from slightly below on a light low strike or from above on a firm one. High notes settle from a narrower pitch range. Play firmly with a short Attack for an accent. Raise Dynamics during a held chord to open the upper harmonics.
+- **Choir** uses a glottal pulse, five vowel formants, nasal resonances and filtered breath. Vowel moves from a closed hum through *oo* at 33%, *oh* at 67% and *ah* at 100%. Each attack starts with a more closed vowel. A model of the harmonic energy compensates for level changes when a strong harmonic passes through a resonance.
 
 For a gradual brass entrance beneath strings, try Strings at 65%, Brass at 10%, Spread at 45% and Attack near 35%. Raise Brass and Dynamics together as the phrase builds. Use Expression to duck the phrase without darkening it. For a focused vocal line, start with Choir at 80%, Vowel near 35%, Spread near 20% and Vibrato near 25%. Open the vowel as the note develops. Leave room at the mixer when stacking layers.
 
@@ -24,7 +24,9 @@ For a gradual brass entrance beneath strings, try Strings at 65%, Brass at 10%, 
 
 ## What the engine generates
 
-Each section has its own phase accumulators and seating, seeded from the note ID. The oscillators interpolate between tables generated from harmonic equations at preparation. The selected bandwidth follows pitch and playing pressure. Five stereo state-variable filters model each section’s resonances. Control changes use 48-frame intervals with audio-rate ramps. A real-time render can hold 16 notes and six additional 5 ms fades for voice stealing. The layer has no recorded input, sample library or impulse response.
+Each MIDI channel keeps a stable seating plan. Take and strike count change the gesture, while each pitch changes the timing and phase of individual players. A connected line keeps its section. The lead player changes pitch first, the rest of the section follows and vibrato relaxes briefly. Slurs use the existing players. Repeated strikes start a fresh attack.
+
+Each seat has pressure-dependent waveforms calculated from harmonic series during preparation. Strings use a bow contour with bridge phase differences. For brass a steepening pressure wave adds upper harmonics as the lip buzz establishes itself. The choir couples the glottal pulse to the vowel resonances and closes down on release. Each player has a resonance before panning. Each section has a stereo bank of eight resonators and a separate contact path. Control changes use 48-frame intervals with audio-rate ramps. A real-time render can hold 16 notes and six additional 5 ms fades for voice stealing. The layer has no recorded input, sample library or impulse response.
 
 The engine models hybrid orchestral colours. A player is an oscillator with individual pitch, timing, articulation and pan. Players in one section share its resonances. The choir sings vowels only. The dry mix is additive, so a loud chord can exceed unity before the instrument effects and output stage.
 
@@ -34,8 +36,8 @@ The engine models hybrid orchestral colours. A player is an oscillator with indi
 
 | Section | Mean RMS | Standard deviation | Side/mid energy ratio |
 | --- | ---: | ---: | ---: |
-| Strings | −24.50 dBFS | 0.84 dB | −9.22 dB |
-| Brass | −24.28 dBFS | 1.05 dB | −9.40 dB |
-| Choir | −24.40 dBFS | 1.01 dB | −9.03 dB |
+| Strings | −24.08 dBFS | 1.44 dB | −11.20 dB |
+| Brass | −23.83 dBFS | 0.78 dB | −10.33 dB |
+| Choir | −23.54 dBFS | 0.55 dB | −9.59 dB |
 
 The tests also check pitch, vowel movement, articulation, high-register purity, release, reset, allocation and host block splits. These measurements establish repeatability and signal behaviour. Evaluating the musical realism of the ensemble still requires listening in context.

@@ -2,6 +2,8 @@
 
 The 48 patches use the same [parameter library](../src/strata/factory.cpp) in each host. The numbers here count from 1. Program indices in the C++ API start at 0. Suggested pitches below use middle C = C4 (MIDI 60).
 
+For individual playing suggestions, see [all 54 sounds](strata-playing-notes.md). The [0.4.0 audit](strata-0.4.md) covers loud chords, repeated takes and the full keyboard.
+
 ## Find a starting point
 
 | Programs | Role | Try first | Other sounds in order |
@@ -40,4 +42,4 @@ Most programs use equal temperament and a ±2-semitone bend. **Open Canticle** u
 
 The [factory test](../tests/factory_tests.cpp) plays each suggested note at normalized velocity 0.79 for eight beats at 120 BPM and measures another half-second after release. It checks normalized control values, unique patches, finite output, headroom, mono compatibility and maximum momentary loudness. The meter uses stereo K-weighted energy at 48 kHz in 400 ms windows every 100 ms.
 
-In a native Linux release run, the 48 maximum momentary readings ranged from −26.08 to −21.06 LUFS. The highest single-note sample was −6.90 dBFS. The largest energy loss after averaging left and right was 2.87 dB. These figures describe that audition only. Chords, held pedal, edits and controller changes can move levels substantially. Check the output meter and trim Level when combining layers. The measurements do not establish listener preference or acoustic realism.
+In a native Linux release run, the 48 maximum momentary readings ranged from −27.85 to −20.50 LUFS. The highest single-note sample was −10.75 dBFS. The largest energy loss after averaging left and right was 1.27 dB. These figures describe that audition only. Chords, held pedal, edits and controller changes can move levels substantially. Check the output meter and trim Level when combining layers. The measurements do not establish listener preference or acoustic realism.

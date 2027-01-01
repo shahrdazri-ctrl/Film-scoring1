@@ -6,6 +6,8 @@ Strata is a stereo software instrument. Insert it on a MIDI or instrument track,
 
 ## Install a packaged build
 
+Print approved cues before replacing a previous version. All 108 controls have the same IDs as in 0.3.0, but the sound has changed. The 0.4.0 Linux test package uses the host parameter editor. The graphical editor and its patch import and export buttons described below require a build with VSTGUI enabled. See the [0.4.0 test scope](strata-0.4.md).
+
 Close the DAW, extract the archive and copy the **whole Strata.vst3 directory** for your operating system. Keep the nested Contents folder and all its files together. The two platform folders are alternatives.
 
 | Platform | Bundle in archive | Standard destination |
@@ -74,7 +76,7 @@ cmake --build build/win --parallel 2 --target strata_bounce strata_vst_tests val
 
 # In a Wine environment with the normal Z drive mapping
 plugin="Z:$PWD/build/win/VST3/Release/Strata.vst3"
-wine build/win/bin/moduleinfotool.exe -create -version 0.3.0 -path "$plugin" \
+wine build/win/bin/moduleinfotool.exe -create -version 0.4.0 -path "$plugin" \
   -output "$plugin/Contents/Resources/moduleinfo.json"
 wine build/win/bin/strata_vst_tests.exe "$plugin"
 wine build/win/bin/validator.exe -e "$plugin"
