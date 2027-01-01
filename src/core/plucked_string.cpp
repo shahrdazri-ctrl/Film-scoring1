@@ -148,7 +148,21 @@ void PluckedStringVoice::calibrateLoop(double f0, double dampingCoeff, double t6
 
     using cd = std::complex<double>;
     const cd z(std::cos(w), -std::sin(w)); // e^{-jw}
-    const cd loopFilter = d + (1.0 - d) * 0.5 * (1.0 + z);
+    cd loopFilter = d + (1.0 - d) * 0.5 * (1.0 + z);
+    if (displacement_) {
+        // A stiff wire returns short waves earlier than the fundamental.
+        // Match the first-order allpass's small-frequency phase curvature
+        // to f_n/f_1 = n (1 + B(n^2 - 1)/2). For DC delay D this gives
+        // D^3 - D = 6 B period / w^2. Re-tune the full loop below.
+        const double b = clampd(.000059 * std::sqrt(f0 / 260.), .000024, .00021);
+        const double target = 6. * b * period / (w*w);
+        double delay = 1. + std::cbrt(target);
+        for (int i = 0; i < 5; ++i)
+            delay -= (delay*delay*delay - delay - target) / (3.*delay*delay - 1.);
+        dispersion_ = static_cast<float>((1. - delay) / (1. + delay));
+        const double a = dispersion_;
+        loopFilter = ((1. - d) / (1. - d*z)) * ((a + z) / (1. + a*z));
+    }
 
     // Solve the phase condition directly. After the damping filter's
     // phase delay, the remaining fractional phase is 2 atan(f tan(w/2))
@@ -169,6 +183,21 @@ void PluckedStringVoice::calibrateLoop(double f0, double dampingCoeff, double t6
 }
 
 double PluckedStringVoice::dampingForLoop(double f0, double dampingParam, double t60Target) const {
+    if (displacement_) {
+        // One physical loss curve at every render rate. A pole b has
+        // |H|^-2 = 1 + 4 b sin²(w/2) / (1-b)². Scale that coefficient
+        // with rate² so that the loss at a given frequency stays put.
+        const double d = dampingParam, d2 = d*d;
+        const double rate = sampleRate_ / 48000.;
+        const double strength = .024 + .255*d2 + .82*d2*d2*d2;
+        const double loss = strength * std::sqrt(210. / f0) * rate * rate;
+        const double gain = std::pow(10., -3. / (f0 * t60Target));
+        const double w = kPi * f0 / sampleRate_;
+        // Keep the fundamental attainable without amplifying DC.
+        const double limit = std::max(0., (.9999 / (gain*gain) - 1.) / (4.*std::sin(w)*std::sin(w)));
+        const double root = std::sqrt(1. + 4. * std::min(loss, limit));
+        return (root - 1.) / (root + 1.);
+    }
     // The loop filter is d*raw + (1-d)*average(raw[n], raw[n-1]); its loss at
     // the fundamental falls as d approaches 1. Scale the averaging weight down
     // for high notes so a short high-string period does not lose the
@@ -188,6 +217,18 @@ double PluckedStringVoice::dampingForLoop(double f0, double dampingParam, double
     if (discriminant > 0.)
         avgWeight = std::min(avgWeight, 1. - std::sqrt(discriminant));
     return 1.0 - avgWeight;
+}
+
+float PluckedStringVoice::filterReturn(float raw, float& history) {
+    if (!displacement_) {
+        const float avg = .5f * (raw + history);
+        history = raw;
+        return dampingCoeff_ * raw + (1.f - dampingCoeff_) * avg;
+    }
+    history = raw + dampingCoeff_ * (history - raw);
+    const float wave = dispersion_ * history + dispersionState_;
+    dispersionState_ = history - dispersion_ * wave;
+    return wave;
 }
 
 void PluckedStringVoice::tuneCross(double hz) {
@@ -215,6 +256,7 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     active_ = true;
     releasing_ = false;
     cleanProbe_ = false;
+    displacement_ = params.displacement;
     ghostFadeRemaining_ = 0;
     ghostFadeTotal_ = 1;
     noteId_ = noteId;
@@ -304,7 +346,6 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     // where the loop is too long to contribute to the first 30 ms.
     contact_ = SplitMix64(mixSeed(0x57495245ULL, static_cast<uint64_t>(midi_)));
     contactBlend_ = static_cast<float>(.86 * clampd((period / sr - .022) / .008, 0., 1.));
-    displacement_ = params.displacement;
     if (displacement_) {
         // A string drawn aside at p has two straight segments. The odd
         // continuation of that shape drives the travelling loop. A finite
@@ -334,6 +375,7 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
             buffer_[(i-1-delayInt_)&bufferMask_] = static_cast<float>(
                 height * shape((i-1+delayFrac_)*increment));
         prevApY_ = prevRaw_ = static_cast<float>(height * shape(-increment));
+        dispersionState_ = prevRaw_ * (1.f - dispersion_);
         excGain_ *= static_cast<float>(.08 + .30*force*force);
         for (size_t i=0; i<cross_.size(); ++i) {
             auto& m = cross_[i];
@@ -413,6 +455,7 @@ void PluckedStringVoice::startCleanPathProbe(double frequencyHz, double targetAm
     bufferSize_ = activeSize;
     bufferMask_ = activeSize - 1;
 
+    displacement_ = false;
     const double d = dampingForLoop(f0, static_cast<double>(params.damping), t60_);
     baseDampingCoeff_ = d;
     calibrateLoop(f0, d, t60_);
@@ -444,7 +487,6 @@ void PluckedStringVoice::startCleanPathProbe(double frequencyHz, double targetAm
     excTotalSamples_ = 0;
     excRingLength_ = 1;
     cleanProbe_ = true;
-    displacement_ = false;
     rng_ = SplitMix64{};
 }
 
@@ -580,7 +622,6 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         const float delayFrac = delayFrac_;
         const float allpassCoeff = allpassCoeff_;
         const float loopGain = loopGain_;
-        const float dampingCoeff = dampingCoeff_;
         const float panL = panL_;
         const float panR = panR_;
         const float radSideGain = radSideGain_;
@@ -629,9 +670,7 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         if (delayFrac <= 0.0001f) {
             for (int i = 0; i < frames; ++i) {
                 const float raw = ring[(writePos - delayInt) & mask];
-                const float avg = 0.5f * (raw + prevRaw);
-                const float loopFiltered = dampingCoeff * raw + (1.0f - dampingCoeff) * avg;
-                prevRaw = raw;
+                const float loopFiltered = filterReturn(raw, prevRaw);
                 ring[writePos] = loopGain * loopFiltered + 0.0f;
                 writePos = (writePos + 1) & mask;
                 if (!emit(i, raw)) {
@@ -641,9 +680,7 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         } else if (delayFrac >= 0.999999f) {
             for (int i = 0; i < frames; ++i) {
                 const float raw = ring[(writePos - delayInt - 1) & mask];
-                const float avg = 0.5f * (raw + prevRaw);
-                const float loopFiltered = dampingCoeff * raw + (1.0f - dampingCoeff) * avg;
-                prevRaw = raw;
+                const float loopFiltered = filterReturn(raw, prevRaw);
                 ring[writePos] = loopGain * loopFiltered + 0.0f;
                 writePos = (writePos + 1) & mask;
                 if (!emit(i, raw)) {
@@ -658,9 +695,7 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
                 const float raw1 = ring[idxB];
                 const float raw = allpassCoeff * raw0 + raw1 - allpassCoeff * prevApY;
                 prevApY = raw;
-                const float avg = 0.5f * (raw + prevRaw);
-                const float loopFiltered = dampingCoeff * raw + (1.0f - dampingCoeff) * avg;
-                prevRaw = raw;
+                const float loopFiltered = filterReturn(raw, prevRaw);
                 ring[writePos] = loopGain * loopFiltered + 0.0f;
                 writePos = (writePos + 1) & mask;
                 if (!emit(i, raw)) {
@@ -710,10 +745,7 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
             prevApY_ = raw;
         }
 
-        // Loop damping filter: d*raw + (1-d)*average(raw[n], raw[n-1]).
-        const float avg = 0.5f * (raw + prevRaw_);
-        const float loopFiltered = dampingCoeff_ * raw + (1.0f - dampingCoeff_) * avg;
-        prevRaw_ = raw;
+        const float loopFiltered = filterReturn(raw, prevRaw_);
 
         float excitation = 0.0f;
         if (excPos_ < excTotalSamples_) {

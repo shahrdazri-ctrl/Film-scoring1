@@ -511,6 +511,49 @@ void registerDamping() {
     check(decay(76, true) < .2 * decay(76, false), "lower strings damp after lift");
 }
 
+void pluckRates() {
+    // Resolve the 15th partial of a G3 pluck near 3 kHz, including its
+    // small upward stretch. Project onto a Hann window after the glide.
+    double low = 0., high = -200.;
+    for (int sr : {32000, 44100, 48000, 96000, 192000}) {
+        proto::PluckedStringVoice v;
+        v.prepare(sr);
+        proto::PluckedStringParams p;
+        p.displacement = true;
+        p.pickNoiseMix = .06f;
+        p.damping = .43f;
+        p.pluckPosition = .2255f;
+        p.decayScale = 1.86f;
+        p.bodyMix = .44f;
+        const int key = 55;
+        v.start(1, key, .78f, p);
+        Audio a(sr * 3 / 5);
+        v.addSamples(a.l.data(), a.r.data(), static_cast<int>(a.l.size()));
+        const double f = proto::midiToHz(key);
+        auto power = [&](double hz, int start, int count) {
+            double x = 0., y = 0.;
+            for (int i = 0; i < count; ++i) {
+                const double w = 1. - std::cos(proto::kTwoPi * i / count);
+                const double q = proto::kTwoPi * hz * i / sr;
+                x += w * a.l[start + i] * std::cos(q);
+                y += w * a.l[start + i] * std::sin(q);
+            }
+            return x*x + y*y;
+        };
+        auto early = [&](double hz) { return power(hz, sr / 10, sr / 10); };
+        double top = 0;
+        for (int i = -6; i <= 36; i += 3)
+            top = std::max(top, early(15*f + i));
+        const double ratio = 10. * std::log10(top / early(f));
+        low = std::min(low, ratio);
+        high = std::max(high, ratio);
+        auto held = [&](double hz) { return power(hz, sr / 5, sr * 2 / 5); };
+        check(std::isfinite(ratio) && held(f) > std::max(held(f - .25), held(f + .25)),
+              "stiff string settles at its intended pitch");
+    }
+    check(high - low < 3., "pluck brilliance is consistent across render rates");
+}
+
 void surfaceStrikes() {
     // Retakes change the local strike, but never retune the drum or
     // change the level of the whole note by several dB near a nodal line.
@@ -762,6 +805,7 @@ int main() {
     registerDamping();
     sectionTakes();
     surfaceStrikes();
+    pluckRates();
     automation();
     dormancy();
     stress(44100);

@@ -120,6 +120,9 @@ private:
     void calibrateLoop(double f0, double dampingCoeff, double t60Target);
     double dampingForLoop(double f0, double dampingParam, double t60Target) const;
 
+    float filterReturn(float raw, float& history);
+    float dispersion_ = 0, dispersionState_ = 0;
+
     double sampleRate_ = 48000.0;
     int bufferSize_ = 8192;
     int bufferMask_ = 8191;
