@@ -3,6 +3,7 @@
 #include "strata/ensemble.h"
 #include "strata/friction.h"
 #include "strata/kinetic.h"
+#include "strata/pedal_strings.h"
 #include "strata/grains.h"
 #include "strata/space.h"
 
@@ -111,6 +112,7 @@ struct Instrument::State {
         : rate(sr), smooth(1.0 - std::exp(-1.0 / (.004 * rate))), piano(rate, 48), mallet(rate, 24),
           drum(rate, 20), pluck(rate, 24) {
         cabinet.prepare(sr);
+        pedalStrings.prepare(sr);
         ensemble.prepare(sr);
         kinetic.prepare(sr);
         grains.prepare(sr);
@@ -129,6 +131,7 @@ struct Instrument::State {
     Space rack;
     Friction friction;
     Cabinet cabinet;
+    PedalStrings pedalStrings;
     std::array<std::array<uint64_t, 128>, 16> strikes{};
     float pedalDepth = 0;
     Patch base, mod;
@@ -252,6 +255,7 @@ struct Instrument::State {
     void changed() {
         tuning = static_cast<proto::TuningTable>(base.index(P::Tuning));
         piano.setBusTuningTable(tuning);
+        pedalStrings.tune(tuning);
         retune();
     }
 
@@ -513,7 +517,8 @@ struct Instrument::State {
         const auto busy = [](const auto& layer) {
             return layer.activeVoiceCount() || layer.activeGhostCount();
         };
-        if (busy(piano) || cabinet.playing() || piano.sympatheticBusActive() || busy(mallet) || busy(drum) || busy(pluck))
+        if (busy(piano) || cabinet.playing() || pedalStrings.playing() || piano.sympatheticBusActive() ||
+            busy(mallet) || busy(drum) || busy(pluck))
             return;
         // No key, grain, pedal or effect can produce another audible sample.
         // Retain the musical clock, controllers and per-strike variation seed.
@@ -535,6 +540,7 @@ struct Instrument::State {
                 piano.addSamples(left, right, frames);
                 friction.add(left, right, frames, mod[P::Friction],
                              unit(performance.dynamics + .4f * aftertouch), smooth * .035f);
+                pedalStrings.add(left, right, frames, pedalDepth, mod[P::Sympathy]);
                 cabinet.add(left, right, frames);
                 break;
             case 1:
@@ -592,6 +598,7 @@ void Instrument::reset() {
     auto& s = *s_;
     s.piano.reset();
     s.cabinet.reset();
+    s.pedalStrings.reset();
     s.mallet.reset();
     s.drum.reset();
     s.pluck.reset();

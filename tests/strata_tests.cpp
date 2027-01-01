@@ -4,6 +4,7 @@
 #include "core/hammer_contact.h"
 #include "core/modal_bank.h"
 #include "strata/cabinet.h"
+#include "strata/pedal_strings.h"
 
 #include <array>
 #include <cstdio>
@@ -279,6 +280,8 @@ void acoustic() {
     const auto dry = play(0, .5f, false);
     const auto half = play(42, .5f, false);
     check(dry < half && half < play(127, .5f, false), "pedal travel orders release energy");
+    const double edge = play(63, .5f, false) / play(64, .5f, false);
+    check(edge > .98 && edge < 1.02, "half pedal crosses the sustain switch without a release level step");
     check(dry < play(0, .5f, true), "re-pedalling catches a release");
     check(play(0, 1.f, false) < play(0, 0.f, false), "key lift controls damper speed");
 
@@ -405,6 +408,38 @@ void cabinet() {
         Audio rest(rate / 60);
         box.add(rest.l.data(), rest.r.data(), rate / 60);
         check(!box.playing() && rest.peak() == 0.f, "cabinet reset invalidates old paths");
+    }
+}
+
+void woundStrings() {
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        PedalStrings strings;
+        strings.prepare(rate);
+        auto ring = [&](float pedal, float amount, int block) {
+            strings.reset();
+            Audio a(rate);
+            const int strike = rate / 20;
+            a.l[strike] = a.r[strike] = 1.f;
+            for (int i = 0; i < rate;) {
+                const int n = std::min(block, rate - i);
+                strings.add(a.l.data() + i, a.r.data() + i, n, pedal, amount);
+                i += n;
+            }
+            a.l[strike] = a.r[strike] = 0;
+            return a;
+        };
+        const auto full = ring(1.f, 1.f, rate);
+        check(full == ring(1.f, 1.f, 79), "wound-string response is invariant to host block splits");
+        check(full.rms(rate / 5) > ring(.25f, 1.f, 63).rms(rate / 5) && full.l != full.r,
+              "pedal opens stereo resonance");
+        check(ring(0.f, 1.f, rate).peak() == 0 && ring(1.f, 0.f, rate).peak() == 0,
+              "closed dampers and zero sympathy bypass the wound strings");
+        strings.tune(proto::TuningTable::FiveLimitJust);
+        const auto just = ring(1.f, 1.f, 113);
+        check(just != full && just.peak() < .05f, "wound strings track the tuning table");
+        Audio rest(rate);
+        strings.add(rest.l.data(), rest.r.data(), rate, 0.f, 1.f);
+        check(!strings.playing() && rest.rms(rate * 3 / 4) == 0., "lowering the dampers ends the return");
     }
 }
 
@@ -622,6 +657,7 @@ int main() {
     hammerContact();
     modalBend();
     cabinet();
+    woundStrings();
     registerDamping();
     sectionTakes();
     automation();

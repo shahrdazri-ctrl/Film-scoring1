@@ -11,6 +11,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace {
 using namespace strata;
@@ -91,32 +92,53 @@ struct Accumulator {
 };
 
 void run(Instrument& inst, const audit::Sound& sound, int number, int note, int velocity,
-         int take, int fs) {
+         int take, int fs, int pedal = -1) {
     inst.reset();
     inst.enableGuard(true);
     inst.setTempo(120);
     inst.setPatch(sound.patch);
     if (take) inst.set(Param::Sequence, take/65535.f);
-    inst.noteOn(0,note,velocity/127.f);
-    const int hold = (number==47? 50 : number==46 ? 28 : 13) * (fs/10);
-    const int end = hold + fs/2;
+    if (pedal >= 0) inst.cc(0, 64, pedal);
+    inst.noteOn(0, note, velocity / 127.f);
+    const int hold = (pedal >= 0 ? 6 : number == 47 ? 50 : number == 46 ? 28 : 13) * (fs / 10);
+    const int end = pedal >= 0 ? 9 * fs / 5 : hold + fs / 2;
     Accumulator meter(fs);
-    std::array<float,512> l{},r{};
-    for (int t=0;t<end;) {
-        if (t==hold) inst.noteOff(0,note);
-        const int n=std::min(512,(t<hold?hold:end)-t);
-        inst.render(l.data(),r.data(),n);
-        for (int i=0;i<n;++i) meter.measure(l[i],r[i],hold);
-        t+=n;
+    std::array<float, 512> l{}, r{};
+    double ring = 0;
+    for (int t = 0; t < end;) {
+        if (t == hold) inst.noteOff(0, note);
+        const int n = std::min(512, (t < hold ? hold : end) - t);
+        inst.render(l.data(), r.data(), n);
+        for (int i = 0; i < n; ++i) {
+            meter.measure(l[i], r[i], hold);
+            // In pedal mode isolate the late decay 0.5–1.2 s after key-up.
+            if (pedal >= 0 && t + i >= hold + fs / 2)
+                ring += .5 * (l[i] * l[i] + r[i] * r[i]);
+        }
+        t += n;
     }
     std::cout << number << ',' << note << ',' << velocity << ',' << take << ',' << fs;
+    if (pedal >= 0) {
+        if (!std::isfinite(ring) || !std::isfinite(meter.stereo))
+            throw std::runtime_error("Non-finite samples");
+        std::cout << ',' << pedal << ',' << db(ring / (.7 * fs)) << ',' << db(meter.peak * meter.peak)
+                  << ',' << inst.guardReductionDb() << '\n';
+        return;
+    }
     meter.report(inst.guardReductionDb());
 }
 } // namespace
 
 int main(int argc, char** argv) try {
+    const std::string_view mode = argc > 1 ? argv[1] : "";
+    const bool pedal = mode == "--pedal";
+    const bool velocity = mode == "--velocity";
+    if (pedal || velocity) {
+        ++argv;
+        --argc;
+    }
     if (argc<3 || argc>9) {
-        std::cerr << "Usage: strata_responses PROGRAM_BEGIN PROGRAM_END [RATE [TAKE [LOW [HIGH [STEP [SCORING_DIR]]]]]]\n";
+        std::cerr << "Usage: strata_responses [--pedal|--velocity] PROGRAM_BEGIN PROGRAM_END [RATE [TAKE [LOW [HIGH [STEP [SCORING_DIR]]]]]]\n";
         return 2;
     }
     int begin=std::stoi(argv[1]), end=std::stoi(argv[2]);
@@ -128,17 +150,28 @@ int main(int argc, char** argv) try {
     const std::filesystem::path dir=argc>8?argv[8]:"artifacts/strata/Scoring";
     if (begin<0 || end>audit::count || end<=begin || rate<32000 || rate>192000 || rate%20 ||
         take<0 || take>65535 || lo<0 || hi>127 || hi<lo || step<1 || step>128) return 2;
-    std::cout << "program,note,velocity,take,rate,peak,momentary,rms,onset,body,release,mono,step,tilt,reduction\n"
-              << std::fixed << std::setprecision(4);
+    std::cout << "program,note,velocity,take,rate,"
+              << (pedal ? "pedal,ring,peak,reduction\n"
+                        : "peak,momentary,rms,onset,body,release,mono,step,tilt,reduction\n")
+              << std::fixed << std::setprecision(pedal ? 5 : 4);
     Instrument inst;
     inst.prepare(rate);
     for (int i=begin;i<end;++i) {
         const auto p = audit::sound(i,dir);
         for (int key=lo;key<=hi;key+=step) {
-            for (int v : {24,47,72,99,122}) run(inst,p,i,key,v,take,rate);
+            if (pedal) {
+                for (int v : {30, 64, 101, 122})
+                    for (int depth : {0, 24, 42, 58, 63, 64, 93, 127})
+                        run(inst, p, i, key, v, take, rate, depth);
+            } else if (velocity) {
+                for (int v = 1; v <= 127; ++v) run(inst, p, i, key, v, take, rate);
+            } else {
+                for (int v : {24, 47, 72, 99, 122}) run(inst, p, i, key, v, take, rate);
+            }
             std::cout.flush();
         }
     }
+    return 0;
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;
