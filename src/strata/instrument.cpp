@@ -67,6 +67,7 @@ struct Note {
     int external = -1;
     int linked = 0;
     float velocity = 0, lift = .5f;
+    uint64_t take = 0;
 };
 
 // An overlapping line keeps the oscillator and envelope of its first note.
@@ -199,10 +200,18 @@ struct Instrument::State {
             line.from = line.to = logHz;
             const auto f = hz * pitch(next->channel);
             if (index % 2)
-                kinetic.noteOn(line.voice, f, next->velocity);
+                kinetic.noteOn(line.voice, f, next->velocity, next->take);
             else
-                ensemble.noteOn(line.voice, f, next->velocity);
+                ensemble.noteOn(line.voice, f, next->velocity, next->take);
         } else if (line.target != next->id || line.to != logHz) {
+            // Finger changes reconnect pressure. Tuning edits, wheels and
+            // the intermediate points of a glide must not rearticulate.
+            if (line.target != next->id) {
+                if (index % 2)
+                    kinetic.connect(line.voice, next->velocity);
+                else
+                    ensemble.connect(line.voice, next->velocity, 12. * (logHz - line.to));
+            }
             line.from = line.position(frame);
             line.to = logHz;
             line.target = next->id;
@@ -339,12 +348,13 @@ struct Instrument::State {
                     release(n);
     }
 
-    void strike(const Note& n, float vel) {
+    void strike(Note& n, float vel) {
         const int key = n.body;
         const auto id = n.id;
         // Ownership is global, but take variation is local to this key.
         const auto count = ++strikes[n.channel][n.key];
         const uint64_t seed = count + (uint64_t(std::lround(mod[P::Sequence] * 65535)) << 32);
+        n.take = proto::mixSeed(seed, 128 * n.channel + n.key);
         const int stroke = mod.index(P::Roll);
         const float hand = (stroke & 1) ? (count % 2 ? -1.f : 1.f) : 0.f;
         const float openness = stroke >= 2 ? .30f : 1.f;
@@ -365,7 +375,7 @@ struct Instrument::State {
             p.coupledHammer = true;
             p.hammerNoiseLevel = (.22f + .64f * air) * (1.f - .57f * mod[P::Soft]);
             p.outputLevel = .37f * (1.f - .19f * mod[P::Soft]);
-            p.bodyMix = .2f;
+            p.bodyMix = .32f;
             p.decayScale = 1.19f * ring;
             p.sympatheticLevel = 2.f * mod[P::Sympathy];
             p.twinPhaseRandom = .06f;
@@ -388,6 +398,7 @@ struct Instrument::State {
             m.strikePosition = .02 + .48 * unit(mod[P::Strike] + hand * .028f);
             m.clickLevelScale = .2f + .86f * air;
             m.stereoSpread = .38f;
+            m.bodyMix = m.material == proto::BarMaterial::Wood ? .37f : .22f;
             m.decaySeconds = openness * ring * (m.material == proto::BarMaterial::Wood ? .95f :
                                      m.material == proto::BarMaterial::Glass ? 2.1f : 1.35f);
             m.releaseSeconds = .11 * ring;
@@ -418,6 +429,8 @@ struct Instrument::State {
             p.pluckPosition = .05f + .45f * mod[P::Pick];
             p.strikeSeed = seed;
             p.pickTransient = unit(2.f * mod[P::PickClick] * (.16f + .55f * air));
+            p.displacement = true;
+            p.bodyMix = .44f;
             p.pickNoiseMix = .045f + .065f * air;
             p.pickToneScale = 1.f + color;
             p.stereoSpread = .5f;
@@ -471,14 +484,14 @@ struct Instrument::State {
             if (legato & 1)
                 selectLine(2 * channel);
             else
-                ensemble.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->section), vel);
+                ensemble.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->section), vel, slot->take);
         }
         if (base[P::Synth] > 0) {
             slot->linked |= legato & 2;
             if (legato & 2)
                 selectLine(2 * channel + 1);
             else
-                kinetic.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->synth), vel);
+                kinetic.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->synth), vel, slot->take);
         }
         remaining = 0;
     }

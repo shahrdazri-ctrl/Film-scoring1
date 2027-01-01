@@ -80,14 +80,14 @@ constexpr Preset bank[] = {
 
     sound("Wire Lanterns", "Keys", 55,
           "Hard hammers over a bright pluck. Leave room for dotted echoes.",
-          .77, {{Touch,"Nail"},{Piano,.79},{Pluck,.35},{Felt,.32},{Pick,.21},{Damping,.37},
+          .708, {{Touch,"Nail"},{Piano,.79},{Pluck,.29},{Felt,.32},{Pick,.21},{Damping,.37},
           {Sympathy,.26},{Ring,.57},{Air,.57},{Weight,.41},{Timbre,.57},{Width,.64},
           {Echo,.34},{Feedback,.56},{Division,"1/8 dotted"},{Reverb,.26},{Decay,.51}},
           {"Triangle","Pan",.1,"2 bars"},{"Pressure","Echo",.25}),
 
     sound("Bone Marimba", "Keys", 55,
           "A soft bar with a woody knock. Alternate velocities to change the strike.",
-          .66, {{Material,"Rosewood"},{Roll,"Alternating"},{Mallet,.57},{Hardness,.27},{Strike,.6},{Variation,.61},
+          .66, {{Material,"Rosewood"},{Roll,"Alternating"},{Mallet,.69},{Hardness,.34},{Strike,.69},{Variation,.61},
           {Timbre,.38},{Ring,.29},{Air,.4},{Curve,.48},{Width,.53},{Weight,.62},
           {Reverb,.2},{Size,.27},{Predelay,.1},{Decay,.28},{Absorb,.63}},
           {"Velocity","Timbre",.21}),

@@ -16,7 +16,8 @@ public:
     void prepare(double sampleRate);
     void reset();
     bool playing() const noexcept;
-    void noteOn(uint32_t id, float frequencyHz, float velocity);
+    void noteOn(uint32_t id, float frequencyHz, float velocity, uint64_t take = 0);
+    void connect(uint32_t id, float velocity);
     void noteOff(uint32_t id);
     void retune(uint32_t id, float frequencyHz);
     void sync(double beats);
@@ -46,16 +47,18 @@ private:
         bool active = false, fresh = true, released = false;
         int fade = 0;
         double age = 0.0, sweepProgress = 0.0;
-        float pitch = 0.f, target = 0.f, velocity = 0.f;
+        float pitch = 0.f, target = 0.f, velocity = 0.f, anchor = 0, arrival = 0.f;
         float attack = 0.f, tail = 1.f;
         float driftRate = 0.f, driftStart = 0.f;
+        float transient = 1.f, lastPulse = 0.f;
         proto::SplitMix64 noise{};
         uint32_t phase = 0, metalPhase = 0;
         std::array<uint32_t, 4> stack{};
         std::array<float, 4> spread{};
         Ramp gain, increment, octave, fundamental, saw, cloud, sub;
+        Ramp growl, breeze, edgeCut;
         Ramp pmDepth, pmGain, metal, duty, pwm, noiseGain, noiseCut, cut, damping;
-        Filter toneMid, toneSide, airMid, airSide;
+        Filter toneMid, toneSide, airMid, airSide, edgeAir;
 
         void update(const Kinetic& synth, int count);
         void render(const Kinetic& synth, float* mid, float* side, int count);

@@ -130,6 +130,24 @@ private:
     int noiseAttackRemaining_ = 0;
     int noiseAttackTotal_ = 1;
 
+    struct ActionMode {
+        double x = 0, y = 0, c = 0, s = 0;
+        void strike(double rate, double hz, double seconds, double strength) {
+            const double r = std::exp(-1. / (rate * seconds));
+            c = r * std::cos(kTwoPi * hz / rate);
+            s = r * std::sin(kTwoPi * hz / rate);
+            x = strength;
+            y = 0;
+        }
+        float tick() {
+            const double next = c*x - s*y;
+            y = s*x + c*y;
+            x = next;
+            return static_cast<float>(y);
+        }
+    };
+    ActionMode keyBed_[2]{};
+    int keyBedDelay_ = 0;
     bool releaseNoiseActive_ = false;
     float releaseNoiseGain_ = 0.0f;
     float releaseNoiseEnv_ = 0.0f;

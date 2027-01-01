@@ -204,6 +204,12 @@ private:
     int contactRemaining_ = 0;
     int contactTotal_ = 1;
 
+    // A separate, short shell impulse. Air and skin pitch can glide
+    // without retuning the wooden rim.
+    BodyResonator shell_{};
+    int shellRemaining_ = 0, shellAttack_ = 0;
+    float shellDrive_ = 0;
+
     // Sub-octave kettle/air-cavity mode.
     float airDrive_ = 0, airState_ = 0, airRate_ = 0;
     double cavityPhase_ = 0.0;

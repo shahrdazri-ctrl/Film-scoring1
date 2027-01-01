@@ -24,6 +24,14 @@ constexpr BodyResonanceSpec kPianoBodyUpper[] = {
 };
 constexpr int kPianoBodyCount = 6;
 constexpr int kPianoTwinCount = 8;
+
+// Fourier magnitude of a finite raised-cosine pressure pulse, normalized
+// to unit impulse area. The removable singularity at one cycle is 1/2.
+double hammerPressure(double cycles) {
+    if (cycles < 1.e-6) return 1.;
+    if (std::abs(cycles - 1.) < 1.e-5) return .5;
+    return std::abs(std::sin(kPi * cycles) / (kPi * cycles * (1. - cycles*cycles)));
+}
 } // namespace
 
 double FeltPianoVoice::fundamentalT60Design(int midi) {
@@ -139,7 +147,13 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     // Stiffer strings in the treble: B grows with pitch, giving realistic
     // stretched upper partials. Mode 1 stays at exactly f0.
     const double stiffness = 0.00008 + 0.00030 * std::pow(f0 / 440.0, 1.3);
-    const double hammerPosition = params.coupledHammer ? .128 - .033 * registerPos : .118;
+    // Felt compacts under force. A smaller treble hammer stays on the
+    // string for less time. Preserve a stable contact point for each key.
+    const double pad = clampd(params.attackScale, .25, 4.);
+    const double contact = (.000065 + (.00039 + .00153 * felt) * (1.18 - .58 * vel) /
+                            (1. + f0 / 255.)) * std::sqrt(pad);
+    const double hammerPosition = params.coupledHammer ?
+        .131 - .037 * registerPos + .0024 * std::sin(.68 * midi_) : .118;
     // Felt lowers the hammer spectrum's corner; velocity opens it again.
     // A faster, stiffer strike also tilts the spectrum brighter at high velocity.
     const double hammerCornerHz = params.coupledHammer
@@ -196,12 +210,14 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
             const double highPass = fn / std::sqrt(fn * fn + 61. * 61.);
             const double bridge = 1. + .15 * std::sin(fn * .047 + .8) + .09 * std::cos(fn * .015);
             const double treble = std::clamp((f0 - 115.) / 560.,0.,1.);
-            weight *= highPass * bridge / (1. + (.08 + treble * .44) * (k-1));
+            const double pressure = .17 + .83 * hammerPressure(fn * contact);
+            weight *= highPass * bridge * pressure / (1. + (.045 + treble * .29) * (k-1));
         }
         if (std::fabs(weight) < 1.0e-10) {
             weight = 0.0;
         }
-        const double mainT60 = modeT60(k - 1, fn) / (params.coupledHammer ? 1. + .18 * (k-1) : 1.);
+        const double loss = params.coupledHammer ? 1. + (.08 + .072 * felt) * (k-1) : 1.;
+        const double mainT60 = modeT60(k - 1, fn) / loss;
         specs[n].frequencyHz = fn;
         specs[n].t60Seconds = mainT60;
         specs[n].amplitude = 0.0;
@@ -213,7 +229,8 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
         // the extra modal work bounded (8 extra resonators at the default 32).
         if (k <= twinCount && tn < kPianoTwinCount) {
             const double detuneCents =
-                (0.85 + 1.35 * registerPos) * (0.90 + 0.05 * dk) * unisonDetuneScale;
+                (0.85 + 1.35 * registerPos) * (0.90 + 0.05 * dk) * unisonDetuneScale *
+                (params.coupledHammer ? .83 + .14 * std::sin(midi_ * .41) : 1.);
             const double twinFn = fn * std::exp2(detuneCents / 1200.0);
             if (twinFn < 0.45 * sr) {
                 // Wound bass strings approach a single course gradually.
@@ -242,7 +259,16 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     for (int i = 0; i < tn; ++i) {
         sumAbs += std::fabs(twinWeights[i]);
     }
-    if (params.coupledHammer) sumAbs *= 1.57;
+    if (params.coupledHammer) {
+        // Hold the tail up through the middle register. Energy and velocity
+        // remain separate so playing quietly still changes the spectrum.
+        double energy = 0;
+        for (int i = 0; i < n; ++i) {
+            const double pair = weights[i] + (i < tn ? twinWeights[i] : 0.);
+            energy += pair * pair;
+        }
+        sumAbs = .43 * sumAbs + 2.17 * std::sqrt(energy);
+    }
     if (sumAbs < 1.0e-12) {
         sumAbs = 1.0;
     }
@@ -268,7 +294,9 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
             const double load = std::sin(hammerPosition * kPi * harmonic);
             const double brightness = 1. / (1. + std::pow(f / (1.65 * hammerCornerHz), 2.));
             const double kick = i == 0 ? 1.05 : 1.;
-            const double amp = energy * load * brightness * kick / std::pow(harmonic, .73 + felt * .21);
+            const double compression = .22 + .78 * hammerPressure(.64 * contact * f);
+            const double amp = energy * load * brightness * compression * kick /
+                               std::pow(harmonic, .72 + felt * .19);
             specs[n++] = {f, amp * level, (.64 + .12 * felt) / (1. + .00066 * f)};
         }
         // A third, slightly flatter bridge polarization pulls against
@@ -284,9 +312,9 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
         constexpr double wood[] = {78., 117., 149., 191., 264., 329., 421., 553.,
                                    707., 927., 1320., 2275.};
         for (int i = 0; i < 12; ++i) {
-            const double coupling = .104 * std::cos(.092 * midi_ * (1 + i)) / (1. + .09 * i);
+            const double coupling = .074 * std::cos(.092 * midi_ * (1 + i)) / (1. + .09 * i);
             const double freq = wood[i] * bodyScale;
-            specs[n++] = {freq, level * coupling, .32 / (1. + .003 * freq)};
+            specs[n++] = {freq, level * coupling, .41 / (1. + .0022 * freq)};
         }
     }
     bank_.configure(specs, n, sr, 1.0f);
@@ -321,7 +349,7 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
     // few milliseconds; an instant modal step sounds synthetic and clicky.
     // Felt is compressed more at low velocity and springs back faster at high
     // velocity, so contact time and brightness open up together with dynamics.
-    const double attackSeconds =
+    const double attackSeconds = params.coupledHammer ? contact * (2.25 + .67 * felt) :
         (0.0008 + 0.0038 * std::pow(felt, 1.6) + 0.0007 * felt) * (1.32 - 0.62 * vel) *
         clampd(static_cast<double>(params.attackScale), 0.25, 4.0);
     attackTotal_ = std::max(1, static_cast<int>(std::lround(clampd(attackSeconds, 0.00035, 0.008) * sr)));
@@ -357,12 +385,23 @@ void FeltPianoVoice::start(uint64_t noteId, int midi, float velocity, const Felt
 
     // Hammer/damper RNG is always seeded so either noise layer is deterministic.
     rng_ = SplitMix64(seed);
+    keyBedDelay_ = 0;
+    if (noiseEnabled && params.coupledHammer) {
+        // The key bottoms out after escapement. Travelling faster shortens
+        // the delay and compresses the felt stop. The two case resonances
+        // are fixed to the action, independent of later pitch bends.
+        keyBedDelay_ = std::max(1, static_cast<int>(sr * (.006 + .019 * (1. - vel))));
+        const double energy = velGain * outputLevel * params.hammerNoiseLevel;
+        keyBed_[0].strike(sr, 126. + 19. * registerPos, .015, .16 * energy);
+        keyBed_[1].strike(sr, 308. + 35. * registerPos, .009, .088 * energy);
+    }
     if (noiseEnabled) {
         hammerActive_ = true;
         noiseEnv_ = 1.0f;
-        const double noiseDecaySeconds = params.coupledHammer ? .024 + .011 * felt : 0.0045 + 0.0030 * felt + 0.0020 * (1.0 - vel);
+        const double noiseDecaySeconds = params.coupledHammer ? .010 + .008 * felt : 0.0045 + 0.0030 * felt + 0.0020 * (1.0 - vel);
         noiseDecay_ = static_cast<float>(std::exp(-1.0 / (noiseDecaySeconds * sr)));
-        noiseGain_ = params.hammerNoiseLevel * static_cast<float>(velGain * (params.coupledHammer ? 1.27 : 1.));
+        noiseGain_ = params.hammerNoiseLevel * static_cast<float>(velGain *
+            (params.coupledHammer ? outputLevel * 1.36 * std::sqrt(sr/48000.) : 1.));
         noiseLp1_ = 0.0f;
         noiseLp2_ = 0.0f;
         const double noiseCut1 = (params.coupledHammer ? 1750. : 900.) + 2600.0 * vel * (1.0 - 0.55 * felt);
@@ -538,6 +577,10 @@ void FeltPianoVoice::addSamples(float* left, float* right, int frames) {
                 // Felt is a soft low thud plus a little surface brush, not a hiss.
                 noise += (noiseBrushGain_ * (noiseLp1_ - noiseLp2_) + noiseThumpGain_ * noiseLp2_) *
                          noiseEnv_ * noiseGain_ * 1.6f * attack;
+                if (keyBedDelay_ > 0) {
+                    if (ageSamples_ >= static_cast<uint64_t>(keyBedDelay_))
+                        noise += keyBed_[0].tick() + keyBed_[1].tick();
+                }
                 noiseEnv_ *= noiseDecay_;
                 if (noiseEnv_ < 1.0e-5f) {
                     hammerActive_ = false;

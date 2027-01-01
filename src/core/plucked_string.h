@@ -5,6 +5,7 @@
 #include "core/poly_instrument.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -25,6 +26,7 @@ struct PluckedStringParams {
     float stereoSpread = 0.0f;   // 0 = original pan; >0 widens pan spread
     double releaseSeconds = 0.035;
     float pickTransient = -1.f;  // negative links direct pick to loop excitation
+    bool displacement = false; // launch a deflected string and a second polarization
     uint64_t strikeSeed = 0; // zero uses the owning note ID
 };
 
@@ -185,6 +187,24 @@ private:
     float radSideGain_ = 0.0f;
     float radHpCoeff_ = 1.0f;
     float radHpState_ = 0.0f;
+
+    // The bridge transmits the second plane of motion more weakly and
+    // with a slightly different effective length. Rotation keeps amplitude
+    // and phase continuous on a bend, including the decaying high modes.
+    struct Polarization {
+        double x = 0, y = 0, c = 0, s = 0;
+        float weight = 0;
+        float tick() {
+            const double next = c*x - s*y;
+            y = s*x + c*y;
+            x = next;
+            return static_cast<float>(y) * weight;
+        }
+    };
+    std::array<Polarization, 3> cross_{};
+    bool displacement_ = false;
+    void tuneCross(double hz);
+    float radiation(float hp, float amount);
     float releaseGain_ = 1.0f;
     float releaseCoeff_ = 1.0f;
     float levelEstimate_ = 0.0f;

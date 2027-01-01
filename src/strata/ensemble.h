@@ -8,7 +8,7 @@ namespace strata {
 
 // Three independently voiced sections, played from the same note stream.
 // Prepare before use. All remaining calls belong to the audio thread and do
-// not allocate. Note IDs also seed repeatable differences between attacks.
+// not allocate. A nonzero take seeds the desks independently of voice ownership.
 class Ensemble {
 public:
     static constexpr int polyphony = 16;
@@ -21,7 +21,8 @@ public:
     void prepare(double sampleRate);
     void reset();
     bool playing() const noexcept;
-    void noteOn(uint32_t id, float frequencyHz, float velocity);
+    void noteOn(uint32_t id, float frequencyHz, float velocity, uint64_t take = 0);
+    void connect(uint32_t id, float velocity, float semitones);
     void noteOff(uint32_t id);
     void retune(uint32_t id, float frequencyHz);
     void renderAdd(float* left, float* right, int frames,

@@ -145,7 +145,7 @@ bool Kinetic::playing() const noexcept {
     return false;
 }
 
-void Kinetic::noteOn(uint32_t id, float frequencyHz, float velocity) {
+void Kinetic::noteOn(uint32_t id, float frequencyHz, float velocity, uint64_t take) {
     if (!std::isfinite(velocity) || velocity <= 0.f) {
         noteOff(id);
         return;
@@ -182,12 +182,18 @@ void Kinetic::noteOn(uint32_t id, float frequencyHz, float velocity) {
     *slot = Voice{};
     slot->id = id;
     slot->active = true;
-    slot->velocity = unit(velocity);
+    slot->velocity = slot->anchor = slot->arrival = unit(velocity);
     slot->target = slot->pitch = std::clamp(frequencyHz, 1.f, 1000000.f);
-    slot->noise = proto::SplitMix64(proto::mixSeed(id, 0xA51E0147ULL));
+    slot->noise = proto::SplitMix64(proto::mixSeed(take ? take : id, 0xA51E0147ULL));
     slot->driftRate = .12f + .15f * slot->noise.unipolar();
     slot->driftStart = proto::kTwoPi * slot->noise.unipolar();
     for (auto& phase : slot->stack) phase = static_cast<uint32_t>(slot->noise.next());
+}
+
+void Kinetic::connect(uint32_t id, float velocity) {
+    for (auto& v : voices_)
+        if (v.active && !v.released && v.id == id)
+            v.arrival = .65f * v.anchor + .35f * unit(velocity);
 }
 
 void Kinetic::noteOff(uint32_t id) {
@@ -254,6 +260,7 @@ void Kinetic::Voice::update(const Kinetic& s, int count) {
     const float dt = static_cast<float>(count / s.rate_);
     const float inv = 1.f / count;
     age += count / s.rate_;
+    velocity += (arrival - velocity) * std::min(1.f, dt / .012f);
     if (released) {
         tail *= std::exp(-6.907755f * dt / (.05f + 6.f * square(k.release)));
         if (tail < 1.e-6f || attack == 0.f) {
@@ -278,10 +285,18 @@ void Kinetic::Voice::update(const Kinetic& s, int count) {
     const float swell = 1.f + up * (square(position) - 1.f);
     const float pulse = 1.f + k.pulse * (s.pulse_ - 1.f);
     const float accent = k.pulse * s.pulse_;
+    // A pressure peak follows the opening edge of a stroke. It relaxes
+    // independently of the transport gate. Slow pads skip the extra bite.
+    transient *= std::exp(-dt / (.035f + .093f * k.resonance));
+    transient = std::min(1.f, transient + std::max(0.f, accent - lastPulse));
+    lastPulse = accent;
+    const float bite = transient * velocity * (1.f - ease(3.f * k.attack));
 
     // Independent drift only in the wings. The tuned root, sub and harmonic
     // PM pair use integer multiples of one continuous phase, including bends.
-    const float drift = std::sin(static_cast<float>(age * proto::kTwoPi * driftRate) + driftStart);
+    const float breath = std::sin(static_cast<float>(age * proto::kTwoPi * .367) + driftStart);
+    const float drift = std::sin(static_cast<float>(age * proto::kTwoPi * driftRate) + driftStart +
+                                 .76f * breath);
     const float roll = std::sin(static_cast<float>(age * proto::kTwoPi * .093) + .7f * driftStart);
     const float detune = k.unison * (.002f + .005f * k.unison);
     spread[0] = 1.f - detune * (1.f - .21f * p.motion * drift);
@@ -307,10 +322,15 @@ void Kinetic::Voice::update(const Kinetic& s, int count) {
     const float subWindow = ease((hz - 28.f) / 16.f) * ease((500.f - hz) / 280.f);
     sub.aim(k.sub * (.25f + 1.20f * p.weight) * subWindow, inv, fresh);
 
+    // A third and fifth partial of the sub make the octave perceptible
+    // on smaller speakers. They track the same phase and sub passband.
+    growl.aim((.075f + .16f * p.timbre + .12f * bite) * ease((210.f - hz) / 140.f), inv, fresh);
+
     // Spectral energy depends on both the initial strike and live performance.
     const float bright = unit(.62f * p.timbre + .28f * p.dynamics + .10f * velocity
                         + .10f * p.motion * drift + .35f * drop - .38f * rise
-                        + .32f * accent - .25f * k.pulse);
+                        + .30f * accent - .25f * k.pulse + .15f * bite
+                        - .11f * (1.f - tail) + .037f * breath * p.motion);
     const float source = (.32f + .78f * bright) * (1.f - .76f * k.edge);
     saw.aim(source * (1.f - .30f * k.unison), inv, fresh);
     cloud.aim(source * k.unison * .67f, inv, fresh);
@@ -322,7 +342,7 @@ void Kinetic::Voice::update(const Kinetic& s, int count) {
     const float depth = k.edge * (.29f + 2.50f * bright + .4f * p.motion * roll + .8f * drop);
     pmDepth.aim(std::clamp(depth, 0.f, indexLimit(allowed)) * (kTurn / (2.f * kPi)), inv, fresh);
     pmGain.aim((.08f + .48f * k.edge) * ease(allowed - 2.f), inv, fresh);
-    metal.aim(ease((k.edge - .60f) * 2.5f) * (.26f + .33f * strike + .16f * accent), inv, fresh);
+    metal.aim(ease((k.edge - .60f) * 2.5f) * (.23f + .33f * strike + .19f * accent + .13f * bite), inv, fresh);
 
     const float cutoff = hz * 1.55f + 96.f * std::exp2(7.2f * bright);
     cut.aim(warp(cutoff, s.rate_), inv, fresh);
@@ -332,7 +352,14 @@ void Kinetic::Voice::update(const Kinetic& s, int count) {
     noiseCut.aim(warp(airHz, s.rate_), inv, fresh);
     // Swept coloured air is an overt part of transitions, restrained on pads.
     const float noiseLevel = square(p.air) * (.062f + 1.6f * up + 1.55f * drop + .28f * accent);
-    noiseGain.aim(noiseLevel, inv, fresh);
+    // Air moves in two bands. The narrower lower band lags the brightest
+    // part of a rise. Correct the white source for filter bandwidth in Hz.
+    const float turbulence = unit(up + drop + .49f * accent);
+    const float lower = airHz * (.41f + .11f * breath * p.motion);
+    edgeCut.aim(warp(lower, s.rate_), inv, fresh);
+    breeze.aim(.55f * turbulence, inv, fresh);
+    const float density = static_cast<float>(std::sqrt(s.rate_ / 48000.));
+    noiseGain.aim(noiseLevel * (1.f - .22f * turbulence) * density, inv, fresh);
     fresh = false;
 }
 
@@ -367,8 +394,13 @@ void Kinetic::Voice::render(const Kinetic& s, float* mid, float* side, int count
         const float ng = noiseCut.next();
         const float nd = 1.f / (1.f + ng * (ng + .82f));
         const float air = noiseGain.next();
-        const float center = toneMid.low(sourceMid, g, d) + sub.next() * sine(phase)
-                           + air * airMid.band(noise.bipolar(), ng, nd);
+        const float wind = noise.bipolar();
+        const float eg = edgeCut.next();
+        const float lower = edgeAir.band(wind, eg, 1.f / (1.f + eg * (eg + .29f)));
+        const float odd = sine(3u * phase) - .47f * sine(5u * phase);
+        const float bass = sub.next() * (sine(phase) + growl.next() * odd);
+        const float center = toneMid.low(sourceMid, g, d) + bass
+                           + air * (airMid.band(wind, ng, nd) + breeze.next() * lower);
         const float stereo = toneSide.low(sourceSide, g, d)
                            + air * .58f * airSide.band(noise.bipolar(), ng, nd);
 

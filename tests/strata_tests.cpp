@@ -315,6 +315,34 @@ void acoustic() {
     check(strike(true, 0) != strike(true, .4f), "take selection changes excitation");
 }
 
+void sectionTakes() {
+    Instrument inst;
+    inst.prepare(48000);
+    for (auto layer : {P::Section, P::Synth}) {
+        auto play = [&](bool edit, float seed) {
+            inst.reset();
+            Patch p;
+            p[P::Piano] = p[P::Section] = p[P::Synth] = 0;
+            p[P::Sequence] = seed;
+            inst.setPatch(p);
+            // An earlier MIDI event with the layer disabled still gets an ID.
+            if (edit) {
+                inst.noteOn(1, 38, .7f);
+                inst.noteOff(1, 38);
+            }
+            inst.set(layer, 1);
+            inst.noteOn(0, 57, .7f);
+            Audio out(16000);
+            inst.render(out.l.data(), out.r.data(), 16000);
+            return out;
+        };
+        const auto base = play(false, 0);
+        check(base.rms() > .001, "take fixture sounds");
+        check(base == play(true, 0), "unrelated key edit preserves sustained take");
+        check(base != play(false, .5f), "sequence selects another sustained take");
+    }
+}
+
 void exchange() {
     for (const auto& item : factory()) {
         const auto encoded = encodePatch(item.patch, item.name);
@@ -476,6 +504,7 @@ int main() {
     legato();
     exchange();
     acoustic();
+    sectionTakes();
     automation();
     dormancy();
     stress(44100);
