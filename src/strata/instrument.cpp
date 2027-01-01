@@ -328,7 +328,7 @@ struct Instrument::State {
         // Pedal lifetime is managed here. Bypass the piano wrapper's sustain
         // logic for steals and panic so the registry cannot lose a held note.
         piano.releaseKey(n.id, pedalDepth, n.lift);
-        friction.release(n.id);
+        friction.release(n.id, n.lift);
         mallet.noteOff(n.id);
         drum.noteOff(n.id);
         pluck.noteOff(n.id);
@@ -539,7 +539,8 @@ struct Instrument::State {
             case 0:
                 piano.addSamples(left, right, frames);
                 friction.add(left, right, frames, mod[P::Friction],
-                             unit(performance.dynamics + .4f * aftertouch), smooth * .035f);
+                             unit(performance.dynamics + .4f * aftertouch), smooth * .035f,
+                             static_cast<float>(proto::pianoDamperLoad(pedalDepth)));
                 pedalStrings.add(left, right, frames, pedalDepth, mod[P::Sympathy]);
                 cabinet.add(left, right, frames);
                 break;
@@ -692,6 +693,8 @@ void Instrument::noteOff(int channel, int key, int noteId, float lift) {
         if (!s_->pedal)
             s_->release(*oldest);
         else {
+            // The pedal lifts dampers, but a released key still lifts the bow.
+            s_->friction.release(oldest->id, oldest->lift);
             if (oldest->linked & 1)
                 s_->selectLine(channel * 2);
             if (oldest->linked & 2)

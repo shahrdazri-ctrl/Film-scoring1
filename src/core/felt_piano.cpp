@@ -522,11 +522,7 @@ void FeltPianoVoice::markSustained() {
 
 // Re-pedalling catches the remaining energy without resetting the envelope.
 void FeltPianoVoice::damper(float depth, float lift) {
-    // The dampers lose contact continuously as the rail rises. Match
-    // both the value and the slope at the sustain switch (CC64 = 64).
-    const double travel = clampd(2. * depth, 0., 1.);
-    const double area = 1. - travel * travel * (3. - 2. * travel);
-    const double load = area / (1. + 1.35 * travel * travel);
+    const double load = pianoDamperLoad(depth);
     if (!releasing_) {
         lift_ = lift;
         releaseNoiseLevel_ *= (.5f + lift) * static_cast<float>(std::sqrt(load));

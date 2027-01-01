@@ -11,6 +11,14 @@
 
 namespace proto {
 
+// Normalized damper pressure as a function of CC64 depth. Both this
+// function and its slope reach zero at the MIDI sustain switch.
+inline double pianoDamperLoad(double depth) {
+    const double travel = clampd(2. * depth, 0., 1.);
+    const double area = 1. - travel * travel * (3. - 2. * travel);
+    return area / (1. + 1.35 * travel * travel);
+}
+
 struct FeltPianoParams {
     int modes = 32;                 // main stiff-string partials (24-48); the first 8 get detuned twins
     float felt = 0.72f;             // 0 = bright hammer, 1 = very soft felt

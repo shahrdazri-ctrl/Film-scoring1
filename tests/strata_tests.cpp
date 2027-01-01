@@ -349,6 +349,30 @@ void hammerContact() {
           "felt compliance and velocity change the contact spectrum");
 }
 
+void bowLift() {
+    Instrument inst;
+    inst.prepare(48000);
+    auto play = [&](int pedal, bool lift) {
+        inst.reset();
+        Patch patch = factory()[1].patch;
+        patch[P::Space] = patch[P::Sympathy] = 0.f;
+        patch[P::Friction] = .95f;
+        inst.setPatch(patch);
+        Audio a(96000);
+        inst.cc(0, 64, pedal);
+        inst.noteOn(0, 60, .42f);
+        inst.render(a.l.data(), a.r.data(), 24000);
+        if (lift) inst.noteOff(0, 60);
+        inst.render(a.l.data() + 24000, a.r.data() + 24000, 72000);
+        return a.rms(67200);
+    };
+    const double ring = play(127, true);
+    check(ring > play(0, true) && ring < .42 * play(127, false),
+          "pedal lets the string ring without sustaining the bow stroke");
+    const double threshold = play(63, true) / play(64, true);
+    check(threshold > .97 && threshold < 1.03, "bow leaves the string on either side of half pedal");
+}
+
 void modalBend() {
     constexpr double sr = 48000.;
     constexpr proto::ModeSpec frame[]{{220., 0., 2.}, {.43 * sr, 1., 1.}};
@@ -655,6 +679,7 @@ int main() {
     exchange();
     acoustic();
     hammerContact();
+    bowLift();
     modalBend();
     cabinet();
     woundStrings();
