@@ -288,8 +288,19 @@ struct Room {
         .01829f, .02069f, .02411f, .02603f, .02987f, .03253f, .03581f, .03907f,
         .04261f, .04673f, .05021f, .05381f, .05831f, .06347f, .06793f, .07291f};
     static constexpr Lines excitation{1,-1,1,1,-1,1,-1,-1, 1,1,-1,1,-1,-1,1,-1};
-    static constexpr Lines outL{1,1,1,-1,-1,-1,-1,1, -1,1,1,1,-1,1,-1,-1};
-    static constexpr Lines outR{1,-1,1,1,1,-1,-1,-1, 1,1,-1,-1,-1,1,1,-1};
+    // Equal-energy orthogonal pickups. The projection was fitted on
+    // impulses and sustained notes to limit level swings and mono loss.
+    // Only readout changes, so the feedback and decay are unaffected.
+    static constexpr Lines outL{
+        1.218772f, -1.483969f, 1.115981f, -0.852688f,
+        0.263360f, -1.351255f, 0.037175f, -0.167860f,
+        -0.336647f, -1.045009f, -0.678420f, 0.977230f,
+        1.345169f, 1.644175f, 0.380327f, -1.066342f};
+    static constexpr Lines outR{
+        0.644053f, 0.473403f, -0.334479f, -1.435859f,
+        -0.091833f, 1.401318f, 0.523467f, -1.008983f,
+        -1.622338f, -0.379714f, 1.307667f, 1.828682f,
+        -1.308731f, 0.043018f, 0.414721f, -0.454392f};
 
     struct Diffuser {
         Ring memory;
