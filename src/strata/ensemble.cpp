@@ -51,14 +51,15 @@ constexpr int points = 1 << phaseBits;
 constexpr int bands = 9;
 constexpr double cycle = 4294967296.;
 using Cycle = std::array<float, points + 1>;
-using Spectrum = std::array<Cycle, bands>;
+struct Pressure { float relaxed = 0.f, difference = 0.f; };
+using Wave = std::array<Pressure, points + 1>;
 
 constexpr int calibrationHarmonics = 16;
 // A pair of band-limited waveforms per seat. Interpolating their difference
 // during a gesture allows bow contact, lip pressure or vocal effort to
 // change the relative phase and strength of partials within one note.
 struct Source {
-    Spectrum relaxed{}, difference{};
+    std::array<Wave, bands> spectrum{};
 };
 using Desks = std::array<Source, playerCount>;
 using Phasor = std::complex<double>;
@@ -151,14 +152,12 @@ struct Exciters {
                     for (int band = 0; band < bands; ++band) {
                         if (h > (1 << band)) continue;
                         const float gain = square(1.f - square(float(h - 1) / (1 << band)));
-                        auto& lo = source.relaxed[band];
-                        auto& diff = source.difference[band];
+                        auto& wave = source.spectrum[band];
                         for (int i = 0; i < points; ++i) {
-                            lo[i] += gain * base[i];
-                            diff[i] += gain * delta[i];
+                            wave[i].relaxed += gain * base[i];
+                            wave[i].difference += gain * delta[i];
                         }
-                        lo[points] = lo[0];
-                        diff[points] = diff[0];
+                        wave[points] = wave[0];
                     }
                 }
             }
@@ -171,12 +170,22 @@ const Exciters& exciters() {
     return shared;
 }
 
-float lookup(const Cycle& table, uint32_t phase) {
-    constexpr int shift = 32 - phaseBits;
-    const int i = static_cast<int>(phase >> shift);
-    const float fraction = static_cast<float>(phase & ((1u << shift) - 1)) * (1.f / (1u << shift));
-    return table[i] + fraction * (table[i + 1] - table[i]);
-}
+// Adjacent pressure values share a memory fetch and every waveform
+// at this seat shares the same interpolating fraction.
+struct ReadHead {
+    static constexpr int shift = 32 - phaseBits;
+    int i;
+    float fraction;
+    explicit ReadHead(uint32_t phase)
+        : i(static_cast<int>(phase >> shift)),
+          fraction(static_cast<float>(phase & ((1u << shift) - 1)) * (1.f / (1u << shift))) {}
+
+    Pressure read(const Wave& table) const {
+        const auto a = table[i], b = table[i + 1];
+        return {a.relaxed + fraction * (b.relaxed - a.relaxed),
+                a.difference + fraction * (b.difference - a.difference)};
+    }
+};
 
 struct Stereo {
     float l = 0, r = 0;
@@ -188,27 +197,53 @@ struct Stereo {
 // Trapezoidal state-variable bandpass, with a unit peak before 'level'.
 // Interpolate coefficients at audio rate so vibrato and vowel movements
 // pass continuously across resonance peaks.
-struct Resonator {
-    Stereo x, y;
-    Ramp a, b, c, gain;
+// Store each state across the parallel modes so a compiler can vectorize
+// the recurrences. The single contact band uses the same signal path.
+template<int N>
+struct Resonators {
+    using Row = std::array<float, N>;
+    struct Line {
+        Row current{}, step{}, end{};
+        void aim(int i, float value, bool snap) {
+            current[i] = snap ? value : end[i];
+            end[i] = value;
+            step[i] = (value - current[i]) / controlFrames;
+        }
+    };
+    Row xL{}, xR{}, yL{}, yR{};
+    Line a, b, c, gain;
 
-    void tune(float hz, float bandwidth, float level, float seconds, bool start) {
+    void tune(int i, float hz, float bandwidth, float level, float seconds, bool start) {
         const float g = std::tan(pi * std::min(.44f, hz * seconds));
         const float k = bandwidth / hz;
         const float alpha = 1.f / (1.f + g * (g + k));
-        a.aim(alpha, start);
-        b.aim(g * alpha, start);
-        c.aim(g * g * alpha, start);
-        gain.aim(k * level, start);
+        a.aim(i, alpha, start);
+        b.aim(i, g * alpha, start);
+        c.aim(i, g * g * alpha, start);
+        gain.aim(i, k * level, start);
     }
 
-    Stereo tick(Stereo source) {
-        const float cross = b.next();
-        const Stereo error = source - y;
-        const Stereo bp = x * a.next() + error * cross;
-        y = y + (x * cross + error * c.next()) * 2.f;
-        x = bp * 2.f - x;
-        return bp * gain.next();
+    Stereo add(Stereo source, Stereo sum = {}) {
+        Row l, r;
+        for (int i = 0; i < N; ++i) {
+            const float errorL = source.l - yL[i], errorR = source.r - yR[i];
+            const float bpL = xL[i] * a.current[i] + errorL * b.current[i];
+            const float bpR = xR[i] * a.current[i] + errorR * b.current[i];
+            yL[i] += (xL[i] * b.current[i] + errorL * c.current[i]) * 2.f;
+            yR[i] += (xR[i] * b.current[i] + errorR * c.current[i]) * 2.f;
+            xL[i] = bpL * 2.f - xL[i];
+            xR[i] = bpR * 2.f - xR[i];
+            l[i] = bpL * gain.current[i];
+            r[i] = bpR * gain.current[i];
+            a.current[i] += a.step[i];
+            b.current[i] += b.step[i];
+            c.current[i] += c.step[i];
+            gain.current[i] += gain.step[i];
+        }
+        // Preserve the original summation order.
+        for (int i = 0; i < N; ++i)
+            sum = sum + Stereo{l[i], r[i]};
+        return sum;
     }
 };
 
@@ -425,12 +460,13 @@ struct Player {
     }
 
     Stereo tick(const Source& table, int band, float mix) {
-        auto sample = [&](const Spectrum& spectrum) {
-            const float lo = lookup(spectrum[band], phase);
-            return lo + mix * (lookup(spectrum[band + 1], phase) - lo);
-        };
-        const float correction = rootMix.next() * lookup(table.relaxed[0], phase);
-        const float wave = sample(table.relaxed) + effort.next() * sample(table.difference);
+        const ReadHead head(phase);
+        const auto lo = head.read(table.spectrum[band]);
+        const auto hi = head.read(table.spectrum[band + 1]);
+        const float correction = rootMix.next() * head.read(table.spectrum[0]).relaxed;
+        const float base = lo.relaxed + mix * (hi.relaxed - lo.relaxed);
+        const float change = lo.difference + mix * (hi.difference - lo.difference);
+        const float wave = base + effort.next() * change;
         phase += static_cast<uint32_t>(rate.next());
         const float raw = (wave + correction) * amplitude.next();
         const float error = raw - y;
@@ -444,10 +480,10 @@ struct Player {
 
 struct Section {
     std::array<Player, playerCount> players{};
-    std::array<Resonator, 8> body{};
+    Resonators<8> body;
     Ramp aperture;
     Ramp gain, direct, air, pickup;
-    Resonator contact;
+    Resonators<1> contact;
     Force breath;
     float direction = 0.f;
     proto::SplitMix64 noise{};
@@ -477,7 +513,7 @@ struct Section {
             return std::log2(std::clamp(end / hz, 2.f, float(1 << bands))) - 1.f;
         };
         auto band = [&](int i, float center, float width, float magnitude) {
-            body[i].tune(center, width, magnitude, samplingPeriod, first);
+            body.tune(i, center, width, magnitude, samplingPeriod, first);
         };
         if (family == Strings) {
             // The principal corpus modes change with register, while
@@ -622,25 +658,39 @@ struct Section {
         // of the contact present even during a quiet, dark opening.
         constexpr float center[]{3040.f, 1310.f, 2080.f};
         constexpr float width[]{1770.f, 1050.f, 2200.f};
-        contact.tune(center[family] * (.78f + .46f * pressure + .12f * motion),
+        contact.tune(0, center[family] * (.78f + .46f * pressure + .12f * motion),
                      width[family], noiseLevel * (chiff + sustained[family]), period, first);
         pickup.aim(.2f * p.motion * smoothstep(held / .04f));
     }
 
-    Stereo tick(float low, float high, const Desks& tables) {
-        const float level = std::clamp(aperture.next(), 0.f, float(bands - 1));
-        const int band = std::min(bands - 2, int(level));
-        const float mix = level - band;
-        Stereo source;
-        for (int i = 0; i < playerCount; ++i)
-            source = source + players[i].tick(tables[i], band, mix);
+    void add(Stereo* sums, int count, float low, float high, const Desks& tables) {
+        // Render one seat at a time. Reuse that player's waveform and
+        // filter state while sharing the same cutoff trajectory.
+        int band[controlFrames];
+        float mix[controlFrames];
+        Stereo signal[controlFrames]{};
+        for (int j = 0; j < count; ++j) {
+            const float level = std::clamp(aperture.next(), 0.f, float(bands - 1));
+            band[j] = std::min(bands - 2, int(level));
+            mix[j] = level - band[j];
+        }
+        for (int i = 0; i < playerCount; ++i) {
+            auto& player = players[i];
+            for (int j = 0; j < count; ++j)
+                signal[j] = signal[j] + player.tick(tables[i], band[j], mix[j]);
+        }
+        for (int j = 0; j < count; ++j)
+            sums[j] = sums[j] + tick(signal[j], low, high);
+    }
+
+    Stereo tick(Stereo source, float low, float high) {
         const Stereo raw{noise.bipolar(), noise.bipolar()};
         noiseLow = noiseLow + (raw - noiseLow) * low;
         noiseHigh = noiseHigh + (raw - noiseHigh) * high;
-        const Stereo surface = contact.tick(raw);
+        const Stereo surface = contact.add(raw);
         source = source + (noiseHigh - noiseLow) * air.next();
         Stereo sum = source * direct.next();
-        for (auto& mode : body) sum = sum + mode.tick(source);
+        sum = body.add(source, sum);
         const float diffuse = pickup.next();
         const Stereo airReturn{surface.l - diffuse * surface.r, surface.r - diffuse * surface.l};
         return (sum + airReturn) * gain.next();
@@ -743,10 +793,11 @@ struct Ensemble::State {
                 v.remaining = controlFrames;
             }
             const int count = std::min(frames - pos, v.remaining);
+            Stereo sums[controlFrames]{};
+            for (int i = 0; i < SectionCount; ++i)
+                if (v.section[i].active) v.section[i].add(sums, count, low, high, tables[i]);
             for (int j = 0; j < count; ++j) {
-                Stereo sum;
-                for (int i = 0; i < SectionCount; ++i)
-                    if (v.section[i].active) sum = sum + v.section[i].tick(low, high, tables[i]);
+                const Stereo sum = sums[j];
                 float gain = v.releaseGain;
                 if (v.released) v.releaseGain *= v.releaseDecay;
                 if (v.fading > 0) {
