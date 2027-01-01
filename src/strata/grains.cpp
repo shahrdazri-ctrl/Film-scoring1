@@ -62,6 +62,7 @@ struct Grain {
     float left = 0, right = 0;
     int remaining = 0;
     int wait = 0;
+    double phase = 0;
 
     // Rotate the Hann oscillator rather than evaluating trig at audio rate.
     float window() {
@@ -94,7 +95,7 @@ struct Grains::State {
     int cursor = 0;
     uint64_t written = 0;
     int64_t firstSignal = -1, lastSignal = -1;
-    double blend = 0;
+    double blend = 0, clock = 0;
     bool initial = true, active = false, frozen = false;
     unsigned serial = 0;
 
@@ -150,17 +151,26 @@ struct Grains::State {
         const float drift = unit(p.drift);
         const double speed = std::exp2((intervals[n] + .21 * random.bipolar() * drift) / 12.);
         const bool backwards = random.unipolar() < unit(p.reverse);
-        int frames = static_cast<int>(length * (1. + .1 * random.bipolar()));
-        double lag =
-            sr * (.005 + 1.25 * square(unit(p.lookback)) + .86 * square(unit(p.scatter)) * random.unipolar());
+        // Jitter each launch around its own lane. Six independent random
+        // walks eventually put all the windows on top of each other, then
+        // leave holes in an otherwise continuous bed. Correct spacing at
+        // the *next* boundary without touching any sounding read head.
+        const double phase = g.phase - clock;
+        const double correction = phase - std::round(phase) + .046 * random.bipolar();
+        const int frames = static_cast<int>(length * (1. + std::clamp(correction, -.1, .1)));
+        const double margin = .005 * sr; // the FIR always has history on both sides
+        const double base = sr * 1.25 * square(unit(p.lookback));
+        const double scatter = sr * .86 * square(unit(p.scatter));
+        double scan = base + scatter * random.unipolar();
         if (frozen) {
-            // A restored Hold patch can have just 550 ms of usable audio.
-            // Fit new windows to that material without changing playback
-            // speed or revisiting silence from before the first note.
-            const double available = double(written) - firstSignal;
-            frames = std::min(frames, int(.94 * available / speed));
-            lag = std::min(lag, available - frames * speed);
+            // Preserve the scan range when a short capture can't fit the
+            // requested delay. Clipping every read to the same start point
+            // turns the first few milliseconds into a repeating transient.
+            const double room = double(written) - firstSignal - speed * frames - margin;
+            if (room < base + scatter)
+                scan *= room / (base + scatter);
         }
+        const double lag = margin + scan;
         // The entire read path lies behind the write head even if recording
         // stops halfway through this grain. At maximum settings a reverse read
         // ages by < 2.116 + .539 * (1 + 2.025) seconds, inside the 4 s buffer.
@@ -210,10 +220,21 @@ struct Grains::State {
             active = false;
             return x;
         }
+        // A restored Hold patch may have only 550 ms of audio. Fit even
+        // the fastest reader in the pattern, with room for drift, timing
+        // jitter and the resampling kernel at both ends of the window.
+        if (frozen) {
+            constexpr double fastest[]{.5, .668, 1., 1.335, 1.499, 2., 2., 2.};
+            const double available = double(written) - firstSignal;
+            length = std::min(length, .84 * available / fastest[std::clamp(p.interval, 0, 7)]);
+        }
         if (!active) {
+            clock = 0;
             grains.fill({});
-            for (int i = 0; i < overlap; ++i)
-                grains[i].wait = static_cast<int>(length * i / overlap);
+            for (int i = 0; i < overlap; ++i) {
+                grains[i].phase = i / double(overlap);
+                grains[i].wait = static_cast<int>(length * grains[i].phase);
+            }
             active = true;
         }
         Stereo wet;
@@ -230,6 +251,9 @@ struct Grains::State {
             wet.l += y.l * w * g.left;
             wet.r += y.r * w * g.right;
         }
+        clock += 1. / length;
+        if (clock >= 1.)
+            clock -= 1.;
         const float direct = std::sqrt(std::max(0., 1. - blend * blend));
         const float mix = static_cast<float>(blend);
         return {x.l * direct + wet.l * mix, x.r * direct + wet.r * mix};
