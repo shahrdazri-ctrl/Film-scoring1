@@ -429,7 +429,7 @@ struct Player {
 
     float update(Family family, int index, float dt, float phaseStep, float held,
                  float age, float attack, float velocity, const Controls& p,
-                 float join, float release, bool start, float level, float fundamental) {
+                 float join, float release, bool start, float level, float fundamental, float scoop) {
         const float force = pressure.next(dt, family == Brass ? 8.f : 5.f);
         const float u = advanceLfo(drift, dt * (.29f + .17f * variation));
         const float v = advanceLfo(vibrato, dt * (5.25f + 1.03f * variation + .34f * u + .52f * force));
@@ -451,9 +451,6 @@ struct Player {
                                   3.f * force * p.motion) * p.spread;
         const float vibratoCents = p.vibrato * smoothstep((age - .044f - .027f * variation) * 3.7f) *
                                    (24.f + 6.f * u + 6.f * force) * v;
-        // A tongue settles from above, a bow/singer takes up pitch from below.
-        const float scoop = family == Brass ? -23.f + 77.f * velocity :
-                            family == Strings ? -16.f : -32.f;
         const float capture = 1.f - smoothstep((age - arrival) / (settle[family] * .62f));
         // The principal changes fingers on the beat. Supporting
         // players settle from the previous pitch over a few ms.
@@ -697,10 +694,21 @@ struct Section {
         const float principal = std::sqrt(square(1.35f) + others * (1.f - square(section)));
         const float support = 1.f - .714f * (1.f - .52f * smoothstep((hz - 180.f) / 320.f));
         const float lead = std::sqrt(1.f + others * square(section / principal) * (1.f - square(support)));
+        // At high pitch, the same bend in cents accumulates many more
+        // cycles before settling. That can flip the phase of a held horn
+        // against another layer when playing just a little harder. Narrow
+        // the velocity-dependent bend smoothly towards a 13-cent attack.
+        // Pressure, overtone buildup and tongue noise still follow touch.
+        float scoop = family == Brass ? -23.f + 77.f * velocity :
+                      family == Strings ? -16.f : -32.f;
+        if (family == Brass && hz > 280.f) {
+            const float distance = (hz - 280.f) / 157.f;
+            scoop = 13.f + (scoop - 13.f) / (1.f + square(distance));
+        }
         float retakes = 0;
         for (int i = 0; i < playerCount; ++i)
             retakes += players[i].update(family, i, dt, step, held, age, attack, velocity, p, join,
-                                         release, first, i ? section : principal, i ? support : lead);
+                                         release, first, i ? section : principal, i ? support : lead, scoop);
         const float opening = family == Choir ? .098f + 1.53f * attack : 1.4f * attack;
         const float open = smoothstep(held / opening) * (1.f - .83f * release - .42f * join);
         const float trim = tone(family, hz, pressure, period, motion, p, open, first);

@@ -50,17 +50,16 @@ struct Stats {
     double momentary() const { return -.691 + 10 * std::log10(loudest); }
 };
 
-Stats audition(Instrument& inst, const char* name, const Patch& patch, int root) {
+Stats measure(Instrument& inst, const Patch& patch, int root, float velocity, int hold) {
     inst.reset();
     inst.setPatch(patch);
-    inst.noteOn(0, root, .79f);
+    inst.noteOn(0, root, velocity);
     Stats stats;
     Meter ml, mr;
     std::array<float, hop> l{}, r{};
     std::array<double, 4> energy{};
-    for (int block = 0; block < 45; ++block) {
-        // Eight beats lets even the longest lift arrive on its target pitch.
-        if (block == 40) inst.noteOff(0, root);
+    for (int block = 0; block < hold + 5; ++block) {
+        if (block == hold) inst.noteOff(0, root);
         inst.render(l.data(), r.data(), hop);
         double sum = 0;
         for (int i = 0; i < hop; ++i) {
@@ -77,6 +76,12 @@ Stats audition(Instrument& inst, const char* name, const Patch& patch, int root)
             stats.loudest = std::max(stats.loudest, mean);
         }
     }
+    return stats;
+}
+
+Stats audition(Instrument& inst, const char* name, const Patch& patch, int root) {
+    // Eight beats lets even the longest lift arrive on its target pitch.
+    const auto stats = measure(inst, patch, root, .79f, 40);
     const auto level = stats.momentary();
     check(stats.finite && stats.peak > 0, name, "non-finite or silent audition");
     check(stats.peak < .63, name, "less than 4 dB of sample headroom for one note");
@@ -137,6 +142,18 @@ int main(int argc, char** argv) {
     Instrument inst;
     inst.prepare(sampleRate);
     inst.setTempo(120);
+    // A harder accent must not cancel the held note in layered brass.
+    // Exercise the pitches where that happened, including the bass
+    // patches when they are played well above their usual range.
+    struct Accent { int program, key; };
+    for (const auto& [program, key] : std::array<Accent, 5>{{
+             {14, 73}, {16, 89}, {17, 79}, {34, 93}, {41, 97}}}) {
+        const auto& sound = bank[program];
+        const auto firm = measure(inst, sound.patch, key, 99.f/127, 13);
+        const auto forte = measure(inst, sound.patch, key, 122.f/127, 13);
+        check(firm.finite && forte.finite && forte.momentary() > firm.momentary() + .75,
+              sound.name, "upper brass accent lost to phase cancellation");
+    }
     double low = 0, high = -200, peak = 0, mono = 1;
     for (size_t i = 0; i < bank.size(); ++i) {
         const auto& preset = bank[i];
