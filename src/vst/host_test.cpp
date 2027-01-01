@@ -155,7 +155,9 @@ void exercise(IComponent& component, IEditController& controller, int rate) {
         ref.render(l.data()+pos,r.data()+pos,target-pos);
         pos = target;
     };
-    until(192); ref.cc(0,64,127);
+    // A continuous sustain value of .99 maps to MIDI 126. The
+    // sympathetic string bank responds to depth even above half pedal.
+    until(192); ref.cc(0,64,126);
     until(371); ref.noteOn(3,54,.8f,44);
     until(581); ref.setWheel(.8f); ref.set(P::Dynamics,.8f);
     until(889); ref.bend(3,-.5f);
