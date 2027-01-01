@@ -86,6 +86,8 @@ struct Route {
     std::string name;
     bool pinned = false;
     Wave stem;
+    bool guard = true, floating = false;
+    float reduction = 0, floatPeak = 0;
     fs::path path;
 };
 
@@ -123,6 +125,7 @@ struct Player {
 
     void start(const Route& route, int rate, int channel) {
         synth.prepare(rate);
+        synth.enableGuard(route.guard);
         synth.setTempo(120);
         synth.setPatch(route.patch);
         pinned = route.pinned;
@@ -131,7 +134,7 @@ struct Player {
     void play(const Event& event) {
         const int c = event.status & 15, a = event.a, b = event.b;
         switch (event.status >> 4) {
-        case 8: synth.noteOff(c, a); break;
+        case 8: synth.noteOff(c, a, -1, b ? b/127.f : .5f); break;
         case 9: synth.noteOn(c, a, b/127.f); break;
         case 11:
             synth.cc(c, a, b);
@@ -199,7 +202,14 @@ double render(const Score& score, Routes& routes, int rate, uint32_t frames,
                         pcm[2*i+1] += stem[2*i+1] = player.quantize(r, fullScale * gain);
                     }
                 }
-                if (mix) routes.at(c).stem.write(stem, n);
+                if (mix) {
+                    auto& route = routes.at(c);
+                    if (route.floating) {
+                        for (int i = 0; i < n; ++i)
+                            route.floatPeak = std::max({route.floatPeak, std::abs(player.l[i]), std::abs(player.r[i])});
+                        route.stem.writeFloat(player.l.data(), player.r.data(), n);
+                    } else route.stem.write(stem, n);
+                }
             }
             if (pos >= trim) {
                 if (mix) mix->write(pcm, n);
@@ -225,6 +235,8 @@ double render(const Score& score, Routes& routes, int rate, uint32_t frames,
     runTo(score.frames);
     for (auto& entry : players) entry.second.synth.allNotesOff();
     runTo(frames + trim);
+    for (auto& [c, player] : players)
+        routes.at(c).reduction = player.synth.guardReductionDb();
     return peak;
 }
 
@@ -255,7 +267,12 @@ void report(std::ostream& out, const Options& o, const Score& score, const Route
             << std::quoted(route.pinned ? route.name : factory()[score.firstPrograms[c]].name)
             << ", \"pinned\": " << (route.pinned ? "true" : "false")
             << ", \"peak_dbfs\": ";
-        writePeak(out, route.stem.peak);
+        if (!route.floating) writePeak(out, route.stem.peak);
+        else if (route.floatPeak > 0) out << 20 * std::log10(route.floatPeak);
+        else out << "null";
+        out << ", \"guard_enabled\": " << (route.guard ? "true" : "false")
+            << ", \"max_reduction_db\": " << route.reduction
+            << ", \"stem_bits\": " << (route.floating ? 32 : 24);
         if (!o.stems.empty()) out << ", \"stem\": " << std::quoted(filename(c));
         out << '}';
     }
@@ -312,6 +329,8 @@ void bounce(const Options& o) {
     const auto frames = score.frames + static_cast<uint32_t>(std::round(o.tail * o.rate));
     if (!frames) throw std::runtime_error("zero-duration bounce");
     const auto header = waveHeader(score, o.rate, frames);
+    if (o.floatStems && o.stems.empty()) throw std::runtime_error("--float-stems requires --stems");
+    const auto stemHeader = o.floatStems ? waveHeader(score, o.rate, frames, true) : header;
     Outputs outputs(o);
     Routes routes;
     for (int c = 0; c < 16; ++c) {
@@ -339,6 +358,10 @@ void bounce(const Options& o) {
         for (auto& [c, route] : routes) route.path = outputs.stage(o.stems / filename(c));
     }
 
+    for (auto& [c, route] : routes) {
+        route.guard = o.guard;
+        route.floating = o.floatStems;
+    }
     int latency = 0;
     const double peak = render(score, routes, o.rate, frames, latency);
     const double ceiling = std::pow(10., -.05 * o.headroom);
@@ -349,7 +372,7 @@ void bounce(const Options& o) {
     mix.open(mixPath, header);
     for (auto& entry : routes) {
         Route& route = entry.second;
-        if (!route.path.empty()) route.stem.open(route.path, header);
+        if (!route.path.empty()) route.stem.open(route.path, stemHeader);
     }
     render(score, routes, o.rate, frames, latency, &mix, gain);
     mix.close();

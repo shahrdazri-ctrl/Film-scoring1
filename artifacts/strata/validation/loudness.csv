@@ -1,0 +1,13 @@
+Excerpt,Version,Input LUFS,Input dBTP,Gain dB,LUFS,dBTP
+01-Blackwood-Felt,Before,-24.28,-6.81,1.28,-23.01,-5.53
+01-Blackwood-Felt,After,-25.89,-9.0,2.89,-23.0,-6.11
+02-Salt-Harp,Before,-24.21,-8.0,0.7,-23.51,-7.3
+02-Salt-Harp,After,-25.11,-3.7,1.6,-23.51,-2.1
+03-Bone-Marimba,Before,-23.59,-8.94,0.59,-22.99,-8.35
+03-Bone-Marimba,After,-27.75,-13.65,4.75,-22.99,-8.9
+04-Hide-and-Ash,Before,-23.18,-8.98,0.18,-23.01,-8.8
+04-Hide-and-Ash,After,-21.78,-8.34,-1.22,-23.0,-9.56
+05-Glass-Meridian,Before,-28.4,-15.52,5.4,-23.06,-10.12
+05-Glass-Meridian,After,-26.86,-13.71,3.86,-23.01,-9.85
+06-Between-Tides,Before,-24.18,-6.38,1.18,-23.0,-5.2
+06-Between-Tides,After,-23.78,-6.26,0.78,-23.01,-5.48

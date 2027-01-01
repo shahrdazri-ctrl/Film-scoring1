@@ -307,7 +307,10 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     prevApY_ = 0.0f;
 
     const double pos = clampd(static_cast<double>(params.pluckPosition), 0.05, 0.5);
-    int M = static_cast<int>(std::lround(pos * period));
+    const double comb = std::max(1., pos * period);
+    int M = static_cast<int>(comb);
+    combFraction_ = static_cast<float>(comb - M);
+    previousTap_ = 0;
     M = std::max(1, std::min(M, static_cast<int>(excBuffer_.size()) - 2));
     excRingLength_ = M + 1;
     excNear_ = 0;
@@ -316,7 +319,7 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
         excBuffer_[static_cast<size_t>(i)] = 0.0f;
     }
     excNoiseSamples_ = std::max(4, static_cast<int>(std::ceil(period)));
-    excTotalSamples_ = excNoiseSamples_ + M;
+    excTotalSamples_ = excNoiseSamples_ + M + 1;
     excPos_ = 0;
     // Pick/finger softness band-limits the excitation noise instead of feeding
     // full-band white noise into the loop.
@@ -325,16 +328,23 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     excNoiseLpCoeff_ = static_cast<float>(1.0 - std::exp(-kTwoPi * excCutoff / sr));
     excNoiseLpState_ = 0.0f;
     excNoiseMix_ = static_cast<float>(noiseMix);
-    excPulseSamples_ = std::max(1, std::min(M, static_cast<int>(std::lround(pickWidth * period))));
+    // Interpolate between two adjacent window lengths. A one-sample
+    // rounding change in the pulse used to create a register boundary.
+    excPulseSamples_ = clampd(pickWidth * period, 1., comb);
 
     excGain_ = static_cast<float>(out);
-    rng_ = SplitMix64(mixSeed(noteId, static_cast<uint64_t>(midi_) * 2654435761ULL + 41ULL));
+    rng_ = SplitMix64(mixSeed(params.strikeSeed ? params.strikeSeed : noteId, static_cast<uint64_t>(midi_) * 2654435761ULL + 41ULL));
 
+    // A consistent finger contact under the varying pick grain, only
+    // where the loop is too long to contribute to the first 30 ms.
+    contact_ = SplitMix64(mixSeed(0x57495245ULL, static_cast<uint64_t>(midi_)));
+    contactBlend_ = static_cast<float>(.86 * clampd((period / sr - .022) / .008, 0., 1.));
     // Direct pick/finger transient, before the first loop period arrives.
     pickNoiseActive_ = true;
     pickEnv_ = 1.0f;
+    const double transient = params.pickTransient >= 0 ? clampd(params.pickTransient, 0., 1.) : noiseMix;
     pickGain_ = static_cast<float>(out * (0.07 + 0.17 * vel) *
-                                   (0.65 + 0.35 * (1.0 - dampingParam_)) * noiseMix);
+                                   (0.65 + 0.35 * (1.0 - dampingParam_)) * transient);
     pickDecay_ = static_cast<float>(std::exp(-1.0 / ((0.0028 + 0.0010 * vel) * sr)));
     pickLp1_ = pickLp2_ = 0.0f;
     const double pickHighHz =
@@ -458,15 +468,16 @@ void PluckedStringVoice::setPitchRatio(double pitchRatio) {
     if (needed > bufferSize_) {
         // Grow the logical ring inside the capacity reserved by prepare();
         // ghost slots keep that capacity through ReusableFloatBuffer. Shift
-        // the old history up so the newest contiguous samples stay directly
-        // behind writePos_ after a downward retune or bend (older wrapped
-        // history is not recovered).
+        // the wrapped history into chronological order. Extend it backwards
+        // with the last period instead of opening a hole of zero samples.
         const int oldSize = bufferSize_;
         const int delta = needed - oldSize;
+        const int cycle = std::clamp(static_cast<int>(std::lround(delaySamples_)), 1, oldSize);
+        std::rotate(buffer_.begin(), buffer_.begin() + writePos_, buffer_.end());
         buffer_.resize(static_cast<size_t>(needed));
-        std::copy_backward(buffer_.begin(), buffer_.begin() + oldSize, buffer_.begin() + needed);
-        std::fill(buffer_.begin(), buffer_.begin() + delta, 0.0f);
-        writePos_ += delta;
+        std::copy_backward(buffer_.begin(), buffer_.begin() + oldSize, buffer_.end());
+        for (int i = delta - 1; i >= 0; --i) buffer_[i] = buffer_[i + cycle];
+        writePos_ = 0;
         bufferSize_ = needed;
         bufferMask_ = needed - 1;
     }
@@ -721,15 +732,21 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
                 if (excNoiseMix_ < 1.0f) {
                     u *= excNoiseMix_;
                     if (excPos_ < excPulseSamples_) {
-                        const double p = (static_cast<double>(excPos_) + 0.5) /
-                                         static_cast<double>(excPulseSamples_);
-                        u += static_cast<float>(std::sin(kPi * p)) * (1.0f - excNoiseMix_) * 2.0f;
+                        const int n0 = static_cast<int>(excPulseSamples_);
+                        const auto pulse = [&](int length) {
+                            if (excPos_ >= length) return 0.;
+                            return std::sin(kPi * (excPos_ + .5) / length);
+                        };
+                        const double pulseValue = std::lerp(pulse(n0), pulse(n0+1), excPulseSamples_ - n0);
+                        u += static_cast<float>(pulseValue) * (1.f - excNoiseMix_) * 2.f;
                     }
                 }
             }
             excBuffer_[static_cast<size_t>(excNear_)] = u;
             const float delayed = excBuffer_[static_cast<size_t>(excFar_)];
-            excitation = 0.5f * (u - delayed) * excGain_;
+            const float tap = delayed + (previousTap_ - delayed) * combFraction_;
+            previousTap_ = delayed;
+            excitation = 0.5f * (u - tap) * excGain_;
             ++excPos_;
             excNear_ = (excNear_ + 1) % excRingLength_;
             excFar_ = (excFar_ + 1) % excRingLength_;
@@ -740,7 +757,9 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
 
         float sample = raw;
         if (pickNoiseActive_) {
-            const float white = rng_.bipolar();
+            float white = rng_.bipolar();
+            if (contactBlend_ > 0.f)
+                white = white * (1.f - contactBlend_) + contact_.bipolar() * contactBlend_;
             pickLp1_ += pickA1_ * (white - pickLp1_);
             pickLp2_ += pickA2_ * (pickLp1_ - pickLp2_);
             float attack = 1.0f;

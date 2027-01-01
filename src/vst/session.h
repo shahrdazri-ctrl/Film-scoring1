@@ -44,7 +44,7 @@ struct Session {
         using namespace Steinberg;
         if (!stream) return false;
         IBStreamer writer(stream,kLittleEndian);
-        if (!writer.writeInt32(magic) || !writer.writeInt32(1) ||
+        if (!writer.writeInt32(magic) || !writer.writeInt32(2) ||
             !writer.writeInt32(program) || !writer.writeInt32(bypass) ||
             !writer.writeInt32(parameterCount)) return false;
         for (float v : patch.values) if (!writer.writeFloat(v)) return false;
@@ -57,13 +57,15 @@ struct Session {
         IBStreamer reader(stream,kLittleEndian);
         int32 tag, version, index, off, n;
         if (!reader.readInt32(tag) || tag != magic ||
-            !reader.readInt32(version) || version != 1 ||
+            !reader.readInt32(version) || (version != 1 && version != 2) ||
             !reader.readInt32(index) || index < 0 || index > lastProgram() ||
             !reader.readInt32(off) || (off != 0 && off != 1) ||
-            !reader.readInt32(n) || n != parameterCount) return false;
+            !reader.readInt32(n) || n != (version == 1 ? legacyCount : parameterCount)) return false;
         Patch next;
-        for (float& v : next.values)
+        for (int i = 0; i < n; ++i) {
+            auto& v = next.values[i];
             if (!reader.readFloat(v) || !(v >= 0 && v <= 1)) return false;
+        }
         next.normalize();
         program = index;
         bypass = off != 0;

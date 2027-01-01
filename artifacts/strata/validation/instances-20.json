@@ -1,0 +1,4 @@
+{"rate":48000,"block":256,"serial_offline":[
+  {"active":false,"instances":20,"buffers":1500,"budget_ms":5.3333,"mean_budget_percent":0.013,"p50_ms":0.00060,"p99_ms":0.00103,"max_ms":0.06273,"over_budget":0,"new_calls":0,"thread_budget_percent":0.017,"thread_p99_ms":0.00131,"thread_max_ms":0.06299,"thread_over_budget":0},
+  {"active":true,"instances":20,"buffers":1500,"budget_ms":5.3333,"mean_budget_percent":75.676,"p50_ms":3.72490,"p99_ms":8.22013,"max_ms":108.82475,"over_budget":75,"new_calls":0,"thread_budget_percent":75.414,"thread_p99_ms":8.22405,"thread_max_ms":101.52682,"thread_over_budget":75}
+]}

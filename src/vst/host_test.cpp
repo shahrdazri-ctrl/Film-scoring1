@@ -83,6 +83,8 @@ void exercise(IComponent& component, IEditController& controller, int rate) {
         patch.set(p,value);
     };
     adjust(P::Piano,.62f);
+    adjust(P::Friction,.52f);
+    adjust(P::Early,.36f);
     adjust(P::Section,.33f);
     adjust(P::Synth,.6f);
     adjust(P::Pulse,.9f);
@@ -102,7 +104,7 @@ void exercise(IComponent& component, IEditController& controller, int rate) {
     midi(74,1285,.75);
     midi(91,3603,.21);
     midi(kAfterTouch,4074,.3);
-    midi(64,7211,0.);
+    midi(64,7211,.25);
     midi(69,8012,1.);
     midi(11,10004,.97);
     EventList notes;
@@ -163,7 +165,7 @@ void exercise(IComponent& component, IEditController& controller, int rate) {
     until(3603); ref.set(P::Space,.21f);
     until(4074); ref.pressure(.3f);
     until(6253); ref.noteOff(3,54,46);
-    until(7211); ref.cc(0,64,0);
+    until(7211); ref.cc(0,64,32);
     until(8012); ref.cc(0,69,127);
     until(10004); ref.set(P::Expression,.97f);
     until(11201); ref.noteOff(3,54,44);
@@ -206,6 +208,19 @@ void exercise(IComponent& component, IEditController& controller, int rate) {
     check(std::equal(l.begin(),l.end(),left.begin()) && std::equal(r.begin(),r.end(),right.begin()),
           "restored audio matches engine");
     processor->setProcessing(false);
+    // Version 1 used the same little-endian header followed by 96 floats.
+    constexpr int headerSize = 5 * 4;
+    MemoryStream legacy(snapshot.getData(), headerSize + 4 * strata::legacyCount);
+    legacy.getData()[4] = 1;
+    legacy.getData()[16] = static_cast<char>(strata::legacyCount);
+    check(component.setState(&legacy) == kResultOk, "legacy processor state");
+    legacy.seek(0,IBStream::kIBSeekSet,nullptr);
+    check(controller.setComponentState(&legacy) == kResultOk, "legacy controller state");
+    for (int i = 0; i < strata::parameterCount; ++i) {
+        const auto expected = i < strata::legacyCount ? ref.patch().values[i] : strata::parameters[i].initial;
+        check(std::abs(controller.getParamNormalized(id(static_cast<P>(i))) - expected) < 1.e-6,
+              "legacy controls and default extension");
+    }
     component.setActive(false);
 }
 } // namespace

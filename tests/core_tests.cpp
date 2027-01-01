@@ -2541,7 +2541,7 @@ void testPresetsAndMacros() {
           "Felt Hall matches its designed values");
     check(p1.reverbWet == 0.105f && p1.outputGain == 0.92f && p1.width == 0.88f &&
               p1.velocityCurve.exponent == 1.12f && p1.piano.modes == 24 &&
-              p1.piano.decayScale == 0.85f && p1.piano.decayScale < p0.piano.decayScale &&
+              p1.piano.decayScale == 0.72f && p1.piano.decayScale < p0.piano.decayScale &&
               p1.mallet.decaySeconds == 0.65f && p1.pluck.decayScale == 0.60f &&
               p1.lanes[1].trimGain == 0.56f && p1.lanes[2].trimGain == 0.67f &&
               p1.lanes[3].trimGain == 0.60f,

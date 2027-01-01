@@ -1420,8 +1420,10 @@ def analyze_directory(probe_dir: Path, out_path: Path):
                 if name.startswith(lane + "_") and data.get("rmsDb") is not None
             ]
             mean_db = sum(entries) / len(entries) if entries else None
+            # Compare lane balance before the fixed performance headroom trim.
+            trim_db = 20 * math.log10(meta["presets"][key[0]].get("performanceTrim", 1.0))
             delta_db = (
-                finite_or_none(mean_db - baseline[lane])
+                finite_or_none(mean_db - trim_db - baseline[lane])
                 if mean_db is not None and baseline.get(lane) is not None
                 else None
             )
@@ -1438,6 +1440,7 @@ def analyze_directory(probe_dir: Path, out_path: Path):
                     "notes": len(entries),
                     "meanRmsDb": finite_or_none(mean_db),
                     "baselineRmsDb": baseline.get(lane),
+                    "performanceTrimDb": trim_db,
                     "deltaDb": delta_db,
                     "toleranceDb": tolerance_db,
                     "pass": bool(

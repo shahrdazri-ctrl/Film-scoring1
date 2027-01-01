@@ -1,4 +1,5 @@
 #pragma once
+#include <bit>
 #include "midi.h"
 
 #include <algorithm>
@@ -21,7 +22,7 @@ inline void le(std::string& b, uint32_t v, int bytes = 4) {
 
 // Mirror MIDI markers and cue points as indexed RIFF cue points. Each label
 // chunk must start on an even byte, including after a null-terminated string.
-inline std::string waveHeader(const Score& score, int sampleRate, uint32_t frames) {
+inline std::string waveHeader(const Score& score, int sampleRate, uint32_t frames, bool floating = false) {
     std::string points, labels;
     uint32_t count = 0;
     for (const auto& e : score.events) {
@@ -42,12 +43,18 @@ inline std::string waveHeader(const Score& score, int sampleRate, uint32_t frame
     }
     std::string body = "WAVEfmt ";
     le(body, 16);
-    le(body, 1, 2);
+    const int stride = floating ? 8 : 6;
+    le(body, floating ? 3 : 1, 2);
     le(body, 2, 2);
     le(body, sampleRate);
-    le(body, sampleRate*6);
-    le(body, 6, 2);
-    le(body, 24, 2);
+    le(body, sampleRate * stride);
+    le(body, stride, 2);
+    le(body, stride * 4, 2);
+    if (floating) {
+        body += "fact";
+        le(body, 4);
+        le(body, frames);
+    }
     if (score.startSample) {
         // EBU Tech 3285 version 0. Keep the timestamp as metadata rather
         // than adding hours of leading silence to the rendered samples.
@@ -72,14 +79,14 @@ inline std::string waveHeader(const Score& score, int sampleRate, uint32_t frame
         body += "adtl";
         body += labels;
     }
-    const uint64_t total = body.size() + 8 + 6ULL * frames;
+    const uint64_t total = body.size() + 8 + uint64_t(stride) * frames;
     if (total > std::numeric_limits<uint32_t>::max())
         throw std::runtime_error("render exceeds RIFF size limit (reduce rate or tail)");
     std::string header = "RIFF";
     le(header, static_cast<uint32_t>(total));
     header += body;
     header += "data";
-    le(header, frames * 6);
+    le(header, frames * stride);
     return header;
 }
 
@@ -114,6 +121,19 @@ struct Wave {
             bytes[3*i+2] = static_cast<char>(v >> 16);
         }
         file.write(bytes.data(), 6*frames);
+    }
+    void writeFloat(const float* l, const float* r, int frames) {
+        std::array<char, 8 * block> bytes;
+        auto encode = [&](int offset, float sample) {
+            const auto bits = std::bit_cast<uint32_t>(sample);
+            for (int j = 0; j < 4; ++j)
+                bytes[offset + j] = static_cast<char>(bits >> (8 * j));
+        };
+        for (int i = 0; i < frames; ++i) {
+            encode(8 * i, l[i]);
+            encode(8 * i + 4, r[i]);
+        }
+        file.write(bytes.data(), 8 * frames);
     }
     void close() { if (file.is_open()) file.close(); }
 };

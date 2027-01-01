@@ -24,6 +24,8 @@ struct PluckedStringParams {
     float bodyScale = 1.0f;
     float stereoSpread = 0.0f;   // 0 = original pan; >0 widens pan spread
     double releaseSeconds = 0.035;
+    float pickTransient = -1.f;  // negative links direct pick to loop excitation
+    uint64_t strikeSeed = 0; // zero uses the owning note ID
 };
 
 // Small float buffer whose copy assignment keeps an already-reserved capacity,
@@ -133,7 +135,8 @@ private:
     float excNoiseLpState_ = 0.0f;
     float excNoiseLpCoeff_ = 1.0f;
     float excNoiseMix_ = 1.0f;
-    int excPulseSamples_ = 1;
+    double excPulseSamples_ = 1;
+    float combFraction_ = 0, previousTap_ = 0;
 
     uint64_t noteId_ = 0;
     uint64_t ageSamples_ = 0;
@@ -187,7 +190,8 @@ private:
     float levelEstimate_ = 0.0f;
     float levelDecay_ = 1.0f;
     float levelVelocityScale_ = 1.0f;
-    SplitMix64 rng_{};
+    SplitMix64 rng_{}, contact_{};
+    float contactBlend_ = 0.f;
 
     bool cleanProbe_ = false;
     double probeFrequencyHz_ = 1000.0;

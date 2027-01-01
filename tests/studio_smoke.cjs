@@ -43,6 +43,13 @@ async function test() {
         await page.goto('http://127.0.0.1:' + server.address().port + '/');
         assert.equal(await page.locator('.row').count(), 48);
         assert.equal(await page.locator('.dial').count(), 7);
+        assert.ok(await page.evaluate(() => {
+            const snapshot = ['STRATA 1', 'Name=Old session',
+                ...params.slice(0, 96).map((p) => p.key + '=' + p.init)].join('\n');
+            const restored = decodePatch(snapshot);
+            return restored.values.length === 108 && restored.values[byKey.Friction.index] === 0 &&
+                restored.values[byKey.Early.index] === 0.5;
+        }));
         assert.ok(await page.evaluate(() => document.body.scrollHeight <= innerHeight));
         await click('audition');
         await page.waitForFunction(
@@ -82,7 +89,7 @@ async function test() {
         await click('slotB');
         assert.equal(await read(), edited);
         await click('slotA');
-        for (const name of ['Body', 'Ensemble', 'Kinetic', 'Grains', 'Effects', 'Setup', 'Modulation']) {
+        for (const name of ['Body', 'Acoustic', 'Ensemble', 'Kinetic', 'Grains', 'Effects', 'Setup', 'Modulation']) {
             await button(name).click();
             assert.ok((await page.locator('#editor .control').count()) >= 6);
         }

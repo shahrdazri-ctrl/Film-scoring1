@@ -217,7 +217,12 @@ function store(key, value) {
     }
 }
 const favourites = new Set(read('hearts', []));
-let userBank = read('patches', []).filter(
+const legacyCount = 96;
+let userBank = read('patches', []).map((p) => {
+    if (Array.isArray(p?.values) && p.values.length === legacyCount)
+        p.values.push(...params.slice(legacyCount).map((control) => control.init));
+    return p;
+}).filter(
     (p) => Array.isArray(p?.values) && p.values.length === params.length,
 );
 let shown = [];
@@ -238,6 +243,7 @@ const assignedCC = (key) => [...assignments].find(([, name]) => name === key)?.[
 const panelNames = {
     Play: 'Perform',
     Body: 'Body',
+    Acoustic: 'Acoustic',
     Ensemble: 'Ensemble',
     Kinetic: 'Kinetic',
     Grains: 'Grains',
@@ -1194,7 +1200,7 @@ function validName(name) {
 function exportPatch(name, settings) {
     if (!validName(name)) return toast('Enter a short patch name.');
     const data = [
-        'STRATA 1',
+        'STRATA 2',
         'Name=' + name,
         ...params.map((p) => p.key + '=' + Math.fround(settings[p.index]).toPrecision(9)),
     ];
@@ -1203,9 +1209,11 @@ function exportPatch(name, settings) {
 function decodePatch(text) {
     const rows = text.replace(/\r\n/g, '\n').split('\n');
     if (rows.at(-1) === '') rows.pop();
-    if (rows.shift() !== 'STRATA 1' || !rows[0]?.startsWith('Name=')) throw Error('Header');
+    const header = rows.shift();
+    const count = header === 'STRATA 1' ? legacyCount : params.length;
+    if (!['STRATA 1', 'STRATA 2'].includes(header) || !rows[0]?.startsWith('Name=')) throw Error('Header');
     const name = rows.shift().slice(5);
-    if (!validName(name) || rows.length !== params.length) throw Error('Snapshot');
+    if (!validName(name) || rows.length !== count) throw Error('Snapshot');
     const data = new Map();
     for (const row of rows) {
         const i = row.indexOf('=');
@@ -1214,10 +1222,11 @@ function decodePatch(text) {
         data.set(row.slice(0, i), Math.fround(Number(token)));
     }
     const values = params.map((p) => {
+        if (p.index >= count) return p.init;
         const x = data.get(p.key);
         if (!(x >= 0 && x <= 1)) throw Error(p.name);
-        const count = p.menu.length - 1;
-        return count > 0 ? Math.round(x * count) / count : x;
+        const steps = p.menu.length - 1;
+        return steps > 0 ? Math.round(x * steps) / steps : x;
     });
     return {
         name,

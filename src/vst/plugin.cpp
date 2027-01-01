@@ -82,7 +82,7 @@ class Processor final : public AudioEffect {
             changed = true;
         } else if (tag >= pitchBase && tag < pitchBase + 16) {
             synth.bend(tag - pitchBase, 2.f*v - 1.f);
-        } else if (tag == sustainId) synth.cc(0,64,v >= .5f ? 127 : 0);
+        } else if (tag == sustainId) synth.cc(0,64,static_cast<int>(std::round(v * 127)));
         else if (tag == pressureId) synth.pressure(v);
         else if (tag == releaseId) {
             stopPreview();
@@ -98,7 +98,8 @@ class Processor final : public AudioEffect {
         if (e.type == Event::kNoteOnEvent && !active.bypass)
             synth.noteOn(e.noteOn.channel, e.noteOn.pitch, e.noteOn.velocity, e.noteOn.noteId);
         else if (e.type == Event::kNoteOffEvent)
-            synth.noteOff(e.noteOff.channel, e.noteOff.pitch, e.noteOff.noteId);
+            synth.noteOff(e.noteOff.channel, e.noteOff.pitch, e.noteOff.noteId,
+                          e.noteOff.velocity > 0 ? e.noteOff.velocity : .5f);
     }
 
     void publishMeters(ProcessData& data) {
@@ -384,7 +385,7 @@ public:
         constexpr int meterFlags = ParameterInfo::kIsReadOnly | ParameterInfo::kIsHidden;
         parameters.addParameter(STR16("Peak L"),nullptr,0,0,meterFlags,meterBase);
         parameters.addParameter(STR16("Peak R"),nullptr,0,0,meterFlags,meterBase+1);
-        parameters.addParameter(STR16("Sustain"),nullptr,1,0,ParameterInfo::kCanAutomate,sustainId);
+        parameters.addParameter(STR16("Sustain"),nullptr,0,0,ParameterInfo::kCanAutomate,sustainId);
         parameters.addParameter(STR16("Pressure"),nullptr,0,0,ParameterInfo::kCanAutomate,pressureId);
         parameters.addParameter(STR16("All notes off"),nullptr,1,0,ParameterInfo::kIsHidden,releaseId);
         parameters.addParameter(STR16("All sound off"),nullptr,1,0,ParameterInfo::kIsHidden,panicId);
@@ -423,7 +424,7 @@ public:
     }
 
     tresult PLUGIN_API getParamValueByString(ParamID tag, TChar* text, ParamValue& value) override {
-        if (text && (tag == bypassId || tag == sustainId || tag == releaseId || tag == panicId)) {
+        if (text && (tag == bypassId || tag == releaseId || tag == panicId)) {
             const auto label = Vst::StringConvert::convert(text);
             if (label == "Off" || label == "On") {
                 value = label == "On";

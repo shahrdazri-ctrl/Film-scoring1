@@ -68,7 +68,7 @@ Every channel starts on **Glass Meridian** unless pinned. Unpinned channels foll
 
 The browser exports the initial patch separately. Assign it to each MIDI channel you recorded. **Initial patch** includes the control settings at record start. A patch stores parameter values only. A frozen buffer or reverb already sounding when you start recording will be present in the WAV. To recreate the whole gesture in MIDI, start recording before playing the first note or engaging Hold.
 
-The browser writes control edits as MIDI NRPNs. The renderer reads CC99 = 83, CC98 = the zero-based parameter index, CC6 = the high seven data bits, and CC38 = the low seven. CC6 also works by itself. Send CC99 and CC98 with value 127 after the edit to deselect. Selection is independent for each channel. The ordered keys are defined by [parameters.inc](../src/strata/parameters.inc), including 16 step controls. The generated [control map](../artifacts/strata/controls.csv) includes all 96 indices and their VST3 IDs. In a VST3 host use named parameter automation for these edits. The VST3 does not decode the NRPN stream.
+The browser writes control edits as MIDI NRPNs. The renderer reads CC99 = 83, CC98 = the zero-based parameter index, CC6 = the high seven data bits, and CC38 = the low seven. CC6 also works by itself. Send CC99 and CC98 with value 127 after the edit to deselect. Selection is independent for each channel. The ordered keys are defined by [parameters.inc](../src/strata/parameters.inc), including 16 step controls. The generated [control map](../artifacts/strata/controls.csv) includes all 108 indices and their VST3 IDs. In a VST3 host use named parameter automation for these edits. The VST3 does not decode the NRPN stream.
 
 ### Check the print and build an audio session
 
@@ -93,3 +93,17 @@ Each WAV uses standard RIFF with a maximum size near 4 GiB. Reduce the sample ra
 cmake --build build --target strata_bounce strata_bounce_tests --config Release
 ctest --test-dir build -C Release -R strata_bounce --output-on-failure
 ```
+
+## Floating-point handoff
+
+Use the default 24-bit stems to reconstruct the PCM master exactly. For a mix engineer who wants independent levels, use this command.
+
+```sh
+build/strata_bounce cue.mid reference.wav --stems tracks --float-stems --no-guard --report print.json
+```
+
+Each float stem is 32-bit IEEE stereo at the engine rate. The file includes the patch effects, automation, cue markers and any BWF timestamp. It precedes master headroom attenuation, dither and PCM rounding. Float stems can exceed unity. The reference mix still receives peak headroom and 24-bit quantization. Apply the reported gain when comparing a sum with the reference.
+
+The guard is on by default. The optional switch bypasses its gain changes on every instrument while retaining the same delay compensation. Read `guard_enabled`, `max_reduction_db` and `stem_bits` per channel in the report. Check the final summed print after any sample-rate conversion. The DAWproject and integer recombination tools expect default 24-bit stems.
+
+For separate room prints, recall the same automation and patch in three passes. Leave Space and Reverb unchanged. Solo one of Close, Reflections and Hall tail by turning the other two to zero. Use float stems with the guard disabled for these passes. Close includes the echo return.

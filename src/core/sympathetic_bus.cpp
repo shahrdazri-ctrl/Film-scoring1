@@ -106,6 +106,7 @@ void SympatheticStringBus::setTuningTable(TuningTable table) {
 void SympatheticStringBus::setLevel(float level) {
     const double value = std::isfinite(level)
         ? std::clamp(static_cast<double>(level), 0.0, 2.0) : 0.0;
+    if (value == level_) return;
     level_ = static_cast<float>(value);
     if (level_ <= 0.0f) {
         reset();
@@ -115,7 +116,15 @@ void SympatheticStringBus::setLevel(float level) {
 }
 
 void SympatheticStringBus::setPedal(bool down) {
-    pedalDown_ = down;
+    setDepth(down ? 1.f : 0.f);
+}
+
+void SympatheticStringBus::setDepth(float depth) {
+    if (depth_ == depth) return;
+    const bool refresh = depth_ > 0 && depth_ < .5f;
+    depth_ = depth;
+    pedalDown_ = depth >= .5f;
+    if (refresh || (depth > 0 && !pedalDown_)) recomputeCoefficients();
 }
 
 void SympatheticStringBus::recomputeCoefficients() {
@@ -131,7 +140,9 @@ void SympatheticStringBus::recomputeCoefficients() {
         const double sinw = std::sin(w);
         const double openT60 = std::max(0.05, kOpenT60Base * std::exp2(-(midi - 60) / 40.0));
         const double rOpen = std::exp(-kLn1000 / (openT60 * sr));
-        const double rDamp = std::exp(-kLn1000 / (kDampedT60 * sr));
+        const double half = pedalDown_ ? 0. : 2. * depth_;
+        const double dampTime = kDampedT60 + (openT60 - kDampedT60) * half * half * half;
+        const double rDamp = std::exp(-kLn1000 / (dampTime * sr));
         const double openDenom =
             std::sqrt((1.0 - rOpen) * (1.0 - rOpen) + 4.0 * rOpen * sinw * sinw);
         const double dampDenom =

@@ -31,6 +31,7 @@ struct FeltPianoParams {
     float bodyScale = 1.0f;           // soundboard frequency scale (0.5-1.5)
     float sympatheticLevel = 1.0f;    // shared sympathetic string bus level (0 = bypass, max 2)
     bool coupledHammer = false;       // reserve modes for prompt string and frame response
+    uint64_t strikeSeed = 0; // zero uses the owning note ID
 };
 
 // One felt-piano voice: stiff-string modal bank + detuned unison twins (the
@@ -48,6 +49,7 @@ public:
     void start(uint64_t noteId, int midi, float velocity, const FeltPianoParams& params,
                double pitchRatio = 1.0);
     void release();
+    void damper(float depth, float lift);
     // Pedal-held note: damper stays open until release() is called on pedal-up.
     void markSustained();
     bool isSustained() const { return sustained_; }
@@ -101,6 +103,8 @@ private:
     float twinPanL_ = 0.70710678f;
     float twinPanR_ = 0.70710678f;
     float releaseGain_ = 1.0f;
+    double releaseTime_ = .035;
+    float lift_ = .5f;
     float releaseCoeff_ = 1.0f;
     float levelEstimate_ = 0.0f;
     float levelDecay_ = 1.0f;
@@ -164,6 +168,8 @@ public:
     TuningTable tuningTable() const { return bus_.tuningTable(); }
 
     void setSustainPedal(bool down);
+    void setPedalDepth(float depth);
+    void releaseKey(uint64_t id, float depth, float lift);
     bool sustainPedalDown() const { return sustainDown_; }
     int sustainedVoiceCount() const;
     int noteOff(uint64_t noteId);

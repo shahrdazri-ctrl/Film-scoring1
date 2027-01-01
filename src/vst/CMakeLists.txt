@@ -52,3 +52,20 @@ if(STRATA_VST3_HOST_TEST)
   get_target_property(package_path Strata SMTG_PLUGIN_PACKAGE_PATH)
   add_test(NAME strata_vst_tests COMMAND strata_vst_tests "${package_path}")
 endif()
+
+# Optional Apple development wrapper. The SDK installs a linked component
+# into the developer's user plug-in directory, so keep this opt-in.
+option(STRATA_AUV2 "Build the Strata Audio Unit with Xcode and AudioUnitSDK" OFF)
+if(STRATA_AUV2)
+  if(NOT APPLE OR NOT XCODE OR NOT SMTG_ENABLE_AUV2_BUILDS OR NOT SMTG_AUDIOUNIT_SDK_PATH)
+    message(FATAL_ERROR "Strata AUv2 requires Xcode and SMTG_AUDIOUNIT_SDK_PATH")
+  endif()
+  enable_language(OBJCXX)
+  list(APPEND CMAKE_MODULE_PATH "${STRATA_VST3_SDK}/cmake/modules")
+  include(SMTG_AddVST3AuV2)
+  smtg_target_add_auv2(StrataAU
+    BUNDLE_NAME Strata
+    BUNDLE_IDENTIFIER org.filmscoring.strata.auv2
+    INFO_PLIST_TEMPLATE "${CMAKE_CURRENT_SOURCE_DIR}/au-info.plist"
+    VST3_PLUGIN_TARGET Strata)
+endif()

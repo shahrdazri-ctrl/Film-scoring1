@@ -16,6 +16,9 @@ enum class Param : int {
 };
 inline constexpr int parameterCount = static_cast<int>(Param::Count);
 
+inline constexpr int legacyCount = static_cast<int>(Param::Material);
+static_assert(legacyCount == 96 && parameterCount <= 128);
+
 struct Parameter {
     const char* key;
     const char* group;

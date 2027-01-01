@@ -459,7 +459,7 @@ struct Room {
                 .93f * tap(.0067f).r + .58f * tap(.0137f).l - .37f * tap(.0227f).r + .25f * tap(.0331f).l};
     }
 
-    Stereo tick(Stereo x, float wet) {
+    Stereo tick(Stereo x, float wet, float earlyLevel, float lateLevel) {
         const float hf = brightness.next();
         const float level = gain.next();
         if (!wet || (!active && !x.peak())) {
@@ -510,10 +510,12 @@ struct Room {
         }
         if (++write == length) write = 0;
         valid += valid < length;
-        const Stereo output = result * (.25f * level) + direct * .245f;
+        const Stereo diffuse = result * (.25f * level);
+        const Stereo early = direct * .245f;
+        const Stereo output = diffuse * lateLevel + early * earlyLevel;
         // Let empty instances go idle after at least three longest paths
         // below -240 dBFS. A quiet input alone must never truncate a tail.
-        if (x.peak() >= 1.e-12f || output.peak() >= 1.e-12f) quiet = 0;
+        if (x.peak() >= 1.e-12f || diffuse.peak() >= 1.e-12f || early.peak() >= 1.e-12f) quiet = 0;
         else if (++quiet > 3 * length) reset();
         return output;
     }
@@ -530,7 +532,8 @@ struct Limiter {
     int hot = 0;
     Ring delay;
     int lookahead = 0;
-    float release = 0, gain = 1;
+    float release = 0, gain = 1, minimumGain = 1;
+    bool enabled = true;
 
     struct Entry { uint64_t frame; float gain; };
     std::vector<Entry> queue;
@@ -612,7 +615,10 @@ struct Limiter {
         const float smoothed = attackB.tick(attackA.tick(gain));
         const Stereo delayed = delay.read(lookahead);
         delay.push(x);
-        return delayed * std::min(smoothed, ceiling / std::max(ceiling, delayed.peak()));
+        if (!enabled) return delayed;
+        const float applied = std::min(smoothed, ceiling / std::max(ceiling, delayed.peak()));
+        minimumGain = std::min(minimumGain, applied);
+        return delayed * applied;
     }
 };
 
@@ -690,7 +696,7 @@ struct Space::State {
     Tone tone;
     Image image;
     Limiter limiter;
-    Ramp driveAmount, repeats, dry, wet, width, output;
+    Ramp driveAmount, repeats, dry, wet, width, output, early, late;
 
     explicit State(double rate) : sr(rate), latency(static_cast<int>(std::round(sr * .002))) {
         room.prepare(sr);
@@ -719,7 +725,9 @@ struct Space::State {
         const float scale = depth <= .5f ? depth * 2.f : 1.f + (depth - .5f) * 1.4f;
         const float mix = std::min(1.f, bounded(params.mix, .25f) * scale);
         wet.aim(mix, ramp);
-        dry.aim(std::sqrt(1.f - mix * mix), ramp);
+        dry.aim(std::sqrt(1.f - mix * mix) * 2.f * bounded(params.direct, .5f), ramp);
+        early.aim(2.f * bounded(params.early, .5f), ramp);
+        late.aim(2.f * bounded(params.late, .5f), ramp);
         repeats.aim(.75f * std::min(1.f, bounded(params.echo, 0.f) * scale), ramp);
         const float w = bounded(p.width, .5f);
         width.aim(w <= .5f ? w * 2.f : 1.f + (w - .5f) * 1.2f, ramp);
@@ -740,7 +748,7 @@ struct Space::State {
         const Stereo source = tone.tick(drive.tick(x, amount * amount));
         const Stereo answer = echo.tick(source, repeats.next());
         const float mix = wet.next();
-        const Stereo ambience = room.tick(source + answer * .5f, mix);
+        const Stereo ambience = room.tick(source + answer * .5f, mix, early.next(), late.next());
         const Stereo bus = (source + answer) * dry.next() + ambience * mix;
         const Stereo result = limiter.tick(image.tick(bus, width.next()) * output.next());
         // Count quiet frames before output gain. A mute must not discard
@@ -774,6 +782,15 @@ bool Space::quiet() const noexcept {
 float Space::delayBeats(float division) noexcept {
     constexpr float values[] = {.125f, 1.f/6.f, .25f, 1.f/3.f, .5f, .75f, 1.f, 1.5f, 2.f};
     return values[static_cast<int>(bounded(division, .5f) * 8.f + .5f)];
+}
+
+void Space::enableGuard(bool enabled) {
+    state_->limiter.enabled = enabled;
+    state_->limiter.minimumGain = 1;
+}
+
+float Space::guardReductionDb() const {
+    return -20.f * std::log10(state_->limiter.minimumGain);
 }
 
 int Space::latencySamples() const noexcept { return state_ ? state_->latency : 0; }

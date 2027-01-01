@@ -1,0 +1,148 @@
+Live ratio deviations >1 cent (base voices, MIDI 24..96, tuning tables shown only on misses)
+44100 Solo Felt Five-limit just  2/73  worst error 12.677 cents
+44100 Solo Felt +2  27/73  worst error 196.048 cents at MIDI 78
+44100 Solo Felt +12  35/73  worst error 1196.048 cents at MIDI 78
+44100 Solo Mallet +2  10/73  worst error 192.627 cents at MIDI 90
+44100 Solo Mallet +12  26/73  worst error 1192.627 cents at MIDI 90
+44100 Solo Drum +2  0/73  worst error 0.000
+44100 Solo Drum +12  1/73  worst error 32.949 cents at MIDI 96
+44100 Solo Pluck +2  0/73  worst error 0.000
+44100 Solo Pluck +12  0/73  worst error 0.000
+48000 Solo Felt Five-limit just  4/73  worst error 25.195 cents
+48000 Solo Felt +2  25/73  worst error 197.823 cents at MIDI 85
+48000 Solo Felt +12  34/73  worst error 1197.823 cents at MIDI 85
+48000 Solo Mallet +2  10/73  worst error 161.094 cents at MIDI 93
+48000 Solo Mallet +12  25/73  worst error 1161.094 cents at MIDI 93
+48000 Solo Drum +2  0/73  worst error 0.000
+48000 Solo Drum +12  0/73  worst error 0.000
+48000 Solo Pluck +2  0/73  worst error 0.000
+48000 Solo Pluck +12  0/73  worst error 0.000
+96000 Solo Felt Five-limit just  1/73  worst error 12.410 cents
+96000 Solo Felt +2  15/73  worst error 192.859 cents at MIDI 86
+96000 Solo Felt +12  24/73  worst error 1192.859 cents at MIDI 86
+96000 Solo Mallet +2  3/73  worst error 129.920 cents at MIDI 95
+96000 Solo Mallet +12  13/73  worst error 1129.920 cents at MIDI 95
+96000 Solo Drum +2  0/73  worst error 0.000
+96000 Solo Drum +12  0/73  worst error 0.000
+96000 Solo Pluck +2  0/73  worst error 0.000
+96000 Solo Pluck +12  0/73  worst error 0.000
+Solo Felt MIDI 85 +2 rendered peak 1109.000 Hz, expected 1244.508 Hz
+
+Dry keyboard, first 250 ms, velocity 0.7, variation off
+44100 Solo Felt  max adjacent RMS 5.243 dB at 60-61  max adjacent R/L 2.988 dB at 68-69
+44100 Solo Mallet  max adjacent RMS 0.679 dB at 95-96  max adjacent R/L 0.331 dB at 25-26
+44100 Solo Drum  max adjacent RMS 0.172 dB at 94-95  max adjacent R/L 0.176 dB at 35-36
+44100 Solo Pluck  max adjacent RMS 5.005 dB at 70-71  max adjacent R/L 0.973 dB at 51-52
+48000 Solo Felt  max adjacent RMS 5.258 dB at 60-61  max adjacent R/L 2.988 dB at 68-69
+48000 Solo Mallet  max adjacent RMS 0.683 dB at 94-95  max adjacent R/L 0.331 dB at 25-26
+48000 Solo Drum  max adjacent RMS 0.163 dB at 82-83  max adjacent R/L 0.177 dB at 35-36
+48000 Solo Pluck  max adjacent RMS 4.640 dB at 79-80  max adjacent R/L 0.884 dB at 48-49
+96000 Solo Felt  max adjacent RMS 5.265 dB at 60-61  max adjacent R/L 2.997 dB at 68-69
+96000 Solo Mallet  max adjacent RMS 0.681 dB at 95-96  max adjacent R/L 0.331 dB at 25-26
+96000 Solo Drum  max adjacent RMS 0.161 dB at 86-87  max adjacent R/L 0.176 dB at 35-36
+96000 Solo Pluck  max adjacent RMS 2.510 dB at 60-61  max adjacent R/L 0.793 dB at 67-68
+
+Controls, dry, 48 kHz, 100..350 ms
+Solo Felt  disabled note residual 0.195 dB relative. Held note changes Motion Width Weight
+Solo Mallet  disabled note residual -26.876 dB relative. Held note changes Motion Width Weight
+Solo Drum  disabled note residual -15.699 dB relative. Held note changes Motion Width Weight
+Solo Pluck  disabled note residual -0.473 dB relative. Held note changes Motion Width Weight
+
+Isolated keys, stock solos, MIDI 24..96, first 250 ms
+Solo Felt velocity 0.700  0/73 over unity  max -10.561 dBFS at 92
+Solo Felt velocity 0.900  0/73 over unity  max -7.781 dBFS at 92
+Solo Felt velocity 1.000  0/73 over unity  max -6.660 dBFS at 92
+Solo Mallet velocity 0.700  0/73 over unity  max -3.422 dBFS at 33
+Solo Mallet velocity 0.900  0/73 over unity  max -0.758 dBFS at 33
+Solo Mallet velocity 1.000  12/73 over unity  max 0.394 dBFS at 24
+Solo Drum velocity 0.700  0/73 over unity  max -5.915 dBFS at 25
+Solo Drum velocity 0.900  0/73 over unity  max -3.297 dBFS at 32
+Solo Drum velocity 1.000  0/73 over unity  max -2.198 dBFS at 32
+Solo Pluck velocity 0.700  0/73 over unity  max -8.065 dBFS at 25
+Solo Pluck velocity 0.900  0/73 over unity  max -5.632 dBFS at 25
+Solo Pluck velocity 1.000  0/73 over unity  max -4.498 dBFS at 25
+
+Isolated repeats, dry RMS, 32 IDs, first 250 ms, velocity 0.7
+Solo Felt MIDI 60 stock  min -27.732 max -22.069 range 5.663 dB
+Solo Felt MIDI 60 variation off  min -27.803 max -21.991 range 5.812 dB
+Solo Felt MIDI 60 base twin phase zero  min -21.519 max -21.317 range 0.202 dB
+Solo Felt MIDI 60 base twin phase 0.06  min -21.737 max -21.403 range 0.335 dB
+Solo Felt MIDI 72 stock  min -32.266 max -21.590 range 10.675 dB
+Solo Felt MIDI 72 variation off  min -32.186 max -21.665 range 10.521 dB
+Solo Felt MIDI 72 base twin phase zero  min -21.614 max -21.374 range 0.240 dB
+Solo Felt MIDI 72 base twin phase 0.06  min -22.052 max -21.444 range 0.608 dB
+Solo Mallet MIDI 60 stock  min -17.654 max -17.129 range 0.525 dB
+Solo Mallet MIDI 60 variation off  min -17.360 max -17.359 range 0.002 dB
+Solo Mallet MIDI 72 stock  min -22.068 max -21.482 range 0.586 dB
+Solo Mallet MIDI 72 variation off  min -21.723 max -21.717 range 0.006 dB
+Solo Drum MIDI 36 stock  min -25.191 max -24.705 range 0.486 dB
+Solo Drum MIDI 36 variation off  min -24.957 max -24.952 range 0.005 dB
+Solo Drum MIDI 48 stock  min -26.490 max -25.964 range 0.526 dB
+Solo Drum MIDI 48 variation off  min -26.245 max -26.238 range 0.007 dB
+Solo Pluck MIDI 55 stock  min -34.558 max -32.072 range 2.486 dB
+Solo Pluck MIDI 55 variation off  min -34.635 max -32.127 range 2.507 dB
+Solo Pluck MIDI 55 base pick noise mix zero  min -31.807 max -31.569 range 0.238 dB
+Solo Pluck MIDI 55 width 0.05  min -28.906 max -27.053 range 1.853 dB
+Solo Pluck MIDI 55 base noise mix 0.10  min -32.879 max -32.103 range 0.776 dB
+Solo Pluck MIDI 67 stock  min -37.883 max -33.499 range 4.384 dB
+Solo Pluck MIDI 67 variation off  min -37.850 max -33.598 range 4.251 dB
+Solo Pluck MIDI 67 base pick noise mix zero  min -34.943 max -34.577 range 0.366 dB
+Solo Pluck MIDI 67 width 0.05  min -31.518 max -28.955 range 2.563 dB
+Solo Pluck MIDI 67 base noise mix 0.10  min -36.055 max -34.749 range 1.306 dB
+
+Synchronous chord stress, all enabled lanes, 500 ms
+Felt Hall 3 keys velocity 0.700  -0.730 dBFS  0 channel samples over unity
+Felt Hall 3 middle keys velocity 0.700  -3.170 dBFS  0 channel samples over unity
+Felt Hall 3 middle keys velocity 0.900  -0.755 dBFS  0 channel samples over unity
+Intimate Felt 3 keys velocity 0.700  -0.449 dBFS  0 channel samples over unity
+Intimate Felt 3 middle keys velocity 0.700  -3.214 dBFS  0 channel samples over unity
+Intimate Felt 3 middle keys velocity 0.900  -0.581 dBFS  0 channel samples over unity
+Bright Meantone 3 keys velocity 0.700  4.904 dBFS  52 channel samples over unity
+Bright Meantone 3 middle keys velocity 0.700  0.729 dBFS  6 channel samples over unity
+Bright Meantone 3 middle keys velocity 0.900  2.589 dBFS  25 channel samples over unity
+Solo Felt 3 keys velocity 0.700  -5.636 dBFS  0 channel samples over unity
+Solo Felt 3 middle keys velocity 0.700  -6.386 dBFS  0 channel samples over unity
+Solo Felt 3 middle keys velocity 0.900  -3.787 dBFS  0 channel samples over unity
+Solo Mallet 3 keys velocity 0.700  4.268 dBFS  720 channel samples over unity
+Solo Mallet 3 middle keys velocity 0.700  1.294 dBFS  57 channel samples over unity
+Solo Mallet 3 middle keys velocity 0.900  4.632 dBFS  328 channel samples over unity
+Solo Drum 3 keys velocity 0.700  -0.990 dBFS  0 channel samples over unity
+Solo Drum 3 middle keys velocity 0.700  -6.445 dBFS  0 channel samples over unity
+Solo Drum 3 middle keys velocity 0.900  -4.041 dBFS  0 channel samples over unity
+Solo Pluck 3 keys velocity 0.700  -2.956 dBFS  0 channel samples over unity
+Solo Pluck 3 middle keys velocity 0.700  -7.779 dBFS  0 channel samples over unity
+Solo Pluck 3 middle keys velocity 0.900  -5.001 dBFS  0 channel samples over unity
+Felt Hall 3 keys velocity 1.000  3.255 dBFS  263 channel samples over unity
+Felt Hall 6 keys velocity 1.000  6.774 dBFS  1169 channel samples over unity
+Felt Hall 10 keys velocity 1.000  8.325 dBFS  1595 channel samples over unity
+Intimate Felt 3 keys velocity 1.000  4.114 dBFS  308 channel samples over unity
+Intimate Felt 6 keys velocity 1.000  8.172 dBFS  1266 channel samples over unity
+Intimate Felt 10 keys velocity 1.000  9.722 dBFS  1929 channel samples over unity
+Bright Meantone 3 keys velocity 1.000  7.768 dBFS  99 channel samples over unity
+Bright Meantone 6 keys velocity 1.000  11.053 dBFS  665 channel samples over unity
+Bright Meantone 10 keys velocity 1.000  12.175 dBFS  1162 channel samples over unity
+Solo Felt 3 keys velocity 1.000  -2.033 dBFS  0 channel samples over unity
+Solo Felt 6 keys velocity 1.000  1.686 dBFS  70 channel samples over unity
+Solo Felt 10 keys velocity 1.000  5.204 dBFS  307 channel samples over unity
+Solo Mallet 3 keys velocity 1.000  7.985 dBFS  1454 channel samples over unity
+Solo Mallet 6 keys velocity 1.000  11.891 dBFS  2535 channel samples over unity
+Solo Mallet 10 keys velocity 1.000  12.973 dBFS  3032 channel samples over unity
+Solo Drum 3 keys velocity 1.000  2.650 dBFS  32 channel samples over unity
+Solo Drum 6 keys velocity 1.000  4.767 dBFS  90 channel samples over unity
+Solo Drum 10 keys velocity 1.000  4.594 dBFS  93 channel samples over unity
+Solo Pluck 3 keys velocity 1.000  0.386 dBFS  2 channel samples over unity
+Solo Pluck 6 keys velocity 1.000  2.178 dBFS  7 channel samples over unity
+Solo Pluck 10 keys velocity 1.000  3.884 dBFS  16 channel samples over unity
+
+FX state, 48 kHz
+Repeated mono request every 1 frames after 100 ms, absolute L-R 1.308e-02
+Repeated mono request every 16 frames after 100 ms, absolute L-R 6.044e-03
+Repeated mono request every 64 frames after 100 ms, absolute L-R 4.999e-04
+Repeated mono request every 128 frames after 100 ms, absolute L-R 1.633e-05
+Repeated mono request every 512 frames after 100 ms, absolute L-R 0.000e+00
+Running Hall, RMS on return -183.005 dBFS
+Disabled Hall, RMS on return -41.943 dBFS
+Width every 64 frames, Hall -> Room swaps in 500 ms 0
+Width every 128 frames, Hall -> Room swaps in 500 ms 0
+Width every 256 frames, Hall -> Room swaps in 500 ms 1
+Width every 512 frames, Hall -> Room swaps in 500 ms 1

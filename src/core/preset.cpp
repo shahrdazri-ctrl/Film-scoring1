@@ -244,7 +244,7 @@ PresetInfo presetInfo(int presetIndex) {
     return info;
 }
 
-EnginePreset makePreset(int presetIndex) {
+static EnginePreset voicePreset(int presetIndex) {
     const int index = std::clamp(presetIndex, 0, kPresetCount - 1);
     EnginePreset preset;
     preset.macros.fill(0.5f);
@@ -344,7 +344,7 @@ EnginePreset makePreset(int presetIndex) {
         preset.piano.hammerNoise = true;
         preset.piano.hammerNoiseLevel = 0.22f;
         preset.piano.outputLevel = 0.57f;
-        preset.piano.decayScale = 0.85f;
+        preset.piano.decayScale = 0.72f;
         preset.piano.bodyMix = 0.22f;
         preset.piano.unisonLevelScale = 0.90f;
         preset.piano.unisonDetuneScale = 0.80f;
@@ -467,7 +467,7 @@ EnginePreset makePreset(int presetIndex) {
     if (index == 3) {
         // "Solo Felt": piano lane only. Start from Felt Hall voicing so every
         // lane keeps valid non-zero parameters, then mute the support lanes.
-        preset = makePreset(0);
+        preset = voicePreset(0);
         preset.id = 3;
         preset.lanes = {{{true, 1.0f, 1.0f}, {false, 1.0f, 1.0f}, {false, 1.0f, 1.0f}, {false, 1.0f, 1.0f}}};
         preset.piano.outputLevel = 0.68f;
@@ -476,7 +476,7 @@ EnginePreset makePreset(int presetIndex) {
 
     if (index == 4) {
         // "Solo Mallet": mallet lane only.
-        preset = makePreset(0);
+        preset = voicePreset(0);
         preset.id = 4;
         preset.reverb = makeRoomConfig();
         preset.reverbWet = 0.14f;
@@ -500,7 +500,7 @@ EnginePreset makePreset(int presetIndex) {
 
     if (index == 5) {
         // "Solo Drum": membrane lane only.
-        preset = makePreset(0);
+        preset = voicePreset(0);
         preset.id = 5;
         preset.reverb = makeRoomConfig();
         preset.reverbWet = 0.12f;
@@ -526,7 +526,7 @@ EnginePreset makePreset(int presetIndex) {
     }
 
     // "Solo Pluck": pluck lane only.
-    preset = makePreset(0);
+    preset = voicePreset(0);
     preset.id = 6;
     preset.reverb = makeRoomConfig();
     preset.reverbWet = 0.16f;
@@ -547,6 +547,26 @@ EnginePreset makePreset(int presetIndex) {
     preset.pluck.stereoSpread = 0.20f;
     preset.pluck.releaseSeconds = 0.040f;
     return preset;
+}
+
+EnginePreset makePreset(int presetIndex) {
+    const int index = std::clamp(presetIndex, 0, kPresetCount - 1);
+    EnginePreset p = voicePreset(index);
+    // Fixed trims measured on simultaneous bass octaves and full chords.
+    // Never ride the user's dynamics or normalize each incoming note.
+    constexpr float trims[kPresetCount] = {.25f, .23f, .18f, .39f, .18f, .48f, .46f};
+    p.performanceTrim = trims[index];
+    // Rebalance the more coherent hammer and pick against the other lanes.
+    if (index < 3) {
+        constexpr float piano[] = {.62f, .75f, .71f};
+        constexpr float pluck[] = {.86f, .64f, .90f};
+        p.piano.outputLevel *= piano[index];
+        p.pluck.outputLevel *= pluck[index];
+    }
+    p.piano.twinPhaseRandom = .06f;
+    p.pluck.pickTransient = p.pluck.pickNoiseMix;
+    p.pluck.pickNoiseMix *= .22f;
+    return p;
 }
 
 EnginePreset presetWithMacros(const EnginePreset& base, const std::array<float, kMacroCount>& macroValues) {
@@ -589,6 +609,8 @@ EnginePreset presetWithMacros(const EnginePreset& base, const std::array<float, 
     out.mallet.clickLevelScale = clamped(scaleAround(base.mallet.clickLevelScale, air, 0.25f, 2.0f), 0.0f, 4.0f);
     out.membrane.noiseLevel = clamped(scaleAround(base.membrane.noiseLevel, air, 0.25f, 2.0f), 0.0f, 2.0f);
     out.pluck.pickNoiseMix = clamped(scaleAround(base.pluck.pickNoiseMix, air, 0.25f, 2.0f), 0.0f, 1.0f);
+    if (base.pluck.pickTransient >= 0)
+        out.pluck.pickTransient = clamped(scaleAround(base.pluck.pickTransient, air, .25f, 2.f), 0.f, 1.f);
     out.pluck.pickToneScale = clamped(scaleAround(base.pluck.pickToneScale, air, 0.25f, 2.0f), 0.05f, 4.0f);
 
     // Motion: global tremolo depth around the base value (base 0 in presets).
@@ -635,6 +657,7 @@ EnginePreset normalizePreset(const EnginePreset& preset) {
     out.tuning = sanitizeTuning(preset.tuning);
     out.reverb = clampReverbConfig(preset.reverb);
     out.reverbWet = finiteClamped(preset.reverbWet, 0.0f, 2.0f, 0.0f);
+    out.performanceTrim = finiteClamped(preset.performanceTrim, 0.f, 1.f, 1.f);
     out.outputGain = finiteClamped(preset.outputGain, 0.0f, 4.0f, presetDefaults.outputGain);
     out.width = finiteClamped(preset.width, 0.0f, 2.0f, presetDefaults.width);
     out.velocityCurve = normalizeVelocityCurve(preset.velocityCurve);
@@ -720,6 +743,7 @@ EnginePreset normalizePreset(const EnginePreset& preset) {
     out.pluck.pluckPosition = finiteClamped(preset.pluck.pluckPosition, 0.05f, 0.5f, pluckDefaults.pluckPosition);
     out.pluck.decayScale = finiteClamped(preset.pluck.decayScale, 0.25f, 2.0f, pluckDefaults.decayScale);
     out.pluck.outputLevel = finiteClamped(preset.pluck.outputLevel, 0.0f, 2.0f, pluckDefaults.outputLevel);
+    out.pluck.pickTransient = finiteClamped(preset.pluck.pickTransient, -1.f, 1.f, -1.f);
     out.pluck.pickNoiseMix = finiteClamped(preset.pluck.pickNoiseMix, 0.0f, 1.0f, pluckDefaults.pickNoiseMix);
     out.pluck.pickToneScale = finiteClamped(preset.pluck.pickToneScale, 0.05f, 4.0f, pluckDefaults.pickToneScale);
     out.pluck.pickWidth = finiteClampedD(preset.pluck.pickWidth, 0.005, 0.5, pluckDefaults.pickWidth);

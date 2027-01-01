@@ -190,7 +190,22 @@ void files() {
     check(peak > 1000 && peak <= std::pow(10.,-33./20) * 8388608, "headroom applied");
     reject([&]{ bounce(o); }, "overwrite protection");
     o.replace = true;
+    o.floatStems = true;
+    o.guard = false;
+    bounce(o);
+    const auto floating = read(o.stems / "ch01.wav");
+    const auto data = floating.size() - 8 - 4 * x.size();
+    check(floating.at(20) == 3 && floating.at(34) == 32 && floating.find("fact") < data &&
+          floating.substr(data, 4) == "data", "aligned float stems with sample count");
+    const auto level = o.headroom;
+    o.headroom = 0.;
+    bounce(o);
+    check(read(o.stems / "ch01.wav") == floating, "mix attenuation leaves float stems untouched");
     o.stems.clear();
+    reject([&]{ bounce(o); }, "float stems require directory");
+    o.headroom = level;
+    o.guard = true;
+    o.floatStems = false;
     bounce(o);
     check(samples(o.mix) == x, "repeatability without stem export");
     o.routes[0].clear();

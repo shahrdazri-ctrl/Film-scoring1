@@ -25,6 +25,9 @@ public:
     // longer than the longest supported delay. Independent of master mute.
     bool quiet() const noexcept;
     // Includes drive filters and stereo-linked peak control, even when dry.
+    // Offline print options. Set before rendering. Bypass preserves latency.
+    void enableGuard(bool enabled);
+    float guardReductionDb() const;
     int latencySamples() const noexcept;
 
     // Rounded index 0..8 selects 1/32, 1/16T, 1/16, 1/8T, 1/8, 1/8D,

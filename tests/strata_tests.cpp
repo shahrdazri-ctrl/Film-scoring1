@@ -254,6 +254,67 @@ void legato() {
     check(audio.rms(20000) < .00001, "release by ID frees the remaining unison");
 }
 
+void acoustic() {
+    // No reverb to mask release differences. Re-pedalling catches the ring
+    // after the key is released, without striking a second hammer.
+    auto play = [](int pedal, float lift, bool catchTail) {
+        Instrument inst;
+        inst.prepare(48000);
+        Patch p = factory()[1].patch;
+        p[P::Space] = 0;
+        inst.setPatch(p);
+        Audio a(24000);
+        inst.noteOn(0, 57, .8f);
+        inst.render(a.l.data(), a.r.data(), 4800);
+        inst.cc(0, 64, pedal);
+        inst.noteOff(0, 57, -1, lift);
+        inst.render(a.l.data()+4800, a.r.data()+4800, 1200);
+        if (catchTail) inst.cc(0, 64, 127);
+        inst.render(a.l.data()+6000, a.r.data()+6000, 18000);
+        return a.rms(13000);
+    };
+    const auto dry = play(0, .5f, false);
+    const auto half = play(42, .5f, false);
+    check(dry < half && half < play(127, .5f, false), "pedal travel orders release energy");
+    check(dry < play(0, .5f, true), "re-pedalling catches a release");
+    check(play(0, 1.f, false) < play(0, 0.f, false), "key lift controls damper speed");
+
+    Instrument inst;
+    inst.prepare(48000);
+    Patch p = factory()[1].patch;
+    p[P::Space] = 0;
+    p[P::Friction] = .9f;
+    inst.setPatch(p);
+    inst.noteOn(0, 57, .6f);
+    Audio a(48000);
+    double quiet = 0, loud = 0;
+    for (int i = 0; i < 12; ++i) {
+        inst.cc(0, 1, 12 + std::min(i, 12-i) * 18);
+        inst.render(a.l.data(), a.r.data(), 48000);
+        if (i == 6) loud = a.rms();
+        if (i == 11) quiet = a.rms();
+    }
+    check(loud > .004 && loud > quiet * 2 && quiet > .00001, "held friction follows a 12 second swell");
+    inst.allNotesOff();
+    for (int i = 0; i < 3; ++i) inst.render(a.l.data(), a.r.data(), 48000);
+    check(a.peak() < .0001, "bow stops after release");
+
+    // A silent key on the drum side of a split must not perturb piano RNG.
+    p[P::Layout] = .5f;
+    auto strike = [&](bool insert, float seed) {
+        inst.reset();
+        p[P::Sequence] = seed;
+        inst.setPatch(p);
+        if (insert) inst.noteOn(0, 33, .7f);
+        inst.noteOn(0, 58, .7f);
+        Audio out(4096);
+        inst.render(out.l.data(), out.r.data(), 4096);
+        return out;
+    };
+    check(strike(true, 0) == strike(false, 0), "unrelated key edit preserves acoustic take");
+    check(strike(true, 0) != strike(true, .4f), "take selection changes excitation");
+}
+
 void exchange() {
     for (const auto& item : factory()) {
         const auto encoded = encodePatch(item.patch, item.name);
@@ -268,6 +329,14 @@ void exchange() {
               "atomic truncated patch rejection");
     }
     auto text = encodePatch(Patch{}, "One");
+    auto old = text.substr(0, text.find("Material="));
+    old[7] = '1';
+    Patch migrated;
+    std::string title;
+    check(decodePatch(old, migrated, title) && migrated.values == Patch{}.values,
+          "v1 recall fills acoustic controls with defaults");
+    old[7] = '2';
+    check(!decodePatch(old, migrated, title), "incomplete new snapshot rejected");
     const auto at = text.find("Dynamics=");
     for (auto row :
          {"Dynamics=nan", "Dynamics=1e999", "Dynamics=-0.1", "Dynamics=1.01", "Unknown=.4", "Air=.3"}) {
@@ -406,6 +475,7 @@ int main() {
     controllers();
     legato();
     exchange();
+    acoustic();
     automation();
     dormancy();
     stress(44100);

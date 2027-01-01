@@ -52,7 +52,7 @@ API(midi) void midi(int status, int a, int b) {
     const int channel = status & 15;
     switch (status & 240) {
     case 128:
-        instrument.noteOff(channel, a);
+        instrument.noteOff(channel, a, -1, b ? b / 127.f : .5f);
         break;
     case 144:
         instrument.noteOn(channel, a, b / 127.f);

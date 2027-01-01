@@ -22,7 +22,7 @@ Reopen the host and rescan its plug-ins. In Cubase, add an instrument track, sea
 3. In **Motion**, choose a source and target for either route. Drag Depth away from the centre. A negative depth reverses the movement. Select Steps as the source to hear the sixteen editable step values. The rate then sets the duration of each step. Bar labels assume 4/4.
 4. Use **Effects** for room, drive, filtering and echo. Open **Grains** for reverse, interval shifts and Freeze. In **Setup**, select the octave offsets, tuning, bend range, velocity response, legato, glide and note priority.
 5. Drag dials vertically, drag slider tracks horizontally or scroll over a control. Hold Shift for fine adjustment. Double-click a continuous control to restore its factory value. Click a list to select an option. Click outside the list or press Escape to cancel.
-6. Use **A > B** to copy the current patch, then switch to B and try alternatives. Switching back recalls A. Both snapshots are local to this editor window. Saving the project recalls the active patch, including all 96 control values, its factory slot and bypass. Closing the editor discards the alternate snapshot. Pedal, pressure, pitch wheels and ringing voices are live performance state.
+6. Use **A > B** to copy the current patch, then switch to B and try alternatives. Switching back recalls A. Both snapshots are local to this editor window. Saving the project recalls the active patch, including all 108 control values, its factory slot and bypass. Closing the editor discards the alternate snapshot. Pedal, pressure, pitch wheels and ringing voices are live performance state.
 
 **Export** writes a portable `.strata` file. Use that extension in the save dialog. **Import** applies its values as edits to the current factory slot, preserving the original factory library. The browser studio and [offline renderer](strata-bounce.md) use the same text format. On Linux the native VSTGUI file dialogs require Zenity or KDialog. Project recall and the host's own preset management work without either helper.
 
@@ -74,7 +74,7 @@ cmake --build build/win --parallel 2 --target strata_bounce strata_vst_tests val
 
 # In a Wine environment with the normal Z drive mapping
 plugin="Z:$PWD/build/win/VST3/Release/Strata.vst3"
-wine build/win/bin/moduleinfotool.exe -create -version 0.2.0 -path "$plugin" \
+wine build/win/bin/moduleinfotool.exe -create -version 0.3.0 -path "$plugin" \
   -output "$plugin/Contents/Resources/moduleinfo.json"
 wine build/win/bin/strata_vst_tests.exe "$plugin"
 wine build/win/bin/validator.exe -e "$plugin"
@@ -100,4 +100,15 @@ The [independent host test](../tests/strata_host.py) uses Pedalboard 0.9.26 and 
 ```bash
 cmake --build build/vst --target strata_catalog
 python3 tests/strata_host.py build/vst/VST3/Release/Strata.vst3 build/vst/strata_catalog
+```
+
+## Optional Audio Unit development target
+
+For Xcode on macOS with the Steinberg 3.8.1 SDK and Apple's AudioUnitSDK, configure the wrapper explicitly. The SDK post-build step installs a linked component in the developer's user plug-in folder. Keep the matching VST3 build in place. This target still requires a Mac build, signing, validation and a Logic session recall test.
+
+```sh
+cmake -S . -B build/apple -G Xcode -DSTRATA_VST3_SDK="$VST3_SDK" \
+  -DSMTG_AUDIOUNIT_SDK_PATH="$AUDIOUNIT_SDK" -DSMTG_ENABLE_AUV2_BUILDS=ON -DSTRATA_AUV2=ON
+cmake --build build/apple --config Release --target StrataAU
+auval -v aumu Strt FlSc
 ```
