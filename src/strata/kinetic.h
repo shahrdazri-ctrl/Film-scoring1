@@ -68,6 +68,7 @@ private:
         std::array<float, 4> spread{};
         Ramp gain, increment, octave, fundamental, saw, cloud, sub;
         Ramp growl, breeze, edgeCut;
+        Ramp shimmer, overtone, glint;
         Ramp pmDepth, pmGain, metal, duty, pwm, noiseGain, noiseCut, cut, damping;
         Filter toneMid, toneSide, airMid, airSide, edgeAir;
 

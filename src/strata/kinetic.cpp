@@ -351,6 +351,15 @@ void Kinetic::Voice::update(const Kinetic& s, int count) {
     increment.aim(kTurn * std::min(.44f, static_cast<float>(hz / s.rate_)), inv, fresh);
     octave.aim(std::clamp(std::log2(allowed) - 1.f, 0.f, 8.f), inv, fresh);
 
+    // On a slow entry the root speaks before the outlying harmonics.
+    // The two sides breathe at different rates. Only reinforce the
+    // second, third and fifth partials, so the root stays centred.
+    const float bloom = ease((k.attack - .12f) * 3.4f) * k.unison * ease(attack)
+                      * (.4f + .6f * p.motion);
+    const float sheen = bloom * (.67f + .33f * p.timbre);
+    shimmer.aim(sheen * (.22f + .12f * k.edge + .07f * roll) * ease(allowed - 2.f), inv, fresh);
+    overtone.aim(sheen * (.18f - .065f * k.edge + .064f * breath) * ease(allowed - 3.f), inv, fresh);
+    glint.aim(sheen * (.048f + .106f * k.edge + .042f * drift) * ease(allowed - 5.f), inv, fresh);
     const float energy = .32f + 1.20f * p.dynamics;
     const float level = .112f * std::pow(velocity, .8f) * energy * (1.f + .42f * k.pulse);
     gain.aim(level * ease(attack) * tail * impact * swell * pulse * upper, inv, false);
@@ -367,7 +376,7 @@ void Kinetic::Voice::update(const Kinetic& s, int count) {
                         + .10f * p.motion * drift + .35f * drop - .38f * rise
                         + .30f * accent - .25f * k.pulse + .15f * bite
                         - .11f * (1.f - tail) + .037f * breath * p.motion);
-    const float source = (.32f + .78f * bright) * (1.f - .76f * k.edge);
+    const float source = (.32f + .78f * bright) * (1.f - .76f * k.edge) * (1.f - .32f * bloom);
     saw.aim(source * (1.f - .30f * k.unison), inv, fresh);
     cloud.aim(source * k.unison * .67f, inv, fresh);
     // Moving one band-limited saw against another creates asymmetric pulse
@@ -377,7 +386,7 @@ void Kinetic::Voice::update(const Kinetic& s, int count) {
 
     const float depth = k.edge * (.29f + 2.50f * bright + .4f * p.motion * roll + .8f * drop);
     pmDepth.aim(std::clamp(depth, 0.f, indexLimit(allowed)) * (kTurn / (2.f * kPi)), inv, fresh);
-    pmGain.aim((.08f + .48f * k.edge) * ease(allowed - 2.f), inv, fresh);
+    pmGain.aim((.08f + .48f * k.edge) * (1.f - .65f * bloom) * ease(allowed - 2.f), inv, fresh);
     metal.aim(ease((k.edge - .60f) * 2.5f) * (.23f + .33f * strike + .19f * accent + .13f * bite), inv, fresh);
 
     const float cutoff = hz * 1.55f + 96.f * std::exp2(7.2f * bright);
@@ -422,9 +431,15 @@ void Kinetic::Voice::render(const Kinetic& s, float* mid, float* side, int count
         const float pm = pmGain.next();
         const float pwmSaw = sawAt(root) - pwm.next() * sawAt(root + static_cast<uint32_t>(duty.next()));
         const float unison = cloud.next() * .5f;
-        const float sourceMid = fundamental.next() * sine(root) + saw.next() * pwmSaw
+        const float two = shimmer.next(), three = overtone.next(), five = glint.next();
+        float left = 0, right = 0;
+        if (two != 0.f || three != 0.f || five != 0.f) {
+            left = two * sine(stack[1] * 2u) + three * sine(stack[0] * 3u) + five * sine(stack[1] * 5u);
+            right = two * sine(stack[3] * 2u) + three * sine(stack[2] * 3u) + five * sine(stack[3] * 5u);
+        }
+        const float sourceMid = .5f * (left + right) + fundamental.next() * sine(root) + saw.next() * pwmSaw
                               + pm * (phaseMod + chime) + unison * (analogL + analogR);
-        const float sourceSide = unison * (analogL - analogR) + .54f * pm * chime;
+        const float sourceSide = .5f * (left - right) + unison * (analogL - analogR) + .54f * pm * chime;
         const float g = cut.next();
         const float d = 1.f / (1.f + g * (g + damping.next()));
         const float ng = noiseCut.next();
