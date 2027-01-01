@@ -95,3 +95,15 @@ NRPN page,NRPN index,VST3 ID,Patch key,Section,Control,Default,Options,Descripti
 83,93,1093,Reverse,Grains,Reverse,0.319999993,,Probability of a fragment running backwards. At 100% every grain reverses.
 83,94,1094,Drift,Grains,Drift,0.400000006,,Independent detuning and stereo movement for each grain.
 83,95,1095,Freeze,Grains,Freeze,0,Live|Hold,"Keep the last chord in motion. Use Hold after playing, then Live to resume. MIDI CC69."
+83,96,1096,Material,Acoustic,Bar material,0.5,Rosewood|Alloy|Glass,"Select a tuned wooden bar, a vibrating metal bar or long ringing glass."
+83,97,1097,Touch,Acoustic,Pick,0,Finger|Nail|Muted,"Change string contact, damping and attack on the next note."
+83,98,1098,DrumPoint,Acoustic,Hit radius,0.300000012,,Move the beater from the centre of the membrane towards the rim.
+83,99,1099,Roll,Acoustic,Sticking,0,Single|Alternating|Damped|Damped roll,Repeat notes to alternate hands or rest a hand on the bar or drum head.
+83,100,1100,Soft,Acoustic,Soft pedal,0,,"Soften the hammer, reduce unison coupling and quiet the mechanism."
+83,101,1101,Friction,Acoustic,Bowed string,0,,"Feed a sustained, noisy resonance into the piano. Ride dynamics or pressure on held keys."
+83,102,1102,PickClick,Acoustic,Pick detail,0.5,,Level of direct string contact independent of the pitched excitation.
+83,103,1103,Sequence,Acoustic,Take,0,,Choose a repeatable variation sequence. Reset transport to restart the take.
+83,104,1104,Layout,Acoustic,Key map,0,Layer|Bass drum|Velocity,"Layer all bodies, reserve notes below C3 for drum, or crossfade piano and pluck into mallet and drum with velocity."
+83,105,1105,Direct,Acoustic,Close,0.5,,Balance the direct and echo return. Centre is unity.
+83,106,1106,Early,Acoustic,Reflections,0.5,,Level of early room reflections. Centre is unity.
+83,107,1107,Late,Acoustic,Hall tail,0.5,,Level of the diffuse reverb tail. Centre is unity.

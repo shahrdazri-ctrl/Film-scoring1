@@ -1,6 +1,6 @@
 # Playing Strata
 
-Strata turns a keyboard performance into layered acoustic and electronic sounds. It runs in a browser, as a VST3 instrument and as a command-line MIDI renderer. All three use the same 96 patch settings. You can write a sound in the browser and take it into a project as a small `.strata` text file.
+Strata turns a keyboard performance into layered acoustic and electronic sounds. It runs in a browser, as a VST3 instrument and as a command-line MIDI renderer. All three use the same 108 patch settings. You can write a sound in the browser and take it into a project as a small `.strata` text file.
 
 [Open the instrument](../artifacts/strata/Strata.html) · [Hear the demo](../artifacts/strata/between-tides.mp3) · [Get the score](../artifacts/strata/between-tides.mid) · [Find a sound](strata-bank.md)
 
@@ -39,6 +39,7 @@ The browser remembers favourites, user sounds and learned CC assignments in loca
 | --- | --- |
 | Perform | Balance six sources. Dynamics shapes intensity. Timbre and Air shape attack and spectral detail. Motion sets movement, Space feeds the room and echo, Width controls the stereo image, and Weight shapes the low end. |
 | Body | Change felt and sympathetic coupling on the piano, strike position on the mallet, pitch drop on the membrane and damping on the pluck. Variation gives deterministic differences between successive attacks. Many of these settings act on new strikes. |
+| Acoustic | Choose materials, articulation, drum radius, hand alternation, soft pedal and string friction. Balance direct sound, early reflections and late reverb. See the [scoring guide](strata-scoring.md). |
 | Ensemble | Blend strings, brass and a wordless vowel. Raise Spread for player detuning. Use a slower Attack and lift Dynamics after note-on for a soft entrance. |
 | Kinetic | Combine oscillator edge, unison, sub, pulse and sweeps. Try **Updraft** four beats ahead of a hit, then **Airlock** eight beats ahead. |
 | Grains | The instrument retains four seconds of its own stereo layer mix before expression and effects. Six overlapping grains can reverse, transpose, scatter and drift. A held patch with empty history arms on its first sound. It needs about 550 ms of material. |

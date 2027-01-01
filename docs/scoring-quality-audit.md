@@ -2,6 +2,8 @@
 
 **Engineering and sound-design audit of Film-scoring1 · bd4b952 · offline C++20 prototype**
 
+This is a historical snapshot. See [Strata 0.3.0](strata-scoring.md) for the subsequent fixes, the matching audio examples and current measurements.
+
 Build the first composer trial around **a close felt piano that can carry a scene alone, with an optional mallet or pluck pulse**. A composer should be able to keep a delicate repeated note under dialogue, bring it forward on a cut, then revise the surrounding arrangement without changing its accents. The current engine can change those accents by over 10 dB on its own. That is the first problem I would tackle.
 
 The repository has a strong base for that product. The double-precision modal core, tuned waveguide, algorithmic rooms, separate sends, deterministic rendering and diagnostic harness are worth keeping. All four existing families start with a strike or pluck and decay. The biggest missing musical capability is an **independently sustained, continuously playable layer**. Develop one from the existing resonators after the reliability work. Defer the planned 200 presets and attempted solo orchestral realism until a smaller set wins a listening trial.

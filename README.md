@@ -2,7 +2,9 @@
 
 [Play the instrument](artifacts/strata/Strata.html) · [Hear Between Tides](artifacts/strata/between-tides.mp3) · [Get the MIDI](artifacts/strata/between-tides.mid) · [Quick guide · PDF](artifacts/strata/Strata-Guide.pdf) · [Manual](docs/strata.md)
 
-Strata 0.2.0 is a playable development build. Six layers share one set of performance controls, a live granular processor and a stereo effects rack. The editor, VST3 and offline MIDI renderer use the same C++ engine and 48 factory sounds. The instrument synthesizes its sources and rooms mathematically. It needs no sample downloads.
+Strata 0.3.0 is a playable development build. Six layers share one set of performance controls, a live granular processor and a stereo effects rack. The editor, VST3 and offline MIDI renderer use the same C++ engine and 48 factory sounds. The instrument synthesizes its sources and rooms mathematically. It needs no sample downloads.
+
+[Compare five sounds](artifacts/strata/comparison.mp3) · [Listen to the six scoring patches](artifacts/strata/scoring-set.mp3) · [Download patches](artifacts/strata/Scoring) · [Playing notes and test results](docs/strata-scoring.md)
 
 ![Strata studio with Glass Meridian selected](artifacts/strata/studio.png)
 
