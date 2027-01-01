@@ -251,6 +251,7 @@ void MalletVoice::prepare(double sampleRate) {
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
     bank_ = ModalBank{};
     body_.prepare(sampleRate_);
+    impact_.stop();
     body_.configure(kMalletBody, static_cast<int>(sizeof(kMalletBody) / sizeof(kMalletBody[0])), 0.10f);
     active_ = false;
     releasing_ = false;
@@ -322,6 +323,29 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
         pitchRatio_ = 1.0;
     }
     bank_.trigger(1.0);
+
+    impact_.stop();
+    if (params.material != BarMaterial::Legacy) {
+        // Torsion and edge vibrations radiate through the frame. Their
+        // frequencies track the width of the bar, not its bending pitch.
+        const bool rim = params.material == BarMaterial::Glass;
+        const double size = clampd(std::exp2((midi_ - 60) / 46.), .61, 1.66);
+        const double k = size * (tube ? 1. : rim ? 1.56 : 1.29);
+        const double q = tube ? 1. : rim ? 2.7 : 1.8;
+        const float tip = static_cast<float>(.29 + .9 * hardness + .38 * vel);
+        const BodyResonanceSpec frame[]{
+            {438 * k, 9 * q, .82f}, {719 * k, 15 * q, 1.13f},
+            {1097 * k, 13 * q, 1.45f}, {1513 * k, 18 * q, 1.28f},
+            {2067 * k, 14 * q, 1.25f * tip}, {2897 * k, 11 * q, .91f * tip},
+            {3813 * k, 15 * q, .72f * tip}, {5011 * k, 12 * q, .61f * tip}};
+        const double drive = out * (tube ? 1.13 : rim ? .75 : .78) * (.42 + .69 * vel) *
+                             (.54 + .62 * clampd(params.clickLevelScale, 0., 1.4));
+        const double touch = (.00068 - .00038 * hardness) / k *
+                             clampd(params.contactSecondsScale, .7, 1.4);
+        impact_.strike(sr, frame, .14, touch, .0083 + .0047 * softness,
+                       drive * (tube ? 2.14 : 1.73), drive * (.8 + .69 * hardness),
+                       mixSeed(params.strikeSeed ? params.strikeSeed : noteId, midi_ + 0x41a2));
+    }
 
     const double attackSeconds =
         clampd(0.00022 + 0.0014 * softness * (0.80 + 0.40 * (1.0 - vel)), 0.0002, 0.0025);
@@ -400,7 +424,7 @@ void MalletVoice::addSamples(float* left, float* right, int frames) {
     // in registers. The arithmetic matches the general path, so output stays
     // bit-identical.
     const bool useSide = useDoubletSide_;
-    if (attackRemaining_ == 0 && clickEnv_ <= 1.0e-5f && ghostFadeRemaining_ == 0 && !releasing_) {
+    if (!impact_.active() && attackRemaining_ == 0 && clickEnv_ <= 1.0e-5f && ghostFadeRemaining_ == 0 && !releasing_) {
         BodyResonator::State bodyState = body_.captureState();
         const float panL = panL_;
         const float panR = panR_;
@@ -460,6 +484,7 @@ void MalletVoice::addSamples(float* left, float* right, int frames) {
                 --attackRemaining_;
             }
 
+            sample += impact_.tick();
             if (clickEnv_ > 1.0e-5f) {
                 const float white = rng_.bipolar();
                 clickLp1_ += clickA1_ * (white - clickLp1_);
@@ -523,8 +548,7 @@ void MalletVoice::addSamples(float* left, float* right, int frames) {
 // ---------------------------------------------------------------------------
 
 void MembraneVoice::prepare(double sampleRate) {
-    shell_.prepare(sampleRate);
-    shellRemaining_ = 0;
+    impact_.stop();
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
     bank_ = ModalBank{};
     body_.prepare(sampleRate_);
@@ -674,12 +698,22 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
         sumAbs = 1.0;
     }
 
+    // Different angular orders radiate independently. Dividing by the
+    // sum of absolute deflections would make a central strike much louder
+    // as entire families of modes go through their nodes. Budget the
+    // energy of each spatial mode, including both polarizations.
+    if (params.radialModes) {
+        double energy = 0.;
+        for (int i = 0; i < n; ++i)
+            energy += weights[i] * weights[i];
+        sumAbs = std::max(2.8, 4.52 * std::sqrt(energy));
+    }
     for (int i = 0; i < n; ++i) {
         const double ratio = specs[i].frequencyHz / f0;
         const double spread = ratio - 1.0;
         specs[i].t60Seconds =
             std::max(0.025, baseT60 / (1.0 + 0.62 * spread + 0.030 * spread * spread));
-        specs[i].amplitude = weights[i] / sumAbs * out * 0.80;
+        specs[i].amplitude = weights[i] / sumAbs * out * (params.radialModes ? 1.28 : .80);
     }
 
     // Tension modulation: a struck membrane starts slightly sharp and relaxes
@@ -713,24 +747,28 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     thumpFrequencyHz_ = std::min(baseThumpFrequencyHz_ * targetRatio, 0.44 * sr);
     const double thumpScale = clampd(static_cast<double>(params.thumpLevelScale), 0.0, 4.0);
     const double cavityScale = clampd(static_cast<double>(params.cavityLevelScale), 0.0, 4.0);
-    thumpAmp_ = static_cast<float>(out * 0.33 * thumpScale);
+    thumpAmp_ = static_cast<float>(out * (params.radialModes ? .236 : .33) * thumpScale);
     thumpEnv_ = 1.0f;
     thumpEnvDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (std::max(0.05, baseT60 * 0.65) * sr)));
 
-    shellRemaining_ = 0;
+    impact_.stop();
     if (params.radialModes) {
-        // A short pressure pulse excites the wooden rim and shell. A
-        // smaller drum raises these modes more slowly than the stretched
-        // head. Strike distance and force govern how much edge is audible.
-        const double size = clampd(std::pow(f0 / 98., .43), .66, 1.86);
-        const float edge = static_cast<float>(.46 + .86 * strikePosition + .38 * vel);
+        // The rim stays tuned while the head relaxes. The hand damps the
+        // high, short surface waves sooner when it lands near the centre.
+        const double size = clampd(std::pow(f0 / 98., .36), .68, 1.83);
+        const float edge = static_cast<float>(.39 + .85 * strikePosition + .53 * vel);
         const BodyResonanceSpec modes[]{
-            {329. * size, 11., 1.64f}, {613. * size, 14., 1.18f},
-            {1167. * size, 12., 1.32f * edge}, {2311. * size, 9., 1.13f * edge}};
-        shell_.configure(modes, 4, 1.f);
-        shellDrive_ = static_cast<float>(out * (.39 + .82 * vel) * (.44 + .35 * cavityScale) * edge);
-        shellRemaining_ = static_cast<int>(.2 * sr);
-        shellAttack_ = std::max(2, static_cast<int>((.00083 - .00044 * vel) * sr / size));
+            {259. * size, 17., 1.36f}, {427. * size, 22., 1.33f},
+            {683. * size, 18., 1.64f}, {933. * size, 20., 1.29f},
+            {1313. * size, 13., 1.27f * edge}, {1747. * size, 19., 1.49f * edge},
+            {2621. * size, 15., 1.05f * edge}, {3517. * size, 12., .82f * edge}};
+        const double air = clampd(params.noiseLevel, 0., 1.);
+        const double pressure = out * (.45 + .85 * vel) * (.74 + .31 * cavityScale);
+        const double contact = (.00076 - .00038 * vel + .08 * contactSeconds) / size;
+        impact_.strike(sr, modes, .24, contact, .011 + .024 * strikePosition,
+                       pressure * (.87 + 1.05 * air) * edge,
+                       pressure * (.19 + 1.36 * air) * edge,
+                       mixSeed(params.strikeSeed ? params.strikeSeed : noteId, midi_ + 0x93cf));
     }
 
     // Kettle/air-cavity mode below the membrane fundamental.
@@ -829,7 +867,7 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
     // branches removed. The arithmetic matches the general path below.
     const bool useSide = useDoubletSide_;
     if (pitchGlideElapsed_ >= pitchGlideTotal_ && clickEnv_ <= 1.0e-5f && ghostFadeRemaining_ == 0 &&
-        contactRemaining_ == 0 && shellRemaining_ == 0 && !releasing_) {
+        contactRemaining_ == 0 && !impact_.active() && !releasing_) {
         BodyResonator::State bodyState = body_.captureState();
         const float panL = panL_;
         const float panR = panR_;
@@ -940,12 +978,7 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
             --contactRemaining_;
         }
         sample = body_.process(sample);
-        if (shellRemaining_ > 0) {
-            const float impact = ageSamples_ < static_cast<uint64_t>(shellAttack_) ?
-                shellDrive_ * .5f * (1.f - static_cast<float>(std::cos(kTwoPi * ageSamples_ / shellAttack_))) : 0.f;
-            sample += shell_.process(impact) - impact;
-            --shellRemaining_;
-        }
+        sample += impact_.tick();
 
         if (clickEnv_ > 1.0e-5f) {
             const float white = rng_.bipolar();

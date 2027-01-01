@@ -2,6 +2,7 @@
 
 #include "core/body_resonator.h"
 #include "core/dsp_util.h"
+#include "core/impact.h"
 #include "core/modal_bank.h"
 #include "core/poly_instrument.h"
 #include "core/sine_table.h"
@@ -66,6 +67,7 @@ public:
 
 private:
     ModalBank bank_{};
+    Impact impact_{};
     BodyResonator body_{};
     double sampleRate_ = 48000.0;
     double pitchRatio_ = 1.0;
@@ -170,6 +172,7 @@ public:
 
 private:
     ModalBank bank_{};
+    Impact impact_{};
     BodyResonator body_{};
     double sampleRate_ = 48000.0;
     double pitchRatio_ = 1.0;
@@ -203,12 +206,6 @@ private:
     float thumpEnvDecay_ = 1.0f;
     int contactRemaining_ = 0;
     int contactTotal_ = 1;
-
-    // A separate, short shell impulse. Air and skin pitch can glide
-    // without retuning the wooden rim.
-    BodyResonator shell_{};
-    int shellRemaining_ = 0, shellAttack_ = 0;
-    float shellDrive_ = 0;
 
     // Sub-octave kettle/air-cavity mode.
     float airDrive_ = 0, airState_ = 0, airRate_ = 0;

@@ -3,6 +3,7 @@
 #include "core/alloc_tracker.h"
 #include "core/hammer_contact.h"
 #include "core/modal_bank.h"
+#include "core/voicing_variation.h"
 #include "strata/cabinet.h"
 #include "strata/pedal_strings.h"
 
@@ -510,6 +511,59 @@ void registerDamping() {
     check(decay(76, true) < .2 * decay(76, false), "lower strings damp after lift");
 }
 
+void surfaceStrikes() {
+    // Retakes change the local strike, but never retune the drum or
+    // change the level of the whole note by several dB near a nodal line.
+    for (int sr : {32000, 48000, 96000}) {
+        proto::MembraneVoice drum;
+        drum.prepare(sr);
+        proto::MembraneParams base;
+        base.radialModes = true;
+        base.strikePosition = .18f;
+        base.noiseLevel = .20f;
+        base.thumpLevelScale = 1.3f;
+        base.cavityLevelScale = 1.2f;
+        base.contactSeconds = .0016;
+        double low = 1., high = 0.;
+        for (int take = 0; take < 12; ++take) {
+            const uint64_t seed = 1 + (static_cast<uint64_t>(take) << 32);
+            auto p = proto::varyMembraneParams(base, .42f, seed, 38);
+            p.strikeSeed = seed;
+            drum.start(11, 38, .75f, p);
+            Audio out(sr * 2 / 5);
+            drum.addSamples(out.l.data(), out.r.data(), static_cast<int>(out.l.size()));
+            low = std::min(low, out.rms());
+            high = std::max(high, out.rms());
+        }
+        check(low > .001 && high < low * 1.29, "radial drum level stable through centre strikes");
+
+        proto::MalletVoice mallet;
+        mallet.prepare(sr);
+        for (auto kind : {proto::BarMaterial::Wood, proto::BarMaterial::Glass, proto::BarMaterial::Alloy}) {
+            auto play = [&](uint64_t seed, int block) {
+                proto::MalletParams m;
+                m.material = kind;
+                m.strikeSeed = seed;
+                mallet.start(5, 57, .8f, m);
+                const int size = sr / 4;
+                Audio a(size);
+                for (int j = 0; j < size; j += block)
+                    mallet.addSamples(a.l.data() + j, a.r.data() + j, std::min(block, size - j));
+                return a;
+            };
+            const auto a = play(1, sr);
+            const auto b = play(2, 37);
+            check(a == play(1, 109), "surface and bar survive retrigger and block splits");
+            double difference = 0;
+            for (int i = sr / 100; i < sr / 30; ++i)
+                difference += std::abs(a.l[i] - b.l[i]);
+            check(difference > .02, "mallet contact continues beyond initial click");
+            check(std::equal(a.l.begin() + sr / 5, a.l.end(), b.l.begin() + sr / 5),
+                  "surface dies away leaving identical pitched modes");
+        }
+    }
+}
+
 void sectionTakes() {
     Instrument inst;
     inst.prepare(48000);
@@ -707,6 +761,7 @@ int main() {
     woundStrings();
     registerDamping();
     sectionTakes();
+    surfaceStrikes();
     automation();
     dormancy();
     stress(44100);
