@@ -2,14 +2,18 @@
 
 #include "core/body_resonator.h"
 #include "core/dsp_util.h"
+#include "core/impact.h"
 #include "core/poly_instrument.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace proto {
+
+enum class PluckTouch { Finger, Nail, Muted };
 
 struct PluckedStringParams {
     float damping = 0.55f;      // 0 = bright/long highs, 1 = mellow/fast high decay
@@ -25,6 +29,8 @@ struct PluckedStringParams {
     float stereoSpread = 0.0f;   // 0 = original pan; >0 widens pan spread
     double releaseSeconds = 0.035;
     float pickTransient = -1.f;  // negative links direct pick to loop excitation
+    bool displacement = false; // launch a deflected string and a second polarization
+    PluckTouch touch = PluckTouch::Finger;
     uint64_t strikeSeed = 0; // zero uses the owning note ID
 };
 
@@ -118,6 +124,11 @@ private:
     void calibrateLoop(double f0, double dampingCoeff, double t60Target);
     double dampingForLoop(double f0, double dampingParam, double t60Target) const;
 
+    float filterReturn(float raw, float& history);
+    float dispersion_ = 0, dispersionState_ = 0;
+    std::array<float, 6> bridge_{};
+    float bridgeForce(float current);
+
     double sampleRate_ = 48000.0;
     int bufferSize_ = 8192;
     int bufferMask_ = 8191;
@@ -164,7 +175,12 @@ private:
     int pitchGlideTotal_ = 1;
 
     // Driven wooden body resonances (main path only).
-    BodyResonator body_{};
+    using Plate = BodyResonatorT<8>;
+    Plate body_{};
+    Impact contactWaves_{};
+    float releaseState_ = 0, releaseRate_ = 0;
+    float muteDrive_ = 0;
+    uint64_t muteSeed_ = 0;
 
     // Direct pick/finger transient noise.
     bool pickNoiseActive_ = false;
@@ -185,6 +201,24 @@ private:
     float radSideGain_ = 0.0f;
     float radHpCoeff_ = 1.0f;
     float radHpState_ = 0.0f;
+
+    // The bridge transmits the second plane of motion more weakly and
+    // with a slightly different effective length. Rotation keeps amplitude
+    // and phase continuous on a bend, including the decaying high modes.
+    struct Polarization {
+        double x = 0, y = 0, c = 0, s = 0;
+        float weight = 0;
+        float tick() {
+            const double next = c*x - s*y;
+            y = s*x + c*y;
+            x = next;
+            return static_cast<float>(y) * weight;
+        }
+    };
+    std::array<Polarization, 3> cross_{};
+    bool displacement_ = false;
+    void tuneCross(double hz);
+    float radiation(float& main, float hp, float amount);
     float releaseGain_ = 1.0f;
     float releaseCoeff_ = 1.0f;
     float levelEstimate_ = 0.0f;

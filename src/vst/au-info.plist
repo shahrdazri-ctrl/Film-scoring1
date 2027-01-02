@@ -6,8 +6,8 @@
     <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleName</key><string>Strata</string>
     <key>CFBundlePackageType</key><string>BNDL</string>
-    <key>CFBundleVersion</key><string>0.3.0</string>
-    <key>CFBundleShortVersionString</key><string>0.3.0</string>
+    <key>CFBundleVersion</key><string>0.4.0</string>
+    <key>CFBundleShortVersionString</key><string>0.4.0</string>
     <key>AudioComponents</key>
     <array>
         <dict>
@@ -17,7 +17,7 @@
             <key>name</key><string>Film Scoring: Strata</string>
             <key>subtype</key><string>Strt</string>
             <key>type</key><string>aumu</string>
-            <key>version</key><integer>768</integer>
+            <key>version</key><integer>1024</integer>
         </dict>
     </array>
 </dict>

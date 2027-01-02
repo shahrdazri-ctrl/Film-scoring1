@@ -1,6 +1,11 @@
 #include "strata/instrument.h"
 #include "strata/exchange.h"
 #include "core/alloc_tracker.h"
+#include "core/hammer_contact.h"
+#include "core/modal_bank.h"
+#include "core/voicing_variation.h"
+#include "strata/cabinet.h"
+#include "strata/pedal_strings.h"
 
 #include <array>
 #include <cstdio>
@@ -276,6 +281,8 @@ void acoustic() {
     const auto dry = play(0, .5f, false);
     const auto half = play(42, .5f, false);
     check(dry < half && half < play(127, .5f, false), "pedal travel orders release energy");
+    const double edge = play(63, .5f, false) / play(64, .5f, false);
+    check(edge > .98 && edge < 1.02, "half pedal crosses the sustain switch without a release level step");
     check(dry < play(0, .5f, true), "re-pedalling catches a release");
     check(play(0, 1.f, false) < play(0, 0.f, false), "key lift controls damper speed");
 
@@ -313,6 +320,388 @@ void acoustic() {
     };
     check(strike(true, 0) == strike(false, 0), "unrelated key edit preserves acoustic take");
     check(strike(true, 0) != strike(true, .4f), "take selection changes excitation");
+}
+
+void hammerContact() {
+    // A passive hammer cannot reverse faster than it arrived. The
+    // normalized force spectrum of a compression-only strike is bounded
+    // by unity at every frequency, even at extreme velocities.
+    bool finite = true;
+    for (int midi : {0, 21, 29, 36, 49, 57, 73, 93, 108, 127}) {
+        const double hz = proto::midiToHz(midi);
+        for (double touch : {.008, .35, .73, 1.}) {
+            for (double felt : {0., .5, 1.}) {
+                proto::HammerContact h;
+                h.strike(midi, hz, .00019 + .00044 * std::pow(hz / 440., 1.23),
+                         .106, touch, felt, 1.095);
+                finite &= h.impulse > 0 && h.impulse < 2.01 * (.19 + 4.75 * touch);
+                finite &= h.centroid > 0 && h.centroid < 8.;
+                for (int i = 0; i < h.observed; ++i)
+                    finite &= h.magnitude[i] >= 0. && h.magnitude[i] <= 1.000001 &&
+                              std::isfinite(h.phase[i]);
+            }
+        }
+    }
+    check(finite, "bounded felt contact and modal transfer");
+    proto::HammerContact soft, hard;
+    soft.strike(57, 220., .00037, .107, .3, .88, 1.095);
+    hard.strike(57, 220., .00037, .107, .9, .24, 1.095);
+    check(soft.centroid > hard.centroid && soft.magnitude[2] < hard.magnitude[2],
+          "felt compliance and velocity change the contact spectrum");
+}
+
+void layeredPedal() {
+    Instrument inst;
+    inst.prepare(48000);
+    auto play = [&](int pedal) {
+        inst.reset();
+        auto patch = factory()[0].patch;
+        patch[P::Space] = patch[P::Echo] = 0;
+        inst.setPatch(patch);
+        inst.cc(0, 64, pedal);
+        inst.noteOn(0, 53, .69f);
+        Audio a(76800);
+        inst.render(a.l.data(), a.r.data(), 28800);
+        inst.noteOff(0, 53);
+        inst.render(a.l.data() + 28800, a.r.data() + 28800, 48000);
+        return a.rms(52800);
+    };
+    const double threshold = play(63) / play(64);
+    check(threshold > .94 && threshold < 1.06, "keyboard layer and section agree near the sustain switch");
+    check(play(0) < play(63), "partial pedal carries the keyboard layer through key-up");
+}
+
+void bowLift() {
+    Instrument inst;
+    inst.prepare(48000);
+    auto play = [&](int pedal, bool lift) {
+        inst.reset();
+        Patch patch = factory()[1].patch;
+        patch[P::Space] = patch[P::Sympathy] = 0.f;
+        patch[P::Friction] = .95f;
+        inst.setPatch(patch);
+        Audio a(96000);
+        inst.cc(0, 64, pedal);
+        inst.noteOn(0, 60, .42f);
+        inst.render(a.l.data(), a.r.data(), 24000);
+        if (lift) inst.noteOff(0, 60);
+        inst.render(a.l.data() + 24000, a.r.data() + 24000, 72000);
+        return a.rms(67200);
+    };
+    const double ring = play(127, true);
+    check(ring > play(0, true) && ring < .42 * play(127, false),
+          "pedal lets the string ring without sustaining the bow stroke");
+    const double threshold = play(63, true) / play(64, true);
+    check(threshold > .97 && threshold < 1.03, "bow leaves the string on either side of half pedal");
+}
+
+void modalBend() {
+    constexpr double sr = 48000.;
+    constexpr proto::ModeSpec frame[]{{220., 0., 2.}, {.43 * sr, 1., 1.}};
+    proto::ModalBank bank;
+    bank.configure(frame, 2, sr);
+    bank.setFixedTail(1);
+    constexpr double phase[]{0., proto::kPi * .5};
+    bank.retune(1.23);
+    bank.triggerWithPhaseSpread(0., 5, 1., phase);
+    check(std::abs(bank.processSample() - .5f) < 1.e-5f,
+          "pitch bend preserves the guard band and starting phase of frame modes");
+    constexpr proto::ModeSpec string{500., 1., 1.};
+    bank.configure(&string, 1, sr);
+    bank.retune(2.);
+    bank.trigger();
+    const double zero = bank.processSample();
+    const double next = bank.processSample();
+    check(std::abs(zero) < 1.e-6 &&
+          std::abs(next - std::sin(proto::kTwoPi * 1000. / sr) * std::pow(.001, 1. / sr)) < 1.e-6,
+          "zero-phase trigger uses the current tuned frequency");
+}
+
+void cabinet() {
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        Cabinet box;
+        box.prepare(rate);
+        Audio a(rate / 2);
+        a.l[0] = a.r[0] = 1.f;
+        box.add(a.l.data(), a.r.data(), rate / 2);
+        check(a.l != a.r && a.rms(rate / 4) < 1.e-6 && !box.playing(),
+              "cabinet disperses then decays to idle");
+        // The impulse is the transfer function of both pickups, including
+        // the direct path. Check for a missing note when folded to mono.
+        bool balanced = true;
+        for (int note = 21; note <= 108; note += 3) {
+            const double phase = proto::kTwoPi * proto::midiToHz(note) / rate;
+            const double c = std::cos(phase), s = std::sin(phase);
+            double re = 1, im = 0, ml = 0, mq = 0, sl = 0, sq = 0;
+            for (int i = 0; i < rate / 8; ++i) {
+                const double mid = .5 * (a.l[i] + a.r[i]);
+                const double side = .5 * (a.l[i] - a.r[i]);
+                ml += mid * re;
+                mq += mid * im;
+                sl += side * re;
+                sq += side * im;
+                const double next = c * re - s * im;
+                im = s * re + c * im;
+                re = next;
+            }
+            const double center = ml * ml + mq * mq;
+            const double width = sl * sl + sq * sq;
+            balanced &= center > .79 && center < 1.26 && width < .42 * center;
+        }
+        check(balanced, "cabinet preserves center pitch levels within 1 dB and fold loss under 1.53 dB");
+        box.add(a.l.data(), a.r.data(), rate / 60);
+        box.reset();
+        Audio rest(rate / 60);
+        box.add(rest.l.data(), rest.r.data(), rate / 60);
+        check(!box.playing() && rest.peak() == 0.f, "cabinet reset invalidates old paths");
+    }
+}
+
+void woundStrings() {
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        PedalStrings strings;
+        strings.prepare(rate);
+        auto ring = [&](float pedal, float amount, int block) {
+            strings.reset();
+            Audio a(rate);
+            const int strike = rate / 20;
+            a.l[strike] = a.r[strike] = 1.f;
+            for (int i = 0; i < rate;) {
+                const int n = std::min(block, rate - i);
+                strings.add(a.l.data() + i, a.r.data() + i, n, pedal, amount);
+                i += n;
+            }
+            a.l[strike] = a.r[strike] = 0;
+            return a;
+        };
+        const auto full = ring(1.f, 1.f, rate);
+        check(full == ring(1.f, 1.f, 79), "wound-string response is invariant to host block splits");
+        check(full.rms(rate / 5) > ring(.25f, 1.f, 63).rms(rate / 5) && full.l != full.r,
+              "pedal opens stereo resonance");
+        check(ring(0.f, 1.f, rate).peak() == 0 && ring(1.f, 0.f, rate).peak() == 0,
+              "closed dampers and zero sympathy bypass the wound strings");
+        strings.tune(proto::TuningTable::FiveLimitJust);
+        const auto just = ring(1.f, 1.f, 113);
+        check(just != full && just.peak() < .05f, "wound strings track the tuning table");
+        Audio rest(rate);
+        strings.add(rest.l.data(), rest.r.data(), rate, 0.f, 1.f);
+        check(!strings.playing() && rest.rms(rate * 3 / 4) == 0., "lowering the dampers ends the return");
+    }
+}
+
+void registerDamping() {
+    Instrument inst;
+    inst.prepare(48000);
+    auto decay = [&](int key, bool lift) {
+        inst.reset();
+        Patch p;
+        p[P::Piano] = .8f;
+        p[P::Space] = p[P::Section] = p[P::Sympathy] = p[P::Friction] = 0;
+        inst.setPatch(p);
+        inst.noteOn(0, key, .8f);
+        Audio a(24000);
+        inst.render(a.l.data(), a.r.data(), 4800);
+        if (lift) inst.noteOff(0, key);
+        inst.render(a.l.data() + 4800, a.r.data() + 4800, 19200);
+        return a.rms(14400);
+    };
+    const double held = decay(95, false);
+    const double open = decay(95, true);
+    check(held > .00001 && std::abs(open / held - 1.) < .002, "undamped treble rings after lift");
+    check(decay(76, true) < .2 * decay(76, false), "lower strings damp after lift");
+}
+
+void movingStringDelay() {
+    Instrument inst;
+    inst.prepare(48000);
+    inst.setPatch(factory()[4].patch);
+    // Near whole-sample delay crossings this used to whistle at one
+    // specific touch, with a sudden jump of up to 2 dB and a louder
+    // Nyquist component than the entire neighbouring note.
+    for (auto [note, velocity] : {std::pair{80, 18}, std::pair{93, 99}}) {
+        double previous = 0, previousSlope = 0;
+        for (int v = velocity - 1; v <= velocity + 1; ++v) {
+            inst.reset();
+            inst.setPatch(factory()[4].patch);
+            inst.noteOn(0, note, v / 127.f);
+            Audio a(12000);
+            inst.render(a.l.data(), a.r.data(), 12000);
+            double slope = 0;
+            for (int i = 1; i < 12000; ++i) {
+                const double d = a.l[i] - a.l[i-1] + a.r[i] - a.r[i-1];
+                slope += d * d;
+            }
+            const double level = a.rms();
+            const double tilt = std::sqrt(slope) / level;
+            check(level > previous, "moving string delay preserves velocity ordering");
+            check(!previousSlope || (tilt < 1.15 * previousSlope && tilt > .85 * previousSlope),
+                  "whole-sample delay crossing avoids a bright transient");
+            previous = level;
+            previousSlope = tilt;
+        }
+    }
+}
+
+void fingerContact() {
+    const int sr = 48000;
+    proto::PluckedStringVoice v;
+    v.prepare(sr);
+    auto play = [&](proto::PluckTouch touch, float contact, int block) {
+        proto::PluckedStringParams p;
+        p.displacement = true;
+        p.touch = touch;
+        p.pickTransient = contact;
+        p.pickNoiseMix = .07f;
+        p.stereoSpread = .43f;
+        p.releaseSeconds = .1;
+        v.start(1, 57, .75f, p);
+        Audio a(sr);
+        const int stop = sr / 2;
+        for (int i = 0; i < sr;) {
+            if (i == stop) v.release();
+            const int size = std::min(block, (i < stop ? stop : sr) - i);
+            v.addSamples(a.l.data() + i, a.r.data() + i, size);
+            i += size;
+        }
+        return a;
+    };
+    for (auto t : {proto::PluckTouch::Finger, proto::PluckTouch::Nail, proto::PluckTouch::Muted}) {
+        const auto a = play(t, .47f, sr);
+        const auto b = play(t, 0.f, 53);
+        check(a == play(t, .47f, 157), "pluck contact and mute are independent of host buffer size");
+        auto delta = [&](int start) {
+            double sum = 0;
+            for (int i = start; i < start + sr / 30; ++i)
+                sum += std::abs(a.l[i] - b.l[i]);
+            return sum;
+        };
+        check(delta(0) > .1 && delta(sr / 2) > .001, "string slip and return follow pick detail");
+        check(delta(sr / 3) < .0001, "pick detail does not change the sustained string");
+    }
+}
+
+void pluckRates() {
+    // Resolve the 15th partial of a G3 pluck near 3 kHz, including its
+    // small upward stretch. Project onto a Hann window after the glide.
+    double low = 0., high = -200.;
+    for (int sr : {32000, 44100, 48000, 96000, 192000}) {
+        proto::PluckedStringVoice v;
+        v.prepare(sr);
+        proto::PluckedStringParams p;
+        p.displacement = true;
+        p.pickNoiseMix = .06f;
+        p.damping = .43f;
+        p.pluckPosition = .2255f;
+        p.decayScale = 1.86f;
+        p.bodyMix = .44f;
+        const int key = 55;
+        v.start(1, key, .78f, p);
+        Audio a(sr * 3 / 5);
+        v.addSamples(a.l.data(), a.r.data(), static_cast<int>(a.l.size()));
+        const double f = proto::midiToHz(key);
+        auto power = [&](double hz, int start, int count) {
+            double x = 0., y = 0.;
+            for (int i = 0; i < count; ++i) {
+                const double w = 1. - std::cos(proto::kTwoPi * i / count);
+                const double q = proto::kTwoPi * hz * i / sr;
+                x += w * a.l[start + i] * std::cos(q);
+                y += w * a.l[start + i] * std::sin(q);
+            }
+            return x*x + y*y;
+        };
+        auto early = [&](double hz) { return power(hz, sr / 10, sr / 10); };
+        double top = 0;
+        for (int i = -6; i <= 36; i += 3)
+            top = std::max(top, early(15*f + i));
+        const double ratio = 10. * std::log10(top / early(f));
+        low = std::min(low, ratio);
+        high = std::max(high, ratio);
+        auto held = [&](double hz) { return power(hz, sr / 5, sr * 2 / 5); };
+        check(std::isfinite(ratio) && held(f) > std::max(held(f - .25), held(f + .25)),
+              "stiff string settles at its intended pitch");
+    }
+    check(high - low < 3., "pluck brilliance is consistent across render rates");
+}
+
+void surfaceStrikes() {
+    // Retakes change the local strike, but never retune the drum or
+    // change the level of the whole note by several dB near a nodal line.
+    for (int sr : {32000, 48000, 96000}) {
+        proto::MembraneVoice drum;
+        drum.prepare(sr);
+        proto::MembraneParams base;
+        base.radialModes = true;
+        base.strikePosition = .18f;
+        base.noiseLevel = .20f;
+        base.thumpLevelScale = 1.3f;
+        base.cavityLevelScale = 1.2f;
+        base.contactSeconds = .0016;
+        double low = 1., high = 0.;
+        for (int take = 0; take < 12; ++take) {
+            const uint64_t seed = 1 + (static_cast<uint64_t>(take) << 32);
+            auto p = proto::varyMembraneParams(base, .42f, seed, 38);
+            p.strikeSeed = seed;
+            drum.start(11, 38, .75f, p);
+            Audio out(sr * 2 / 5);
+            drum.addSamples(out.l.data(), out.r.data(), static_cast<int>(out.l.size()));
+            low = std::min(low, out.rms());
+            high = std::max(high, out.rms());
+        }
+        check(low > .001 && high < low * 1.29, "radial drum level stable through centre strikes");
+
+        proto::MalletVoice mallet;
+        mallet.prepare(sr);
+        for (auto kind : {proto::BarMaterial::Wood, proto::BarMaterial::Glass, proto::BarMaterial::Alloy}) {
+            auto play = [&](uint64_t seed, int block) {
+                proto::MalletParams m;
+                m.material = kind;
+                m.strikeSeed = seed;
+                mallet.start(5, 57, .8f, m);
+                const int size = sr / 4;
+                Audio a(size);
+                for (int j = 0; j < size; j += block)
+                    mallet.addSamples(a.l.data() + j, a.r.data() + j, std::min(block, size - j));
+                return a;
+            };
+            const auto a = play(1, sr);
+            const auto b = play(2, 37);
+            check(a == play(1, 109), "surface and bar survive retrigger and block splits");
+            double difference = 0;
+            for (int i = sr / 100; i < sr / 30; ++i)
+                difference += std::abs(a.l[i] - b.l[i]);
+            check(difference > .02, "mallet contact continues beyond initial click");
+            check(std::equal(a.l.begin() + sr / 5, a.l.end(), b.l.begin() + sr / 5),
+                  "surface dies away leaving identical pitched modes");
+        }
+    }
+}
+
+void sectionTakes() {
+    Instrument inst;
+    inst.prepare(48000);
+    for (auto layer : {P::Section, P::Synth}) {
+        auto play = [&](bool edit, float seed) {
+            inst.reset();
+            Patch p;
+            p[P::Piano] = p[P::Section] = p[P::Synth] = 0;
+            p[P::Sequence] = seed;
+            inst.setPatch(p);
+            // An earlier MIDI event with the layer disabled still gets an ID.
+            if (edit) {
+                inst.noteOn(1, 38, .7f);
+                inst.noteOff(1, 38);
+            }
+            inst.set(layer, 1);
+            inst.noteOn(0, 57, .7f);
+            Audio out(16000);
+            inst.render(out.l.data(), out.r.data(), 16000);
+            return out;
+        };
+        const auto base = play(false, 0);
+        check(base.rms() > .001, "take fixture sounds");
+        check(base == play(true, 0), "unrelated key edit preserves sustained take");
+        check(base != play(false, .5f), "sequence selects another sustained take");
+    }
 }
 
 void exchange() {
@@ -476,6 +865,18 @@ int main() {
     legato();
     exchange();
     acoustic();
+    hammerContact();
+    layeredPedal();
+    bowLift();
+    modalBend();
+    cabinet();
+    woundStrings();
+    registerDamping();
+    sectionTakes();
+    surfaceStrikes();
+    pluckRates();
+    fingerContact();
+    movingStringDelay();
     automation();
     dormancy();
     stress(44100);

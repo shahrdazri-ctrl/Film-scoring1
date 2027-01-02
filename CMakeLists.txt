@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(film_scoring_prototype VERSION 0.3.0 LANGUAGES CXX)
+project(film_scoring_prototype VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -121,6 +121,8 @@ foreach(suite strata ensemble kinetic grains space factory)
   add_test(NAME ${suite}_tests COMMAND ${suite}_tests)
 endforeach()
 
+add_test(NAME scoring_tests COMMAND factory_tests "${CMAKE_CURRENT_SOURCE_DIR}/artifacts/strata/Scoring")
+
 add_executable(strata_catalog studio/catalog.cpp)
 target_link_libraries(strata_catalog PRIVATE strata)
 add_subdirectory(src/bounce)
@@ -129,6 +131,16 @@ add_executable(strata_bench src/standalone/strata_bench.cpp)
 target_link_libraries(strata_bench PRIVATE strata)
 film_compile_settings(strata_bench)
 
+add_executable(strata_soak tools/strata_soak.cpp)
+target_link_libraries(strata_soak PRIVATE strata)
+film_compile_settings(strata_soak)
+
+add_executable(strata_responses tools/strata_responses.cpp)
+target_link_libraries(strata_responses PRIVATE strata)
+film_compile_settings(strata_responses)
+add_executable(strata_listen tools/strata_listen.cpp)
+target_link_libraries(strata_listen PRIVATE strata)
+film_compile_settings(strata_listen)
 add_executable(scoring_comparison tools/scoring_comparison.cpp)
 target_link_libraries(scoring_comparison PRIVATE strata)
 add_executable(scoring_audit tools/scoring_audit.cpp)

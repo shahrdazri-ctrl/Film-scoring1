@@ -1,7 +1,9 @@
 #include "strata/instrument.h"
+#include "strata/cabinet.h"
 #include "strata/ensemble.h"
 #include "strata/friction.h"
 #include "strata/kinetic.h"
+#include "strata/pedal_strings.h"
 #include "strata/grains.h"
 #include "strata/space.h"
 
@@ -67,6 +69,8 @@ struct Note {
     int external = -1;
     int linked = 0;
     float velocity = 0, lift = .5f;
+    uint64_t take = 0, desks = 0;
+    uint64_t seating() const { return proto::mixSeed(1, 128 * channel + 60); }
 };
 
 // An overlapping line keeps the oscillator and envelope of its first note.
@@ -108,6 +112,8 @@ struct Instrument::State {
     explicit State(double sr)
         : rate(sr), smooth(1.0 - std::exp(-1.0 / (.004 * rate))), piano(rate, 48), mallet(rate, 24),
           drum(rate, 20), pluck(rate, 24) {
+        cabinet.prepare(sr);
+        pedalStrings.prepare(sr);
         ensemble.prepare(sr);
         kinetic.prepare(sr);
         grains.prepare(sr);
@@ -125,6 +131,8 @@ struct Instrument::State {
     Grains grains;
     Space rack;
     Friction friction;
+    Cabinet cabinet;
+    PedalStrings pedalStrings;
     std::array<std::array<uint64_t, 128>, 16> strikes{};
     float pedalDepth = 0;
     Patch base, mod;
@@ -199,10 +207,18 @@ struct Instrument::State {
             line.from = line.to = logHz;
             const auto f = hz * pitch(next->channel);
             if (index % 2)
-                kinetic.noteOn(line.voice, f, next->velocity);
+                kinetic.noteOn(line.voice, f, next->velocity, next->take);
             else
-                ensemble.noteOn(line.voice, f, next->velocity);
+                ensemble.noteOn(line.voice, f, next->velocity, next->desks, next->seating());
         } else if (line.target != next->id || line.to != logHz) {
+            // Finger changes reconnect pressure. Tuning edits, wheels and
+            // the intermediate points of a glide must not rearticulate.
+            if (line.target != next->id) {
+                if (index % 2)
+                    kinetic.connect(line.voice, next->velocity);
+                else
+                    ensemble.connect(line.voice, next->velocity, 12. * (logHz - line.to));
+            }
             line.from = line.position(frame);
             line.to = logHz;
             line.target = next->id;
@@ -240,6 +256,7 @@ struct Instrument::State {
     void changed() {
         tuning = static_cast<proto::TuningTable>(base.index(P::Tuning));
         piano.setBusTuningTable(tuning);
+        pedalStrings.tune(tuning);
         retune();
     }
 
@@ -312,7 +329,7 @@ struct Instrument::State {
         // Pedal lifetime is managed here. Bypass the piano wrapper's sustain
         // logic for steals and panic so the registry cannot lose a held note.
         piano.releaseKey(n.id, pedalDepth, n.lift);
-        friction.release(n.id);
+        friction.release(n.id, n.lift);
         mallet.noteOff(n.id);
         drum.noteOff(n.id);
         pluck.noteOff(n.id);
@@ -332,6 +349,7 @@ struct Instrument::State {
     void sustain(float depth) {
         pedalDepth = depth;
         piano.setPedalDepth(depth);
+        ensemble.setDamperLoad(base[P::Piano] > 0.f ? static_cast<float>(proto::pianoDamperLoad(depth)) : 1.f);
         pedal = depth >= .5f;
         if (!pedal)
             for (auto& n : notes)
@@ -339,12 +357,16 @@ struct Instrument::State {
                     release(n);
     }
 
-    void strike(const Note& n, float vel) {
+    void strike(Note& n, float vel) {
         const int key = n.body;
         const auto id = n.id;
         // Ownership is global, but take variation is local to this key.
         const auto count = ++strikes[n.channel][n.key];
         const uint64_t seed = count + (uint64_t(std::lround(mod[P::Sequence] * 65535)) << 32);
+        n.take = proto::mixSeed(seed, 128 * n.channel + n.key);
+        // Use the same seating plan as middle C across the keyboard.
+        // A new take still advances independently on each key.
+        n.desks = proto::mixSeed(seed, 128 * n.channel + 60);
         const int stroke = mod.index(P::Roll);
         const float hand = (stroke & 1) ? (count % 2 ? -1.f : 1.f) : 0.f;
         const float openness = stroke >= 2 ? .30f : 1.f;
@@ -361,19 +383,20 @@ struct Instrument::State {
         if (mod[P::Piano] > 0 && !bass && soft > 0) {
             proto::FeltPianoParams p;
             p.strikeSeed = seed;
-            p.felt = unit(mod[P::Felt] - .52f * color + .34f * mod[P::Soft]);
+            p.felt = unit(mod[P::Felt] - .52f * color);
+            p.felt += .68f * mod[P::Soft] * (1.f - p.felt);
             p.coupledHammer = true;
             p.hammerNoiseLevel = (.22f + .64f * air) * (1.f - .57f * mod[P::Soft]);
             p.outputLevel = .37f * (1.f - .19f * mod[P::Soft]);
-            p.bodyMix = .2f;
+            p.bodyMix = .32f;
             p.decayScale = 1.19f * ring;
             p.sympatheticLevel = 2.f * mod[P::Sympathy];
             p.twinPhaseRandom = .06f;
             p.unisonDetuneScale = .85f;
             p.unisonLevelScale = .9f - .36f * mod[P::Soft];
             p.stereoSpread = 1.08f;
-            p.attackScale = 1.24f;
-            p.releaseSeconds = .05 * ring * std::exp2((57 - key) / 84.);
+            p.attackScale = 1.095f;
+            p.releaseSeconds = .063 * ring * std::exp2((57 - key) / 84.);
             p.damperNoiseScale = unit((92 - key) / 14.f);
             piano.setParams(p);
             piano.noteOnWithParams(id, key, soft, ratio, proto::varyFeltPianoParams(p, var, seed, key));
@@ -388,10 +411,15 @@ struct Instrument::State {
             m.strikePosition = .02 + .48 * unit(mod[P::Strike] + hand * .028f);
             m.clickLevelScale = .2f + .86f * air;
             m.stereoSpread = .38f;
+            m.bodyMix = m.material == proto::BarMaterial::Wood ? .37f : .22f;
             m.decaySeconds = openness * ring * (m.material == proto::BarMaterial::Wood ? .95f :
                                      m.material == proto::BarMaterial::Glass ? 2.1f : 1.35f);
             m.releaseSeconds = .11 * ring;
             auto varied = proto::varyMalletParams(m, var, seed, key);
+            // The player can change touch and strike point between hits,
+            // but the resonating tube and frame stay on the instrument.
+            varied.bodyMix = m.bodyMix;
+            varied.bodyScale = m.bodyScale;
             varied.outputLevel *= proto::malletVariationLevelGain(m, varied, key, hard, rate);
             mallet.noteOnWithParams(id, key, hard, ratio, varied);
         }
@@ -418,21 +446,29 @@ struct Instrument::State {
             p.pluckPosition = .05f + .45f * mod[P::Pick];
             p.strikeSeed = seed;
             p.pickTransient = unit(2.f * mod[P::PickClick] * (.16f + .55f * air));
+            p.displacement = true;
+            p.touch = static_cast<proto::PluckTouch>(mod.index(P::Touch));
+            p.bodyMix = .44f;
             p.pickNoiseMix = .045f + .065f * air;
             p.pickToneScale = 1.f + color;
             p.stereoSpread = .5f;
             p.decayScale = ring;
             p.releaseSeconds = .095 * ring;
-            if (mod.index(P::Touch) == 1) {
+            if (p.touch == proto::PluckTouch::Nail) {
                 p.pickWidth = .009;
                 p.pickToneScale *= 1.28f;
                 p.damping *= .76f;
-            } else if (mod.index(P::Touch) == 2) {
+            } else if (p.touch == proto::PluckTouch::Muted) {
                 p.damping = unit(p.damping + .34f);
                 p.decayScale *= .21f;
-                p.pickTransient *= .55f;
+                p.pickTransient *= .83f;
             }
-            pluck.noteOnWithParams(id, key, soft, ratio, proto::varyPluckedStringParams(p, var, seed, key));
+            auto varied = proto::varyPluckedStringParams(p, var, seed, key);
+            // Move the finger between repeats, never the body itself.
+            proto::SplitMix64 point(proto::mixSeed(n.take, 0x4265));
+            varied.pluckPosition = std::clamp(p.pluckPosition + .045f * var * point.bipolar(), .05f, .5f);
+            varied.bodyMix = p.bodyMix;
+            pluck.noteOnWithParams(id, key, soft, ratio, varied);
         }
     }
 
@@ -471,14 +507,15 @@ struct Instrument::State {
             if (legato & 1)
                 selectLine(2 * channel);
             else
-                ensemble.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->section), vel);
+                ensemble.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->section),
+                                vel, slot->desks, slot->seating());
         }
         if (base[P::Synth] > 0) {
             slot->linked |= legato & 2;
             if (legato & 2)
                 selectLine(2 * channel + 1);
             else
-                kinetic.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->synth), vel);
+                kinetic.noteOn(serial, bend * proto::tuningFrequencyHz(tuning, slot->synth), vel, slot->take);
         }
         remaining = 0;
     }
@@ -492,7 +529,8 @@ struct Instrument::State {
         const auto busy = [](const auto& layer) {
             return layer.activeVoiceCount() || layer.activeGhostCount();
         };
-        if (busy(piano) || piano.sympatheticBusActive() || busy(mallet) || busy(drum) || busy(pluck))
+        if (busy(piano) || cabinet.playing() || pedalStrings.playing() || piano.sympatheticBusActive() ||
+            busy(mallet) || busy(drum) || busy(pluck))
             return;
         // No key, grain, pedal or effect can produce another audible sample.
         // Retain the musical clock, controllers and per-strike variation seed.
@@ -513,7 +551,10 @@ struct Instrument::State {
             case 0:
                 piano.addSamples(left, right, frames);
                 friction.add(left, right, frames, mod[P::Friction],
-                             unit(performance.dynamics + .4f * aftertouch), smooth * .035f);
+                             unit(performance.dynamics + .4f * aftertouch), smooth * .035f,
+                             static_cast<float>(proto::pianoDamperLoad(pedalDepth)));
+                pedalStrings.add(left, right, frames, pedalDepth, mod[P::Sympathy]);
+                cabinet.add(left, right, frames);
                 break;
             case 1:
                 mallet.addSamples(left, right, frames);
@@ -569,6 +610,8 @@ void Instrument::prepare(double rate) {
 void Instrument::reset() {
     auto& s = *s_;
     s.piano.reset();
+    s.cabinet.reset();
+    s.pedalStrings.reset();
     s.mallet.reset();
     s.drum.reset();
     s.pluck.reset();
@@ -662,6 +705,8 @@ void Instrument::noteOff(int channel, int key, int noteId, float lift) {
         if (!s_->pedal)
             s_->release(*oldest);
         else {
+            // The pedal lifts dampers, but a released key still lifts the bow.
+            s_->friction.release(oldest->id, oldest->lift);
             if (oldest->linked & 1)
                 s_->selectLine(channel * 2);
             if (oldest->linked & 2)

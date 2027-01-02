@@ -1,0 +1,163 @@
+sound,name,group,events,median_change_LU,previous_over_2dB,current_over_2dB
+1,Glass Meridian,quieter,95,-1.4125,25,1
+1,Glass Meridian,similar,26,0.0684,25,1
+1,Glass Meridian,louder,5,0.8016,5,0
+2,Blackwood Felt,quieter,118,-2.5442,51,3
+2,Blackwood Felt,similar,8,-0.2925,8,0
+2,Blackwood Felt,louder,0,,0,0
+3,Wire Lanterns,quieter,68,-1.73,25,0
+3,Wire Lanterns,similar,21,0.0136,20,0
+3,Wire Lanterns,louder,37,1.172,37,2
+4,Bone Marimba,quieter,0,,0,0
+4,Bone Marimba,similar,6,0.3266,1,3
+4,Bone Marimba,louder,120,2.0911,2,12
+5,Salt Harp,quieter,2,-0.8104,0,0
+5,Salt Harp,similar,1,0.2973,0,0
+5,Salt Harp,louder,123,3.596,111,2
+6,Tin Constellation,quieter,0,,0,0
+6,Tin Constellation,similar,0,,0,0
+6,Tin Constellation,louder,126,2.1833,4,3
+7,First Desks,quieter,39,-0.6381,0,0
+7,First Desks,similar,81,-0.1878,8,0
+7,First Desks,louder,6,0.7064,0,0
+8,Velvet Arc,quieter,59,-1.2104,0,0
+8,Velvet Arc,similar,59,-0.1179,0,0
+8,Velvet Arc,louder,8,0.6916,0,0
+9,Cinder Tremolo,quieter,116,-0.9811,14,2
+9,Cinder Tremolo,similar,10,-0.435,0,0
+9,Cinder Tremolo,louder,0,,0,0
+10,Threadbare,quieter,41,-1.7897,14,0
+10,Threadbare,similar,38,0.106,20,0
+10,Threadbare,louder,47,1.1158,37,0
+11,Rope Bridge,quieter,51,-1.2024,0,0
+11,Rope Bridge,similar,70,0.0406,6,0
+11,Rope Bridge,louder,5,0.6527,0,0
+12,North Window,quieter,4,-0.5425,0,0
+12,North Window,similar,56,-0.1954,0,0
+12,North Window,louder,66,1.2671,0,0
+13,Distant Signal,quieter,126,-2.7992,0,0
+13,Distant Signal,similar,0,,0,0
+13,Distant Signal,louder,0,,0,0
+14,Copper Tongue,quieter,42,-1.9678,0,0
+14,Copper Tongue,similar,34,0.0563,0,0
+14,Copper Tongue,louder,50,1.2939,0,0
+15,Vaulted Stone,quieter,97,-1.9892,0,0
+15,Vaulted Stone,similar,26,-0.0912,0,0
+15,Vaulted Stone,louder,3,0.703,0,0
+16,Steel Horizon,quieter,30,-1.2948,0,0
+16,Steel Horizon,similar,14,0.0483,0,0
+16,Steel Horizon,louder,82,1.7281,0,0
+17,Alarm Buoys,quieter,86,-1.6393,0,0
+17,Alarm Buoys,similar,32,0.0093,10,5
+17,Alarm Buoys,louder,8,0.7782,0,0
+18,High Pass,quieter,28,-1.1019,0,0
+18,High Pass,similar,26,-0.036,0,0
+18,High Pass,louder,72,1.2019,0,0
+19,Chapel Hum,quieter,126,-2.6882,0,0
+19,Chapel Hum,similar,0,,0,0
+19,Chapel Hum,louder,0,,0,0
+20,Night Choir,quieter,121,-1.8368,0,0
+20,Night Choir,similar,5,-0.4471,0,0
+20,Night Choir,louder,0,,0,0
+21,Open Canticle,quieter,48,-0.8039,0,0
+21,Open Canticle,similar,61,-0.2881,0,0
+21,Open Canticle,louder,17,0.7756,0,0
+22,Hollow Vespers,quieter,78,-1.1111,0,0
+22,Hollow Vespers,similar,30,-0.2266,0,0
+22,Hollow Vespers,louder,18,0.6054,0,0
+23,Tidal Mouths,quieter,34,-0.9325,0,0
+23,Tidal Mouths,similar,70,0.012,0,0
+23,Tidal Mouths,louder,22,0.6854,0,0
+24,Ash Dialect,quieter,11,-0.8816,0,0
+24,Ash Dialect,similar,29,-0.1069,0,0
+24,Ash Dialect,louder,86,1.5186,0,2
+25,Rain on Glass,quieter,126,-2.1004,0,0
+25,Rain on Glass,similar,0,,0,0
+25,Rain on Glass,louder,0,,0,0
+26,Heliosphere,quieter,126,-2.4483,24,0
+26,Heliosphere,similar,0,,0,0
+26,Heliosphere,louder,0,,0,0
+27,Low Cloud,quieter,41,-0.9514,0,0
+27,Low Cloud,similar,70,0.0099,0,0
+27,Low Cloud,louder,15,0.7444,0,0
+28,Porcelain Ice,quieter,13,-0.6026,1,0
+28,Porcelain Ice,similar,60,0.0651,25,0
+28,Porcelain Ice,louder,53,1.419,30,0
+29,Lantern Wake,quieter,12,-0.9903,0,0
+29,Lantern Wake,similar,44,-0.0027,0,0
+29,Lantern Wake,louder,70,0.9795,0,0
+30,Violet Static,quieter,107,-1.4447,6,0
+30,Violet Static,similar,19,-0.4312,0,0
+30,Violet Static,louder,0,,0,0
+31,Relay Runner,quieter,126,-2.3004,56,21
+31,Relay Runner,similar,0,,0,0
+31,Relay Runner,louder,0,,0,0
+32,Suture,quieter,9,-0.5638,2,2
+32,Suture,similar,25,-0.0632,9,0
+32,Suture,louder,92,1.4574,83,4
+33,Three Against Two,quieter,126,-1.6652,32,18
+33,Three Against Two,similar,0,,0,0
+33,Three Against Two,louder,0,,0,0
+34,Switchyard,quieter,126,-2.0395,18,4
+34,Switchyard,similar,0,,0,0
+34,Switchyard,louder,0,,0,0
+35,Pressure Lock,quieter,20,-1.2032,0,0
+35,Pressure Lock,similar,25,-0.0248,0,0
+35,Pressure Lock,louder,81,1.7353,0,2
+36,Signal Flags,quieter,27,-0.6119,4,2
+36,Signal Flags,similar,96,0.0488,10,2
+36,Signal Flags,louder,3,0.6033,1,0
+37,Sinew,quieter,0,,0,0
+37,Sinew,similar,63,0.4194,0,0
+37,Sinew,louder,63,0.7811,0,0
+38,Red Earth,quieter,52,-0.8649,6,0
+38,Red Earth,similar,46,0.0687,26,3
+38,Red Earth,louder,28,0.8508,28,0
+39,Bowed Current,quieter,34,-0.8183,0,0
+39,Bowed Current,similar,41,-0.131,0,0
+39,Bowed Current,louder,51,1.1449,0,0
+40,Glass Jaw,quieter,3,-0.5688,0,0
+40,Glass Jaw,similar,123,-0.138,0,0
+40,Glass Jaw,louder,0,,0,0
+41,Inductor,quieter,0,,0,0
+41,Inductor,similar,107,0.154,0,0
+41,Inductor,louder,19,0.707,0,0
+42,Stone Organ,quieter,12,-1.0361,0,0
+42,Stone Organ,similar,40,-0.0622,0,1
+42,Stone Organ,louder,74,1.1983,0,0
+43,Hide and Ash,quieter,126,-4.4961,65,16
+43,Hide and Ash,similar,0,,0,0
+43,Hide and Ash,louder,0,,0,0
+44,Sinkhole,quieter,126,-1.5542,19,1
+44,Sinkhole,similar,0,,0,0
+44,Sinkhole,louder,0,,0,0
+45,Alloy Knock,quieter,103,-1.2263,1,2
+45,Alloy Knock,similar,23,-0.2917,3,0
+45,Alloy Knock,louder,0,,0,0
+46,Fall Line,quieter,74,-1.1039,0,0
+46,Fall Line,similar,39,0.0142,0,0
+46,Fall Line,louder,13,0.6743,0,0
+47,Updraft,quieter,126,-1.9101,0,0
+47,Updraft,similar,0,,0,0
+47,Updraft,louder,0,,0,0
+48,Airlock,quieter,126,-3.3558,6,0
+48,Airlock,similar,0,,0,0
+48,Airlock,louder,0,,0,0
+49,Close Felt,quieter,84,-1.7668,15,0
+49,Close Felt,similar,32,-0.0053,24,3
+49,Close Felt,louder,10,0.6862,10,0
+50,Open Upright,quieter,113,-2.852,56,6
+50,Open Upright,similar,11,-0.2659,11,0
+50,Open Upright,louder,2,0.6662,2,0
+51,Muted Pulse,quieter,4,-1.0927,4,0
+51,Muted Pulse,similar,6,0.1565,4,0
+51,Muted Pulse,louder,116,4.3199,115,4
+52,Glass Chimes,quieter,0,,0,0
+52,Glass Chimes,similar,21,-0.2607,4,2
+52,Glass Chimes,louder,105,2.0185,10,0
+53,Soft Low Hit,quieter,126,-2.6162,45,14
+53,Soft Low Hit,similar,0,,0,0
+53,Soft Low Hit,louder,0,,0,0
+54,Bowed Soundboard,quieter,0,,0,0
+54,Bowed Soundboard,similar,0,,0,0
+54,Bowed Soundboard,louder,126,3.245,0,0

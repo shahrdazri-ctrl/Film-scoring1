@@ -40,22 +40,89 @@ constexpr MalletModeDef kMalletModes[] = {
 };
 constexpr int kMalletModeCount = static_cast<int>(sizeof(kMalletModes) / sizeof(kMalletModes[0]));
 
-// Both polarizations of a mode share the same strike node. The wooden
-// bar favours the tuned fourth and tenth, glass retains upper modes longer.
-double barCoupling(int k, double position, BarMaterial material) {
-    if (material == BarMaterial::Legacy) return std::sin(kPi * (k + 1) * position);
-    constexpr int shape[] = {1,1,2,2,2,2,3,3,3,4,4,4,3,5,5,5,6,6};
-    constexpr double wood[] = {1,.46,.16,.12,2.6,1.6,.12,.09,.1,.24,.19,.15,2.9,.2,.21,.17,.8,.5};
-    const double factor = material == BarMaterial::Wood ? wood[k] :
-        material == BarMaterial::Glass ? (k < 2 ? .8 : 1.4) : 1.;
-    return factor * std::sin(kPi * shape[k] * position);
+// Paired flexural modes. Rosewood is undercut to tune the second and
+// third modes. Alloy follows a uniform bar, glass a ringing curved rim.
+// The strike envelope, radiator and decay all use this same mode plan.
+struct BarSpectrum {
+    double ratio[7], strength[7], split, partner, loss, scale;
+};
+constexpr BarSpectrum wood{{1., 4., 10., 18.4, 28.2, 39.8, 52.3},
+                           {1., .84, .57, .31, .2, .11, .08}, .004, .115, .39, .57};
+constexpr BarSpectrum alloy{{1., 2.756, 5.404, 8.933, 13.344, 18.64, 24.82},
+                            {1., .73, .57, .42, .26, .14, .09}, .0023, .24, .18, .59};
+constexpr BarSpectrum glass{{1., 2.69, 5.13, 8.26, 12.16, 16.81, 22.18},
+                            {1., .69, .53, .37, .28, .2, .13}, .0016, .34, .107, .54};
+
+// Free ends have zero bending moment and shear. Evaluate only on the
+// near half of the beam to avoid cancellation of growing exponentials.
+double flexure(int mode, double position) {
+    constexpr double roots[]{4.73004074, 7.85320462, 10.99560784, 14.13716549,
+                             17.27875966, 20.42035225, 23.56194490};
+    const double k = roots[mode];
+    const double ratio = (std::cosh(k) - std::cos(k)) / (std::sinh(k) - std::sin(k));
+    const double x = position * k;
+    return .68 * (std::cosh(x) + std::cos(x) - ratio * (std::sinh(x) + std::sin(x)));
 }
 
-double barLoss(double spread, BarMaterial material) {
-    const double loss = material == BarMaterial::Glass ? .44 :
-                        material == BarMaterial::Wood ? 1.38 : 1.;
-    return 1. / (1. + loss * (.30 * spread + .045 * spread * spread));
-}
+struct BarStrike {
+    ModeSpec specs[kMalletModeCount]{};
+    double side[kMalletModeCount]{};
+    int count = 0;
+    double hardness, baseT60;
+
+    BarStrike(const MalletParams& p, int midi, double vel, double sr) {
+        const double f0 = midiToHz(midi);
+        hardness = clampd(clampd(p.hardness, 0., 1.) + .22 * (vel - .55), 0., 1.);
+        const double softness = 1. - hardness;
+        const double contact = clampd((2.8 - 2.1 * hardness) * (1. - .25 * (vel - .6)), .25, 4.) *
+                               .001 * clampd(p.contactSecondsScale, .25, 4.);
+        const double pos = clampd(p.strikePosition, .02, .5);
+        baseT60 = p.decaySeconds * std::exp2(-((midi - 60.) / 36.));
+        baseT60 = clampd(baseT60 * (1.12 - .28 * vel), .12, 4.);
+        double sum = 0.;
+        auto add = [&](double ratio, double weight, double decay, bool partner) {
+            const double hz = f0 * ratio;
+            if (hz >= .45 * sr) return;
+            specs[count] = {hz, weight, std::max(.025, decay)};
+            side[count++] = partner ? 1. : 0.;
+            sum += std::abs(weight);
+        };
+        if (p.material == BarMaterial::Legacy) {
+            for (int i = 0; i < kMalletModeCount; ++i) {
+                const auto& mode = kMalletModes[i];
+                const double r = mode.ratio;
+                const double comb = std::sin(kPi * (i + 1) * pos);
+                const double arg = kTwoPi * (f0 * r) * contact * .23;
+                const double w = mode.weight * comb * std::exp(-softness * .95 * (r - 1.)) *
+                                 (1. / std::sqrt(1. + arg * arg));
+                const double spread = f0 * r / f0 - 1.;
+                const double loss = 1. / (1. + .30 * spread + .045 * spread * spread);
+                add(r, w, baseT60 * mode.decayScale * loss, mode.doubletPartner);
+            }
+        } else {
+            const auto& bar = p.material == BarMaterial::Wood ? wood :
+                              p.material == BarMaterial::Glass ? glass : alloy;
+            for (int i = 0; i < 7; ++i) {
+                const double r = bar.ratio[i];
+                if (f0 * r >= .45 * sr) break;
+                const double shape = p.material == BarMaterial::Glass ?
+                    std::cos(kPi * pos * (i + 2)) : flexure(i, pos);
+                // A tube or rim also radiates at the fundamental. Preserve
+                // pitch near a support. Higher modes invert across a node.
+                const double pickup = i == 0 ? .54 + .46 * std::abs(shape) : shape;
+                const double arg = .46 * contact * f0 * (r - 1.);
+                const double drive = std::exp(-softness * .061 * (r - 1.)) /
+                                     std::sqrt(1. + arg * arg);
+                const double w = bar.scale * bar.strength[i] * pickup * drive;
+                const double decay = baseT60 / (1. + bar.loss * (r - 1.));
+                add(r, w, decay, false);
+                add(r * (1. + bar.split / std::sqrt(r)), w * bar.partner, decay * .82, true);
+            }
+        }
+        const double normalizer = std::max(1., .62 * sum);
+        for (int i = 0; i < count; ++i) specs[i].amplitude /= normalizer;
+    }
+};
 
 constexpr BodyResonanceSpec kMalletBody[] = {
     {230.0, 1.4, 0.42f},
@@ -120,64 +187,51 @@ constexpr BodyResonanceSpec kMembraneBody[] = {
 // ---------------------------------------------------------------------------
 
 namespace {
-// Mirrors the modal weight, decay and normalisation math in
-// MalletVoice::start. Keep the two in sync when mallet synthesis changes.
+// The side routing adds and subtracts the same signal. Split partners
+// remain in the main bank. Include their beating in the mono estimate.
 double malletMonoModalLevel(const MalletParams& params, int midi, float velocity, double sampleRate) {
-    const double sr = (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : 48000.0;
-    const double midiClamped = static_cast<double>(std::clamp(midi, 0, 127));
-    const double f0 = midiToHz(midiClamped);
-    const double vel = std::clamp(static_cast<double>(velocity), 0.001, 1.0);
-    const double hardnessBase = clampd(static_cast<double>(params.hardness), 0.0, 1.0);
-    const double hardness = clampd(hardnessBase + 0.22 * (vel - 0.55), 0.0, 1.0);
-    const double softness = 1.0 - hardness;
-    const double contactSeconds =
-        clampd((2.8 - 2.1 * hardness) * (1.0 - 0.25 * (vel - 0.6)), 0.25, 4.0) * 0.001 *
-        clampd(static_cast<double>(params.contactSecondsScale), 0.25, 4.0);
-    const double strikePosition = clampd(params.strikePosition, 0.02, 0.5);
-    double baseT60 = params.decaySeconds * std::exp2(-((midiClamped - 60.0) / 36.0));
-    baseT60 *= (1.12 - 0.28 * vel);
-    baseT60 = clampd(baseT60, 0.12, 4.0);
-
-    double weights[kMalletModeCount];
-    double t60s[kMalletModeCount];
-    bool primary[kMalletModeCount];
-    double sumAbs = 0.0;
-    int n = 0;
-    for (int k = 0; k < kMalletModeCount; ++k) {
-        const MalletModeDef& mode = kMalletModes[k];
-        const double ratio = mode.ratio;
-        const double fn = f0 * ratio;
-        if (fn >= 0.45 * sr) {
-            continue;
-        }
-        const double comb = barCoupling(k, strikePosition, params.material);
-        const double tilt = std::exp(-softness * 0.95 * (ratio - 1.0));
-        const double contactArg = kTwoPi * fn * contactSeconds * 0.23;
-        const double contact = 1.0 / std::sqrt(1.0 + contactArg * contactArg);
-        const double weight = mode.weight * comb * tilt * contact;
-        const double spread = ratio - 1.0;
-        const double modalDecay = barLoss(spread, params.material);
-        weights[n] = weight;
-        t60s[n] = std::max(0.025, baseT60 * mode.decayScale * modalDecay);
-        primary[n] = !mode.doubletPartner;
-        sumAbs += std::fabs(weight);
-        ++n;
-    }
-    const double normalizer = std::max(1.0, 0.62 * std::max(sumAbs, 1.0e-12));
-    // White-box mono RMS estimate over the full repeat window used by the
-    // audit (0-0.72 s), including attack/early modal energy. Doublet partners
-    // cancel in the mono sum, so only primary modes contribute.
+    const double sr = (std::isfinite(sampleRate) && sampleRate > 0.) ? sampleRate : 48000.;
+    const BarStrike strike(params, std::clamp(midi, 0, 127), clampd(velocity, .001, 1.), sr);
     constexpr double t0 = 0.0;
     constexpr double t1 = 0.72;
     const double ln1000 = std::log(1000.0);
     double energy = 0.0;
-    for (int i = 0; i < n; ++i) {
-        if (!primary[i]) {
-            continue;
+    double previous = 0.;
+    for (int i = 0; i < strike.count; ++i) {
+        const auto& mode = strike.specs[i];
+        const bool split = strike.side[i] != 0.;
+        if (split && params.material == BarMaterial::Legacy) continue;
+        const double tau = mode.t60Seconds / ln1000;
+        double amp = mode.amplitude;
+        if (params.material != BarMaterial::Legacy) {
+            // A node can move energy between modes with very different
+            // acoustic gains. Account for the body when trimming a retake.
+            const double mix = clampd(params.bodyMix, 0., 1.) * clampd(params.bodyScale, .25, 4.);
+            double response = 1.;
+            for (const auto& band : kMalletBody) {
+                const double r = mode.frequencyHz / band.frequencyHz;
+                const double q = band.q * (r - 1. / r);
+                response += mix * band.gain / (1. + q*q);
+            }
+            if (params.material == BarMaterial::Wood && i < 2) {
+                // The tube fills with time constant Q/(pi f). Integrate
+                // its build-up against the exponentially decaying bar.
+                const double tube = 1.63 * mix;
+                const double fill = tau / (tau + 6.5 / (kPi * mode.frequencyHz));
+                response = std::sqrt(response*response + tube * (2.*response + tube) * fill);
+            }
+            amp *= response;
         }
-        const double tau = t60s[i] / ln1000;
-        const double amp = weights[i] / normalizer;
-        energy += amp * amp * 0.5 * tau * (std::exp(-2.0 * t0 / tau) - std::exp(-2.0 * t1 / tau));
+        energy += amp * amp * .5 * tau * (std::exp(-2. * t0 / tau) - std::exp(-2. * t1 / tau));
+        if (split) {
+            // Integral of the slowly beating term exp(-k t) cos(w t).
+            const auto& primary = strike.specs[i - 1];
+            const double w = kTwoPi * (mode.frequencyHz - primary.frequencyHz);
+            const double k = 1. / tau + ln1000 / primary.t60Seconds;
+            const double cross = k + std::exp(-k*t1) * (w*std::sin(w*t1) - k*std::cos(w*t1));
+            energy += 2. * amp * previous * cross / (k*k + w*w);
+        }
+        previous = amp;
     }
     return std::sqrt(std::max(energy, 0.0));
 }
@@ -197,6 +251,7 @@ void MalletVoice::prepare(double sampleRate) {
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
     bank_ = ModalBank{};
     body_.prepare(sampleRate_);
+    impact_.stop();
     body_.configure(kMalletBody, static_cast<int>(sizeof(kMalletBody) / sizeof(kMalletBody[0])), 0.10f);
     active_ = false;
     releasing_ = false;
@@ -235,98 +290,62 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     midi_ = std::clamp(midi, 0, 127);
     ageSamples_ = 0;
     releaseGain_ = 1.0f;
-    BodyResonanceSpec bodySpecs[3];
+    BodyResonanceSpec bodySpecs[4];
     const float bodyMix = std::isfinite(params.bodyMix) ? clampf(params.bodyMix, 0.0f, 1.0f) : 0.10f;
     const float bodyScale = std::isfinite(params.bodyScale) ? clampf(params.bodyScale, 0.25f, 4.0f) : 1.0f;
     for (int i = 0; i < 3; ++i) {
         bodySpecs[i] = kMalletBody[i];
         bodySpecs[i].gain *= bodyScale;
     }
-    body_.configure(bodySpecs, 3, bodyMix);
+    const bool tube = params.material == BarMaterial::Wood;
+    if (tube) {
+        // The tube builds up after contact. It stays at its original
+        // length under pitch bend and responds to the vibrating bar.
+        bodySpecs[3] = {.994 * midiToHz(midi_), 6.5, 1.63f * bodyScale};
+    }
+    body_.configure(bodySpecs, tube ? 4 : 3, bodyMix);
 
     const double sr = sampleRate_;
-    const double f0 = midiToHz(static_cast<double>(midi_));
     const double appliedPitchRatio = (std::isfinite(pitchRatio) && pitchRatio > 0.0) ? pitchRatio : 1.0;
     const double vel = std::clamp(static_cast<double>(velocity), 0.001, 1.0);
     const double velGain = std::pow(vel, 1.15);
-    const double hardnessBase = clampd(static_cast<double>(params.hardness), 0.0, 1.0);
-    const double hardness = clampd(hardnessBase + 0.22 * (vel - 0.55), 0.0, 1.0);
-    const double softness = 1.0 - hardness;
-    // Softer mallets stay in contact longer, which low-passes the strike and
-    // removes the unrealistically bright partials of a soft hit.
-    const double contactSeconds =
-        clampd((2.8 - 2.1 * hardness) * (1.0 - 0.25 * (vel - 0.6)), 0.25, 4.0) * 0.001 *
-        clampd(static_cast<double>(params.contactSecondsScale), 0.25, 4.0);
-
-    ModeSpec specs[kMalletModeCount];
-    double weights[kMalletModeCount];
-    double sideGains[kMalletModeCount] = {};
-    int n = 0;
-    double sumAbs = 0.0;
-
-    const double strikePosition = clampd(params.strikePosition, 0.02, 0.5);
-    for (int k = 0; k < kMalletModeCount; ++k) {
-        const MalletModeDef& mode = kMalletModes[k];
-        const double ratio = mode.ratio;
-        const double fn = f0 * ratio;
-        if (fn >= 0.45 * sr) {
-            continue;
-        }
-        // Signed strike-position comb: a real bar mallets mode nulls and phase
-        // inversions when a partial has a node at the strike point.
-        const double comb = barCoupling(k, strikePosition, params.material);
-        const double tilt = std::exp(-softness * 0.95 * (ratio - 1.0));
-        const double contactArg = kTwoPi * fn * contactSeconds * 0.23;
-        const double contact = 1.0 / std::sqrt(1.0 + contactArg * contactArg);
-        const double weight = mode.weight * comb * tilt * contact;
-        weights[n] = weight;
-        sideGains[n] = mode.doubletPartner ? 1.0 : 0.0;
-        sumAbs += std::fabs(weight);
-        specs[n].frequencyHz = fn;
-        specs[n].amplitude = 0.0;
-        specs[n].t60Seconds = 1.0;
-        ++n;
-    }
-    if (n == 0) {
-        specs[0] = {std::min(f0, 0.44 * sr), 0.0, 1.0};
-        weights[0] = 1.0;
-        sumAbs = 1.0;
-        n = 1;
-    }
-    if (sumAbs < 1.0e-12) {
-        sumAbs = 1.0;
-    }
-
-    double baseT60 = params.decaySeconds * std::exp2(-((static_cast<double>(midi_) - 60.0) / 36.0));
-    baseT60 *= (1.12 - 0.28 * vel);
-    baseT60 = clampd(baseT60, 0.12, 4.0);
-    // Calibrates the signed strike comb to the Stage B level probe while
-    // keeping outputLevel as the preset-facing amplitude control.
-    constexpr double kMalletLevelCalibration = 1.085;
-    const double out =
-        clampd(static_cast<double>(params.outputLevel), 0.0, 2.0) * velGain * kMalletLevelCalibration;
-    const double normalizer = std::max(1.0, 0.62 * sumAbs);
-
-    for (int i = 0; i < n; ++i) {
-        const double ratio = specs[i].frequencyHz / f0;
-        const double spread = ratio - 1.0;
-        // Higher partials lose energy much faster than the fundamental, so the
-        // initial metallic ping settles into a round sustain.
-        const double modalDecay = barLoss(spread, params.material);
-        // Mode ratios are ascending, so Nyquist exclusion only removes a suffix.
-        const double decayScale = kMalletModes[i].decayScale;
-        specs[i].t60Seconds = std::max(0.025, baseT60 * decayScale * modalDecay);
-        specs[i].amplitude = weights[i] / normalizer * out;
-    }
-
-    bank_.configure(specs, n, sr, 1.0f);
-    bank_.setSideGains(sideGains, n);
+    BarStrike strike(params, midi_, vel, sr);
+    const double hardness = strike.hardness;
+    const double softness = 1. - hardness;
+    const double baseT60 = strike.baseT60;
+    const double out = clampd(params.outputLevel, 0., 2.) * velGain * 1.085;
+    for (int i = 0; i < strike.count; ++i) strike.specs[i].amplitude *= out;
+    bank_.configure(strike.specs, strike.count, sr, 1.0f);
+    bank_.setSideGains(strike.side, strike.count);
     if (appliedPitchRatio != 1.0) {
         pitchRatio_ = bank_.retune(appliedPitchRatio);
     } else {
         pitchRatio_ = 1.0;
     }
     bank_.trigger(1.0);
+
+    impact_.stop();
+    if (params.material != BarMaterial::Legacy) {
+        // Torsion and edge vibrations radiate through the frame. Their
+        // frequencies track the width of the bar, not its bending pitch.
+        const bool rim = params.material == BarMaterial::Glass;
+        const double size = clampd(std::exp2((midi_ - 60) / 46.), .61, 1.66);
+        const double k = size * (tube ? 1. : rim ? 1.56 : 1.29);
+        const double q = tube ? 1. : rim ? 2.7 : 1.8;
+        const float tip = static_cast<float>(.29 + .9 * hardness + .38 * vel);
+        const BodyResonanceSpec frame[]{
+            {438 * k, 9 * q, .82f}, {719 * k, 15 * q, 1.13f},
+            {1097 * k, 13 * q, 1.45f}, {1513 * k, 18 * q, 1.28f},
+            {2067 * k, 14 * q, 1.25f * tip}, {2897 * k, 11 * q, .91f * tip},
+            {3813 * k, 15 * q, .72f * tip}, {5011 * k, 12 * q, .61f * tip}};
+        const double drive = out * (tube ? 1.13 : rim ? .75 : .78) * (.42 + .69 * vel) *
+                             (.54 + .62 * clampd(params.clickLevelScale, 0., 1.4));
+        const double touch = (.00068 - .00038 * hardness) / k *
+                             clampd(params.contactSecondsScale, .7, 1.4);
+        impact_.strike(sr, frame, .14, touch, .0083 + .0047 * softness,
+                       drive * (tube ? 2.14 : 1.73), drive * (.8 + .69 * hardness),
+                       mixSeed(params.strikeSeed ? params.strikeSeed : noteId, midi_ + 0x41a2));
+    }
 
     const double attackSeconds =
         clampd(0.00022 + 0.0014 * softness * (0.80 + 0.40 * (1.0 - vel)), 0.0002, 0.0025);
@@ -340,10 +359,9 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
     useDoubletSide_ = spread > 0.0;
-    // Opposite-sign, equal-magnitude side gains keep the mono sum (L+R)/2
-    // side-neutral; 2.4 per side keeps the dry-mallet correlation below 0.99.
-    sideL_ = static_cast<float>(2.40 * spread);
-    sideR_ = static_cast<float>(-2.40 * spread);
+    const double side = params.material == BarMaterial::Legacy ? 2.4 : 1.85;
+    sideL_ = static_cast<float>(side * spread);
+    sideR_ = -sideL_;
 
     releaseCoeff_ = static_cast<float>(
         std::exp(-1.0 / (clampd(params.releaseSeconds, 0.005, 2.0) * sr)));
@@ -354,6 +372,8 @@ void MalletVoice::start(uint64_t noteId, int midi, float velocity, const MalletP
     // Hard mallets give a bright, short tick; soft mallets give a dark pock.
     clickGain_ = static_cast<float>(
         out * (0.075 + 0.28 * hardness) * clampd(static_cast<double>(params.clickLevelScale), 0.0, 4.0));
+    if (params.material != BarMaterial::Legacy)
+        clickGain_ *= static_cast<float>(std::sqrt(sr / 48000.));
     clickEnv_ = 1.0f;
     const double clickSeconds = 0.0038 - 0.0022 * hardness;
     clickDecay_ = static_cast<float>(std::exp(-1.0 / (std::max(0.0008, clickSeconds) * sr)));
@@ -404,7 +424,7 @@ void MalletVoice::addSamples(float* left, float* right, int frames) {
     // in registers. The arithmetic matches the general path, so output stays
     // bit-identical.
     const bool useSide = useDoubletSide_;
-    if (attackRemaining_ == 0 && clickEnv_ <= 1.0e-5f && ghostFadeRemaining_ == 0 && !releasing_) {
+    if (!impact_.active() && attackRemaining_ == 0 && clickEnv_ <= 1.0e-5f && ghostFadeRemaining_ == 0 && !releasing_) {
         BodyResonator::State bodyState = body_.captureState();
         const float panL = panL_;
         const float panR = panR_;
@@ -464,6 +484,7 @@ void MalletVoice::addSamples(float* left, float* right, int frames) {
                 --attackRemaining_;
             }
 
+            sample += impact_.tick();
             if (clickEnv_ > 1.0e-5f) {
                 const float white = rng_.bipolar();
                 clickLp1_ += clickA1_ * (white - clickLp1_);
@@ -527,6 +548,7 @@ void MalletVoice::addSamples(float* left, float* right, int frames) {
 // ---------------------------------------------------------------------------
 
 void MembraneVoice::prepare(double sampleRate) {
+    impact_.stop();
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
     bank_ = ModalBank{};
     body_.prepare(sampleRate_);
@@ -676,12 +698,22 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
         sumAbs = 1.0;
     }
 
+    // Different angular orders radiate independently. Dividing by the
+    // sum of absolute deflections would make a central strike much louder
+    // as entire families of modes go through their nodes. Budget the
+    // energy of each spatial mode, including both polarizations.
+    if (params.radialModes) {
+        double energy = 0.;
+        for (int i = 0; i < n; ++i)
+            energy += weights[i] * weights[i];
+        sumAbs = std::max(2.8, 4.52 * std::sqrt(energy));
+    }
     for (int i = 0; i < n; ++i) {
         const double ratio = specs[i].frequencyHz / f0;
         const double spread = ratio - 1.0;
         specs[i].t60Seconds =
             std::max(0.025, baseT60 / (1.0 + 0.62 * spread + 0.030 * spread * spread));
-        specs[i].amplitude = weights[i] / sumAbs * out * 0.80;
+        specs[i].amplitude = weights[i] / sumAbs * out * (params.radialModes ? 1.28 : .80);
     }
 
     // Tension modulation: a struck membrane starts slightly sharp and relaxes
@@ -715,9 +747,29 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
     thumpFrequencyHz_ = std::min(baseThumpFrequencyHz_ * targetRatio, 0.44 * sr);
     const double thumpScale = clampd(static_cast<double>(params.thumpLevelScale), 0.0, 4.0);
     const double cavityScale = clampd(static_cast<double>(params.cavityLevelScale), 0.0, 4.0);
-    thumpAmp_ = static_cast<float>(out * 0.33 * thumpScale);
+    thumpAmp_ = static_cast<float>(out * (params.radialModes ? .236 : .33) * thumpScale);
     thumpEnv_ = 1.0f;
     thumpEnvDecay_ = static_cast<float>(std::exp(-std::log(1.0e3) / (std::max(0.05, baseT60 * 0.65) * sr)));
+
+    impact_.stop();
+    if (params.radialModes) {
+        // The rim stays tuned while the head relaxes. The hand damps the
+        // high, short surface waves sooner when it lands near the centre.
+        const double size = clampd(std::pow(f0 / 98., .36), .68, 1.83);
+        const float edge = static_cast<float>(.39 + .85 * strikePosition + .53 * vel);
+        const BodyResonanceSpec modes[]{
+            {259. * size, 17., 1.36f}, {427. * size, 22., 1.33f},
+            {683. * size, 18., 1.64f}, {933. * size, 20., 1.29f},
+            {1313. * size, 13., 1.27f * edge}, {1747. * size, 19., 1.49f * edge},
+            {2621. * size, 15., 1.05f * edge}, {3517. * size, 12., .82f * edge}};
+        const double air = clampd(params.noiseLevel, 0., 1.);
+        const double pressure = out * (.45 + .85 * vel) * (.74 + .31 * cavityScale);
+        const double contact = (.00076 - .00038 * vel + .08 * contactSeconds) / size;
+        impact_.strike(sr, modes, .24, contact, .011 + .024 * strikePosition,
+                       pressure * (.87 + 1.05 * air) * edge,
+                       pressure * (.19 + 1.36 * air) * edge,
+                       mixSeed(params.strikeSeed ? params.strikeSeed : noteId, midi_ + 0x93cf));
+    }
 
     // Kettle/air-cavity mode below the membrane fundamental.
     cavityPhase_ = 0.0;
@@ -752,7 +804,10 @@ void MembraneVoice::start(uint64_t noteId, int midi, float velocity, const Membr
 
     clickGain_ = static_cast<float>(clampd(params.noiseLevel, 0.0, 2.0) * out * (0.36 + 0.16 * vel));
     clickEnv_ = 1.0f;
-    clickDecay_ = static_cast<float>(std::exp(-1.0 / ((0.0023 - 0.0005 * vel) * sr)));
+    if (params.radialModes)
+        clickGain_ *= static_cast<float>((.82 + .58 * strikePosition) * std::sqrt(sr / 48000.));
+    const double clickTime = params.radialModes ? .0056 - .002 * vel : .0023 - .0005 * vel;
+    clickDecay_ = static_cast<float>(std::exp(-1.0 / (clickTime * sr)));
     clickLp1_ = clickLp2_ = 0.0f;
     clickA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * (2600.0 + 4800.0 * vel) / sr));
     clickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * (500.0 + 1700.0 * vel) / sr));
@@ -812,7 +867,7 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
     // branches removed. The arithmetic matches the general path below.
     const bool useSide = useDoubletSide_;
     if (pitchGlideElapsed_ >= pitchGlideTotal_ && clickEnv_ <= 1.0e-5f && ghostFadeRemaining_ == 0 &&
-        contactRemaining_ == 0 && !releasing_) {
+        contactRemaining_ == 0 && !impact_.active() && !releasing_) {
         BodyResonator::State bodyState = body_.captureState();
         const float panL = panL_;
         const float panR = panR_;
@@ -923,6 +978,7 @@ void MembraneVoice::addSamples(float* left, float* right, int frames) {
             --contactRemaining_;
         }
         sample = body_.process(sample);
+        sample += impact_.tick();
 
         if (clickEnv_ > 1.0e-5f) {
             const float white = rng_.bipolar();

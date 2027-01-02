@@ -251,6 +251,70 @@ Audio gesture(Ensemble& synth, int block) {
     return a;
 }
 
+// With the air layer off, check that a hard tongue still excites
+// upper partials and then resolves to a steadier, rounder tone.
+void brassAttack() {
+    Ensemble synth;
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        synth.prepare(rate);
+        auto e = only(1);
+        e.spread = e.vibrato = 0;
+        e.attack = .045f;
+        Performance p;
+        p.air = p.motion = 0;
+        p.dynamics = .52f;
+        p.timbre = .45f;
+        synth.noteOn(1, 200, .93f, 716);
+        const auto note = render(synth, p, e, rate / 3);
+        auto upper = [&](int from) {
+            const int length = rate / 50;
+            double energy = 0;
+            for (int t = from; t < from + length; ++t) {
+                const double d = note.l[t] - note.l[t - 1];
+                energy += d * d;
+            }
+            return std::sqrt(energy / length) / note.rms(from, length);
+        };
+        const auto accent = upper(rate / 100);
+        const auto ring = upper(rate / 5);
+        check(accent > 2 * ring && accent < 3 * ring, "tongued brass rounds into the held note");
+    }
+}
+
+// Join two held pitches without restarting the attack. A large
+// interval should briefly interrupt pressure, then settle in tune.
+void slurs() {
+    Ensemble synth;
+    synth.prepare(48000);
+    Performance p;
+    p.air = p.motion = 0;
+    for (int family = 0; family < 3; ++family) {
+        auto e = only(family);
+        e.vibrato = e.spread = 0;
+        e.attack = .44f;
+        auto line = [&](int block, bool connect) {
+            synth.reset();
+            synth.noteOn(1, 220, .8f, 716);
+            render(synth, p, e, 21000);
+            if (connect) synth.connect(1, .8f, 12);
+            synth.retune(1, 440);
+            Audio out(48000);
+            for (int j = 0; j < 48000; j += block)
+                synth.renderAdd(out.l.data() + j, out.r.data() + j, std::min(block, 48000 - j), p, e);
+            return out;
+        };
+        const auto joined = line(512, true);
+        const auto bend = line(512, false);
+        const double dip = joined.rms(900, 1000) / bend.rms(900, 1000);
+        check(dip > .25 && dip < .94, "connected interval eases pressure without a fresh attack");
+        check(joined.amplitude(440) > .005 && joined.amplitude(220) < .0005,
+              "slurred principal settles at the new pitch");
+        e.spread = .83f;
+        e.vibrato = .6f;
+        check(line(511, true) == line(53, true), "players settle independently of host block size");
+    }
+}
+
 void stress() {
     Ensemble synth;
     for (int rate : {32000, 44100, 48000, 96000, 192000}) {
@@ -280,6 +344,8 @@ int main() {
     registration();
     performance();
     articulation();
+    brassAttack();
+    slurs();
     stress();
     std::printf("Ensemble: %d passed, %d failed\n", checks - failures, failures);
     return failures != 0;

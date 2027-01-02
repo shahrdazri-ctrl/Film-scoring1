@@ -104,7 +104,11 @@ inline MembraneParams varyMembraneParams(const MembraneParams& base, float amoun
         base.bodyScale > 1.0e-6f ? static_cast<double>(out.bodyScale) / base.bodyScale - 1.0 : 0.0;
     const double dd =
         base.decaySeconds > 1.0e-6f ? static_cast<double>(out.decaySeconds) / base.decaySeconds - 1.0 : 0.0;
-    const double trimDb = 2.8 * ds + 0.62 * dcav + 5.3 * dth + 0.52 * dbm + 0.52 * dbs + 5.0 * dd;
+    // On a radial head the shell keeps its size and the beater moves.
+    // The first radial mode projects most at the centre of the skin.
+    const double trimDb = base.radialModes ?
+        -0.5 * ds + 0.8 * dcav + 3.3 * dth + 0.52 * dbm + 0.52 * dbs + 3.6 * dd :
+        2.8 * ds + 0.62 * dcav + 5.3 * dth + 0.52 * dbm + 0.52 * dbs + 5.0 * dd;
     out.outputLevel =
         clampf(static_cast<float>(static_cast<double>(base.outputLevel) * std::pow(10.0, -trimDb / 20.0)), 0.0f, 2.0f);
     return out;

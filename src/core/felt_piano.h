@@ -11,6 +11,14 @@
 
 namespace proto {
 
+// Normalized damper pressure as a function of CC64 depth. Both this
+// function and its slope reach zero at the MIDI sustain switch.
+inline double pianoDamperLoad(double depth) {
+    const double travel = clampd(2. * depth, 0., 1.);
+    const double area = 1. - travel * travel * (3. - 2. * travel);
+    return area / (1. + 1.35 * travel * travel);
+}
+
 struct FeltPianoParams {
     int modes = 32;                 // main stiff-string partials (24-48); the first 8 get detuned twins
     float felt = 0.72f;             // 0 = bright hammer, 1 = very soft felt
@@ -105,6 +113,7 @@ private:
     float releaseGain_ = 1.0f;
     double releaseTime_ = .035;
     float lift_ = .5f;
+    float damperContact_ = 1.f;
     float releaseCoeff_ = 1.0f;
     float levelEstimate_ = 0.0f;
     float levelDecay_ = 1.0f;
@@ -130,6 +139,24 @@ private:
     int noiseAttackRemaining_ = 0;
     int noiseAttackTotal_ = 1;
 
+    struct ActionMode {
+        double x = 0, y = 0, c = 0, s = 0;
+        void strike(double rate, double hz, double seconds, double strength) {
+            const double r = std::exp(-1. / (rate * seconds));
+            c = r * std::cos(kTwoPi * hz / rate);
+            s = r * std::sin(kTwoPi * hz / rate);
+            x = strength;
+            y = 0;
+        }
+        float tick() {
+            const double next = c*x - s*y;
+            y = s*x + c*y;
+            x = next;
+            return static_cast<float>(y);
+        }
+    };
+    ActionMode keyBed_[2]{};
+    int keyBedDelay_ = 0;
     bool releaseNoiseActive_ = false;
     float releaseNoiseGain_ = 0.0f;
     float releaseNoiseEnv_ = 0.0f;

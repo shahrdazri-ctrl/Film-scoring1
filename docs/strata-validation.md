@@ -1,6 +1,6 @@
 # Strata 0.2.0 verification
 
-For the newer scoring changes see [0.3.0 measurements](strata-scoring.md).
+For later builds see the [0.3.0 measurements](strata-scoring.md) and [0.4.0 sound audit](strata-0.4.md).
 
 This development build has automated DSP, export and host checks. Those measurements describe a procedural instrument. They cannot establish a composer's preference or the realism of a recorded orchestra. The original feasibility prototype has a separate, older set of results.
 

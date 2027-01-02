@@ -1,5 +1,7 @@
 # Scoring with Strata 0.3.0
 
+This page records the 0.3.0 tests and the earlier comparison. The instrument, patch downloads and scoring set demo now point to 0.4.0. See [the current sound audit](strata-0.4.md) for the new comparison, measurements and build instructions. To reproduce the older test with the original code and files, use commit `abc7f0f`.
+
 [Play Strata](../artifacts/strata/Strata.html) · [Compare releases](../artifacts/strata/comparison.mp3) · [Hear the scoring set](../artifacts/strata/scoring-set.mp3) · [Get the patches](../artifacts/strata/Scoring)
 
 ## Listen to the changes

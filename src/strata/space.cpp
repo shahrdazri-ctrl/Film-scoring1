@@ -288,8 +288,19 @@ struct Room {
         .01829f, .02069f, .02411f, .02603f, .02987f, .03253f, .03581f, .03907f,
         .04261f, .04673f, .05021f, .05381f, .05831f, .06347f, .06793f, .07291f};
     static constexpr Lines excitation{1,-1,1,1,-1,1,-1,-1, 1,1,-1,1,-1,-1,1,-1};
-    static constexpr Lines outL{1,1,1,-1,-1,-1,-1,1, -1,1,1,1,-1,1,-1,-1};
-    static constexpr Lines outR{1,-1,1,1,1,-1,-1,-1, 1,1,-1,-1,-1,1,1,-1};
+    // Equal-energy orthogonal pickups. The projection was fitted on
+    // impulses and sustained notes to limit level swings and mono loss.
+    // Only readout changes, so the feedback and decay are unaffected.
+    static constexpr Lines outL{
+        1.218772f, -1.483969f, 1.115981f, -0.852688f,
+        0.263360f, -1.351255f, 0.037175f, -0.167860f,
+        -0.336647f, -1.045009f, -0.678420f, 0.977230f,
+        1.345169f, 1.644175f, 0.380327f, -1.066342f};
+    static constexpr Lines outR{
+        0.644053f, 0.473403f, -0.334479f, -1.435859f,
+        -0.091833f, 1.401318f, 0.523467f, -1.008983f,
+        -1.622338f, -0.379714f, 1.307667f, 1.828682f,
+        -1.308731f, 0.043018f, 0.414721f, -0.454392f};
 
     struct Diffuser {
         Ring memory;
@@ -451,13 +462,41 @@ struct Room {
     }
 #endif
 
-    Stereo reflections(int scale) const {
-        const auto tap = [&](float seconds) { return early.read(static_cast<int>(scale * seconds)); };
-        // First arrivals alternate sides. Opposite-wall bounces retain some
-        // of the opposite channel to avoid a hole for hard-panned sources.
-        return {tap(.0043f).l + .51f * tap(.0111f).r - .41f * tap(.0199f).l + .28f * tap(.0287f).r,
-                .93f * tap(.0067f).r + .58f * tap(.0137f).l - .37f * tap(.0227f).r + .25f * tap(.0331f).l};
-    }
+    // Image sources for a 13.6 x 20.7 x 7.3 m stage at unit size.
+    // Keep the seven strongest floor, wall and overhead paths per
+    // source/receiver pair. Each row holds left-to-left, right-to-left,
+    // right-to-right and left-to-right arrivals, in seconds and gain.
+    struct Arrival { float seconds, gain; };
+    static constexpr Arrival rays[][4]{
+        {{0.002766f, 0.15377f}, {0.002889f, 0.03820f}, {0.003072f, 0.15549f}, {0.002454f, 0.04600f}},
+        {{0.014356f, 0.11290f}, {0.015521f, 0.03821f}, {0.016480f, 0.05936f}, {0.013582f, 0.04496f}},
+        {{0.014736f, 0.13214f}, {0.016564f, 0.01571f}, {0.016576f, 0.10965f}, {0.015182f, 0.02938f}},
+        {{0.016020f, 0.07273f}, {0.017245f, 0.02476f}, {0.016743f, 0.12757f}, {0.015527f, 0.02027f}},
+        {{0.017511f, 0.05272f}, {0.023851f, 0.04468f}, {0.018352f, 0.07078f}, {0.024965f, 0.04850f}},
+        {{0.024521f, 0.07768f}, {0.032852f, 0.02986f}, {0.027788f, 0.04437f}, {0.032810f, 0.03060f}},
+        {{0.026990f, 0.04640f}, {0.033562f, 0.01963f}, {0.027862f, 0.06845f}, {0.034108f, 0.02022f}},
+    };
+    struct Pickup {
+        int size = 0;
+        int delay[std::size(rays)][4]{};
+
+        Stereo read(const Ring& history, int scale) {
+            if (scale != size) {
+                size = scale;
+                for (size_t i = 0; i < std::size(rays); ++i)
+                    for (int j = 0; j < 4; ++j)
+                        delay[i][j] = static_cast<int>(size * rays[i][j].seconds);
+            }
+            Stereo out;
+            for (size_t i = 0; i < std::size(rays); ++i) {
+                out.l += history.read(delay[i][0]).l * rays[i][0].gain
+                       + history.read(delay[i][1]).r * rays[i][1].gain;
+                out.r += history.read(delay[i][2]).r * rays[i][2].gain
+                       + history.read(delay[i][3]).l * rays[i][3].gain;
+            }
+            return out;
+        }
+    } currentPickup, nextPickup;
 
     Stereo tick(Stereo x, float wet, float earlyLevel, float lateLevel) {
         const float hf = brightness.next();
@@ -473,8 +512,8 @@ struct Room {
         pre.push(send);
         const float f = sizeHeads.next();
         const int a = sizeHeads.from, b = sizeHeads.to;
-        Stereo direct = reflections(a);
-        if (a != b) direct = direct + (reflections(b) - direct) * f;
+        Stereo direct = currentPickup.read(early, a);
+        if (a != b) direct = direct + (nextPickup.read(early, b) - direct) * f;
         early.push(v);
         for (int i = 0; i < 4; ++i)
             v = diffusers[i].tick(v, (i % 2) ? -.64f : .69f);
@@ -511,11 +550,10 @@ struct Room {
         if (++write == length) write = 0;
         valid += valid < length;
         const Stereo diffuse = result * (.25f * level);
-        const Stereo early = direct * .245f;
-        const Stereo output = diffuse * lateLevel + early * earlyLevel;
+        const Stereo output = diffuse * lateLevel + direct * earlyLevel;
         // Let empty instances go idle after at least three longest paths
         // below -240 dBFS. A quiet input alone must never truncate a tail.
-        if (x.peak() >= 1.e-12f || diffuse.peak() >= 1.e-12f || early.peak() >= 1.e-12f) quiet = 0;
+        if (x.peak() >= 1.e-12f || diffuse.peak() >= 1.e-12f || direct.peak() >= 1.e-12f) quiet = 0;
         else if (++quiet > 3 * length) reset();
         return output;
     }

@@ -1,0 +1,7 @@
+sound,name,events,adjacent_velocities,minimum_change_LU,drops
+13,Distant Signal,11176,11088,0.0718,0
+15,Vaulted Stone,11176,11088,0.0361,0
+17,Alarm Buoys,11176,11088,0.0332,0
+18,High Pass,11176,11088,0.0592,0
+35,Pressure Lock,11176,11088,0.025,0
+42,Stone Organ,11176,11088,0.0117,0

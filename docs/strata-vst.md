@@ -6,6 +6,8 @@ Strata is a stereo software instrument. Insert it on a MIDI or instrument track,
 
 ## Install a packaged build
 
+Print approved cues before replacing a previous version. All 108 controls have the same IDs as in 0.3.0, but the sound has changed. The 0.4.0 Linux test package uses the host parameter editor. The graphical editor and its patch import and export buttons described below require a build with VSTGUI enabled. See the [0.4.0 test scope](strata-0.4.md).
+
 Close the DAW, extract the archive and copy the **whole Strata.vst3 directory** for your operating system. Keep the nested Contents folder and all its files together. The two platform folders are alternatives.
 
 | Platform | Bundle in archive | Standard destination |
@@ -13,9 +15,21 @@ Close the DAW, extract the archive and copy the **whole Strata.vst3 directory** 
 | Windows x86-64 | `Windows/Strata.vst3` | `C:\Program Files\Common Files\VST3\Strata.vst3` |
 | Linux x86-64 | `Linux/Strata.vst3` | `~/.vst3/Strata.vst3` |
 
-Reopen the host and rescan its plug-ins. In Cubase, add an instrument track, search for **Strata**, enable monitoring and open the instrument editor. Try **Glass Meridian** with CC1 and CC11. The Windows binary is unsigned and has been tested in Wine. Native Cubase compatibility is unverified. On Linux the graphical build needs X11 or a compatible XWayland host. The archive has no macOS binary.
+Reopen the host and rescan its plug-ins. In Cubase, add an instrument track, search for **Strata**, enable monitoring and open the instrument editor. Try **Glass Meridian** with CC1 and CC11. The earlier Windows build was unsigned and tested in Wine. The 0.4.0 package contains only the Linux build. Native Cubase compatibility is unverified. On Linux the graphical build needs X11 or a compatible XWayland host. The archive has no macOS binary.
 
-## Working in a session
+## Load the scoring presets
+
+In a host that imports VST3 presets, use its **Load Preset** command and choose a file from [VST3-Scoring](../artifacts/strata/VST3-Scoring). Try **Close Felt** at A3 and move the pedal slowly. The six files contain all 108 settings and work without the graphical editor. They load as edits to slot 1, so the factory selector may still say Glass Meridian. Changing programs replaces these edits. Save the project before moving on. Use the [.strata files](../artifacts/strata/Scoring) with Studio or the graphical editor.
+
+The SDK host test compares each imported preset with the audio from the corresponding text patch. To regenerate the six files on Linux after building the test target, use an empty output folder. This command writes the six named files and replaces any existing copies in that folder.
+
+```sh
+mkdir -p build/vst/presets
+build/vst/bin/strata_vst_tests "$PWD/build/vst/VST3/Release/Strata.vst3" \
+  artifacts/strata/Scoring build/vst/presets
+```
+
+## Working in a session with the graphical editor
 
 1. Pick a role on the left. Click any of the six patches in that role. **Audition** plays the suggested root for 1.8 seconds and extends tempo-synced lifts through the rise. Click again to end a held preview. This uses the track's actual output, so avoid auditioning during a print. A sleeping or disabled track may need monitoring enabled.
 2. Ride **Dynamics** for intensity and **Expression** for independent level. Shape the dry instruments on **Body**, **Ensemble** and **Kinetic**. Turn up a silent layer and play a new note to trigger it.
@@ -74,7 +88,7 @@ cmake --build build/win --parallel 2 --target strata_bounce strata_vst_tests val
 
 # In a Wine environment with the normal Z drive mapping
 plugin="Z:$PWD/build/win/VST3/Release/Strata.vst3"
-wine build/win/bin/moduleinfotool.exe -create -version 0.3.0 -path "$plugin" \
+wine build/win/bin/moduleinfotool.exe -create -version 0.4.0 -path "$plugin" \
   -output "$plugin/Contents/Resources/moduleinfo.json"
 wine build/win/bin/strata_vst_tests.exe "$plugin"
 wine build/win/bin/validator.exe -e "$plugin"
@@ -92,10 +106,10 @@ The host test loads the exported plug-in through the SDK, sends MIDI, automation
 build/vst/bin/Release/validator -e "$PWD/build/vst/VST3/Release/Strata.vst3"
 ```
 
-The validator logs setup errors for intentionally unsupported rates, including 22.05 and 384 kHz and three synthetic rates outside the supported range. Inspect the final test counts as well as the per-rate messages. The graphical editor was separately exercised in Steinberg EditorHost under Xvfb, including factory selection, a modulation menu, knob dragging and A/B comparison. Native file dialogs and hardware MIDI devices require testing on the intended workstation.
+The validator logs setup errors for intentionally unsupported rates, including 22.05 and 384 kHz and three synthetic rates outside the supported range. Inspect the final test counts as well as the per-rate messages. In an earlier version the graphical editor was separately exercised in Steinberg EditorHost under Xvfb, including factory selection, a modulation menu, knob dragging and A/B comparison. Native file dialogs and hardware MIDI devices require testing on the intended workstation.
 
 
-The [independent host test](../tests/strata_host.py) uses Pedalboard 0.9.26 and NumPy. It renders all factory programs and compares saved sessions across block sizes at five sample rates. The tested Pedalboard host forwarded mapped controller events at block starts. In the comparison, CCs sit on boundaries shared by both buffer sizes. The SDK host test separately exercises parameter offsets inside a block.
+The [independent host test](../tests/strata_host.py) uses Pedalboard 0.9.26 and NumPy. It renders all factory programs, compares the six saved scoring presets against direct edits, and checks sessions across block sizes at five sample rates. The tested Pedalboard host forwarded mapped controller events at block starts. In the comparison, CCs sit on boundaries shared by both buffer sizes. The SDK host test separately exercises parameter offsets inside a block.
 
 ```bash
 cmake --build build/vst --target strata_catalog

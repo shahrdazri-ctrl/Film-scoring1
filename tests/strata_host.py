@@ -16,7 +16,8 @@ def main():
     parser.add_argument("catalog", type=Path, help="path to the strata_catalog executable")
     args = parser.parse_args()
     path = str(args.bundle.resolve())
-    bank = json.loads(subprocess.check_output([args.catalog.resolve()]))["presets"]
+    catalog = json.loads(subprocess.check_output([args.catalog.resolve()]))
+    bank = catalog["presets"]
     inst = load_plugin(path)
     assert inst.is_instrument
     assert [p["name"] for p in bank] == inst.parameters["strata"].valid_values
@@ -51,6 +52,24 @@ def main():
         performances.add(sha256(pcm.tobytes()).digest())
     assert len(performances) == 48
     print("All 48 factory programs produced distinct, bounded stereo output.")
+    # Exercise the actual files a composer would load in a host without
+    # VSTGUI. Compare sound to the same values applied as parameter edits.
+    folder = Path(__file__).resolve().parents[1] / "artifacts" / "strata"
+    patches = sorted((folder / "Scoring").glob("*.strata"))
+    assert len(patches) == 6
+    for patch in patches:
+        source = dict(row.split("=", 1) for row in patch.read_text().splitlines()[1:])
+        direct = load_plugin(path)
+        controls = {v.name: v for v in direct.parameters.values()}
+        for param in catalog["params"]:
+            controls[f"{param['group']} / {param['name']}"].raw_value = float(source[param["key"]])
+        preset = load_plugin(path)
+        preset.load_preset(str(folder / "VST3-Scoring" / (patch.stem + ".vstpreset")))
+        np.testing.assert_array_equal(render(preset, 54, controllers=False),
+                                      render(direct, 54, controllers=False), err_msg=patch.stem)
+        assert preset.preset_data == direct.preset_data, patch.stem
+    print("All six scoring presets matched direct edits in audio and saved state.")
+
     for rate in [32000, 44100, 48000, 96000, 192000]:
         inst.strata = "Lantern Wake"
         inst.play_dynamics = 67

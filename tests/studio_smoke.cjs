@@ -18,6 +18,50 @@ const server = http.createServer((req, res) => {
     res.end(html);
 });
 
+// Optional extended check. Use Studio's actual audition gestures and recorder,
+// including the six patches imported from disk. Inspect both channels after
+// encoding, so a successful meter update alone cannot pass the test.
+async function recordBank(page) {
+    const folder = path.resolve(__dirname, '../artifacts/strata/Scoring');
+    const files = fs.readdirSync(folder).filter(name => name.endsWith('.strata')).sort();
+    const programs = await page.locator('.row b').allTextContents();
+    assert.equal(programs.length, 48);
+    assert.equal(files.length, 6);
+    const names = [...programs, ...files.map(file => path.basename(file, '.strata'))];
+    assert.equal(new Set(names).size, names.length);
+    for (const [i, name] of names.entries()) {
+        if (i < programs.length) {
+            await page.locator('.row').nth(i).locator('button').first().click();
+        } else {
+            await page.locator('#file').setInputFiles(path.join(folder, name + '.strata'));
+        }
+        await page.waitForFunction(expected => document.querySelector('#name').textContent === expected, name);
+        await page.click('#panic');
+        await page.evaluate(() => beginCapture());
+        await page.click('#audition');
+        await page.waitForFunction(() => !playing && take.events.some(e => e.status === 144), null,
+                                   { timeout: 30000 });
+        await page.click('#record');
+        await page.waitForFunction(() => take.wav && !capturing);
+        const info = await page.evaluate(async () => {
+            const audio = await context.decodeAudioData(await take.wav.arrayBuffer());
+            const peaks = [];
+            for (let channel = 0; channel < audio.numberOfChannels; ++channel) {
+                let peak = 0;
+                for (const value of audio.getChannelData(channel)) peak = Math.max(peak, Math.abs(value));
+                peaks.push(peak);
+            }
+            return { name: take.name, frames: audio.length, peaks };
+        });
+        assert.equal(info.name, name);
+        assert.equal(info.peaks.length, 2);
+        assert.ok(info.frames > 48000 && info.peaks.every(v => v > .001 && v < 1), JSON.stringify(info));
+        console.log('Studio audition', JSON.stringify(info));
+        await page.click('#close');
+    }
+    await page.reload();
+}
+
 async function test() {
     const browser = await chromium.launch({
         executablePath: process.env.CHROMIUM || undefined,
@@ -41,6 +85,7 @@ async function test() {
             await event.saveAs(path.join(dir, file));
         };
         await page.goto('http://127.0.0.1:' + server.address().port + '/');
+        if (process.argv.includes('--bank')) await recordBank(page);
         assert.equal(await page.locator('.row').count(), 48);
         assert.equal(await page.locator('.dial').count(), 7);
         assert.ok(await page.evaluate(() => {

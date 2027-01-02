@@ -132,6 +132,7 @@ void PluckedStringVoice::prepare(double sampleRate) {
     excNoiseSamples_ = 0;
     excTotalSamples_ = 0;
     cleanProbe_ = false;
+    displacement_ = false;
     probeFrequencyHz_ = 1000.0;
     probeDriveAmp_ = 0.0;
     probePhase_ = 0.0;
@@ -147,60 +148,36 @@ void PluckedStringVoice::calibrateLoop(double f0, double dampingCoeff, double t6
 
     using cd = std::complex<double>;
     const cd z(std::cos(w), -std::sin(w)); // e^{-jw}
-    const cd loopFilter = d + (1.0 - d) * 0.5 * (1.0 + z);
-
-    // First-order all-pass fractional delay H(z) = (a + z^-1) / (1 + a z^-1)
-    // with a = (1-frac)/(1+frac): unity magnitude at every frequency, so the
-    // loop does not lose extra gain to linear interpolation at high pitches.
-    // Mirror the render-path shortcuts exactly: frac <= 0.0001 is a pure
-    // integer read, frac >= 0.999999 is one extra integer sample, and all
-    // other fractions use the first-order all-pass.
-    auto allpassResponse = [&](double frac) {
-        if (frac <= 0.0001) {
-            return cd(1.0, 0.0);
-        }
-        if (frac >= 0.999999) {
-            return z;
-        }
-        const double a = (1.0 - frac) / (1.0 + frac);
-        return (a + z) / (1.0 + a * z);
-    };
-
-    // Find q in [max(1, P-2), P] so the total loop phase equals -w*P (mod 2π).
-    // The bracket spans less than one period, so the root nearest a full period
-    // is unique and gives the fundamental loop frequency.
-    auto phaseError = [&](double q) {
-        const double i0 = std::floor(q);
-        const double frac = q - i0;
-        const cd interp = allpassResponse(frac);
-        const double phi = w * period - w * i0 + std::arg(interp) + std::arg(loopFilter);
-        return phi;
-    };
-
-    double lo = std::max(1.0, period - 2.0);
-    double hi = std::max(lo + 1.0e-6, period);
-    double elo = phaseError(lo);
-    double ehi = phaseError(hi);
-    // phaseError decreases with q. Wrapped roots near 0 are the ones we want.
-    for (int iter = 0; iter < 52; ++iter) {
-        const double mid = 0.5 * (lo + hi);
-        double emid = phaseError(mid);
-        if ((elo > 0.0 && emid > 0.0) || (elo <= 0.0 && emid <= 0.0)) {
-            lo = mid;
-            elo = emid;
-        } else {
-            hi = mid;
-            ehi = emid;
-        }
+    cd loopFilter = d + (1.0 - d) * 0.5 * (1.0 + z);
+    if (displacement_) {
+        // A stiff wire returns short waves earlier than the fundamental.
+        // Match the first-order allpass's small-frequency phase curvature
+        // to f_n/f_1 = n (1 + B(n^2 - 1)/2). For DC delay D this gives
+        // D^3 - D = 6 B period / w^2. Re-tune the full loop below.
+        const double b = clampd(.000059 * std::sqrt(f0 / 260.), .000024, .00021);
+        const double target = 6. * b * period / (w*w);
+        double delay = 1. + std::cbrt(target);
+        for (int i = 0; i < 5; ++i)
+            delay -= (delay*delay*delay - delay - target) / (3.*delay*delay - 1.);
+        dispersion_ = static_cast<float>((1. - delay) / (1. + delay));
+        const double a = dispersion_;
+        loopFilter = ((1. - d) / (1. - d*z)) * ((a + z) / (1. + a*z));
     }
-    (void)ehi;
-    double q = 0.5 * (lo + hi);
-    q = std::min(q, static_cast<double>(bufferSize_ - 4));
-    q = std::max(q, 1.0);
 
-    const double i0 = std::floor(q);
-    const double frac = q - i0;
-    const double a = (frac > 0.0001 && frac < 0.999999) ? (1.0 - frac) / (1.0 + frac) : 0.0;
+    // Solve the phase condition directly. After the damping filter's
+    // phase delay, the remaining fractional phase is 2 atan(f tan(w/2))
+    // for an allpass with coefficient (1-f)/(1+f). Inverting it avoids
+    // dozens of complex divisions for each sample-rate or pitch update.
+    const double total = clampd(period + std::arg(loopFilter)/w, 1., bufferSize_ - 4.);
+    // A fractional delay just above zero puts the allpass pole near
+    // -1. A moving read head can then leave a long Nyquist whistle.
+    // Borrow one whole sample around the boundary so the allpass always
+    // has room to settle. Stay below its pi-radian phase limit at the top.
+    const double margin = displacement_ ? std::min(.39, .43 * period - 1.) : 0.;
+    const double i0 = std::max(1., std::floor(total - margin));
+    const double frac = std::tan(.5*w*(total-i0)) / std::tan(.5*w);
+    const double q = i0 + frac;
+    const double a = (1. - frac) / (1. + frac);
     const double magProduct = std::max(1.0e-3, std::abs(loopFilter)); // all-pass magnitude is 1
     const double targetGain = std::pow(10.0, -3.0 / (f0 * t60Target));
     loopGain_ = static_cast<float>(std::min(0.99995, targetGain / magProduct));
@@ -211,6 +188,21 @@ void PluckedStringVoice::calibrateLoop(double f0, double dampingCoeff, double t6
 }
 
 double PluckedStringVoice::dampingForLoop(double f0, double dampingParam, double t60Target) const {
+    if (displacement_) {
+        // One physical loss curve at every render rate. A pole b has
+        // |H|^-2 = 1 + 4 b sin²(w/2) / (1-b)². Scale that coefficient
+        // with rate² so that the loss at a given frequency stays put.
+        const double d = dampingParam, d2 = d*d;
+        const double rate = sampleRate_ / 48000.;
+        const double strength = .024 + .255*d2 + .82*d2*d2*d2;
+        const double loss = strength * std::sqrt(210. / f0) * rate * rate;
+        const double gain = std::pow(10., -3. / (f0 * t60Target));
+        const double w = kPi * f0 / sampleRate_;
+        // Keep the fundamental attainable without amplifying DC.
+        const double limit = std::max(0., (.9999 / (gain*gain) - 1.) / (4.*std::sin(w)*std::sin(w)));
+        const double root = std::sqrt(1. + 4. * std::min(loss, limit));
+        return (root - 1.) / (root + 1.);
+    }
     // The loop filter is d*raw + (1-d)*average(raw[n], raw[n-1]); its loss at
     // the fundamental falls as d approaches 1. Scale the averaging weight down
     // for high notes so a short high-string period does not lose the
@@ -223,26 +215,61 @@ double PluckedStringVoice::dampingForLoop(double f0, double dampingParam, double
     // designed (the old high-register failure). Reduce the averaging weight
     // just enough when a short high-pitch period needs it.
     const double targetGain = std::pow(10.0, -3.0 / (f0 * t60Target));
-    auto filterMag = [w](double mix) {
-        const double d = 1.0 - mix;
-        const double c = std::cos(0.5 * w);
-        return std::sqrt(d * d + (1.0 - d * d) * c * c);
-    };
-    const double neededFilterMag = targetGain / 0.9995; // keep loopGain <= 0.9995
-    if (filterMag(avgWeight) < neededFilterMag) {
-        double lo = 0.0;
-        double hi = avgWeight;
-        for (int iter = 0; iter < 40; ++iter) {
-            const double mid = 0.5 * (lo + hi);
-            if (filterMag(mid) >= neededFilterMag) {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        avgWeight = lo;
-    }
+    // |(1-m)+m z^-1|^2 = 1 - 4m(1-m) sin^2(w/2), 0 <= m <= .25.
+    const double required = std::min(1., targetGain / .9995);
+    const double sinHalf = std::sin(.5*w);
+    const double discriminant = 1. - (1. - required*required) / (sinHalf*sinHalf);
+    if (discriminant > 0.)
+        avgWeight = std::min(avgWeight, 1. - std::sqrt(discriminant));
     return 1.0 - avgWeight;
+}
+
+// The bridge cannot radiate an alternating-sample vibration. Roll off
+// the last octave at the pickup, outside the pitch-defining feedback
+// path. Symmetric FIR with response 1 - sin^6(omega/2) and unity DC.
+float PluckedStringVoice::bridgeForce(float current) {
+    if (!displacement_) return current;
+    const auto& h = bridge_;
+    const float sample = ((current + h[5]) - 6.f*(h[0] + h[4]) +
+                          15.f*(h[1] + h[3]) + 44.f*h[2]) * (1.f / 64.f);
+    for (int i = 5; i > 0; --i) bridge_[i] = bridge_[i-1];
+    bridge_[0] = current;
+    return sample;
+}
+
+float PluckedStringVoice::filterReturn(float raw, float& history) {
+    if (!displacement_) {
+        const float avg = .5f * (raw + history);
+        history = raw;
+        return dampingCoeff_ * raw + (1.f - dampingCoeff_) * avg;
+    }
+    history = raw + dampingCoeff_ * (history - raw);
+    const float wave = dispersion_ * history + dispersionState_;
+    dispersionState_ = history - dispersion_ * wave;
+    return wave;
+}
+
+void PluckedStringVoice::tuneCross(double hz) {
+    for (size_t i = 0; i < cross_.size(); ++i) {
+        const double k = i + 1.;
+        const double ratio = 1. - .00165 + .00012 * k * k;
+        const double frequency = hz * k * ratio;
+        const double radius = std::exp(-std::log(1000.) * (.91 + .31*i) / (sampleRate_ * t60_));
+        const double omega = kTwoPi * std::min(.45, frequency / sampleRate_);
+        auto& m = cross_[i];
+        m.c = radius * std::cos(omega);
+        m.s = radius * std::sin(omega);
+        m.weight = static_cast<float>(clampd((.45 - frequency/sampleRate_)/.05, 0., 1.));
+    }
+}
+
+float PluckedStringVoice::radiation(float& main, float hp, float amount) {
+    if (!displacement_) return hp * amount;
+    const float polar = cross_[0].tick() + cross_[1].tick() + cross_[2].tick();
+    // Both planes radiate into the plate. The more weakly coupled
+    // string plane outlasts the first, including in a mono fold.
+    main += .29f * polar;
+    return (polar + .11f * hp) * amount;
 }
 
 void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const PluckedStringParams& params,
@@ -250,20 +277,30 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     active_ = true;
     releasing_ = false;
     cleanProbe_ = false;
+    displacement_ = params.displacement;
+    bridge_.fill(0.f);
     ghostFadeRemaining_ = 0;
     ghostFadeTotal_ = 1;
     noteId_ = noteId;
     midi_ = std::clamp(midi, 0, 127);
     ageSamples_ = 0;
     releaseGain_ = 1.0f;
-    BodyResonanceSpec bodySpecs[4];
+    BodyResonanceSpec bodySpecs[8];
     const float bodyMix = std::isfinite(params.bodyMix) ? clampf(params.bodyMix, 0.0f, 1.0f) : 0.17f;
     const float bodyScale = std::isfinite(params.bodyScale) ? clampf(params.bodyScale, 0.25f, 4.0f) : 1.0f;
     for (int i = 0; i < 4; ++i) {
         bodySpecs[i] = kPluckBody[i];
         bodySpecs[i].gain *= bodyScale;
     }
-    body_.configure(bodySpecs, 4, bodyMix);
+    if (displacement_) {
+        // A small set of asymmetric plate and bridge resonances. Keep
+        // these fixed when the player bends or damps a string.
+        bodySpecs[4] = {296., 8.4, .43f * bodyScale};
+        bodySpecs[5] = {739., 11.7, .61f * bodyScale};
+        bodySpecs[6] = {1413., 8.9, .89f * bodyScale};
+        bodySpecs[7] = {2146., 7.3, 1.13f * bodyScale};
+    }
+    body_.configure(bodySpecs, displacement_ ? 8 : 4, bodyMix);
 
     const double sr = sampleRate_;
     const double baseHz = midiToHz(static_cast<double>(midi_));
@@ -295,6 +332,11 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     // Real string tension is slightly higher during the first cycles of a
     // plucked note: start a few cents sharp and settle to exact pitch in 40 ms.
     pitchGlideDrop_ = 0.003 + 0.008 * std::pow(vel, 1.5);
+    if (displacement_) {
+        const double pull = params.touch == PluckTouch::Muted ? 1.51 :
+                            params.touch == PluckTouch::Nail ? .78 : 1.;
+        pitchGlideDrop_ *= pull * clampd(std::sqrt(195. / f0), .43, 1.63);
+    }
     pitchGlideTotal_ = std::max(1, static_cast<int>(std::lround(0.050 * sr)));
     pitchGlideElapsed_ = 0;
     calibrateLoop(f0 * (1.0 + pitchGlideDrop_), d, t60_);
@@ -339,12 +381,88 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     // where the loop is too long to contribute to the first 30 ms.
     contact_ = SplitMix64(mixSeed(0x57495245ULL, static_cast<uint64_t>(midi_)));
     contactBlend_ = static_cast<float>(.86 * clampd((period / sr - .022) / .008, 0., 1.));
+    const bool nail = params.touch == PluckTouch::Nail;
+    const bool muted = params.touch == PluckTouch::Muted;
+    if (displacement_) {
+        // A string drawn aside at p has two straight segments. The odd
+        // continuation of that shape drives the travelling loop. A finite
+        // finger pad rounds the corner. A smaller force pulse adds the
+        // sharper edge of a nail without overwhelming the first harmonic.
+        const double force = clampd(.36 * vel + .20 * (1. - dampingParam_) +
+                                     .22 * pickWidthTone * toneScale, .1, 1.);
+        const double height = out * (.229 + .038 * force);
+        const double pad = muted ? 3.1 : nail ? 1.32 : 2.13;
+        const double width = std::min(.75 * pos, std::max(1. / period, pickWidth * pad));
+        auto shape = [&](double t) {
+            t -= std::floor(t);
+            const double x = t <= .5 ? 2. * t : 2. * (1. - t);
+            const double d = x - pos;
+            const double corner = std::abs(d) < width ?
+                .5 * (width + d*d/width) : std::abs(d);
+            const double y = 1. + .5 * ((1.-2.*pos)*d - corner) / (pos*(1.-pos));
+            // Bridge force follows the slope at the termination. Mixing
+            // slope with displacement makes a nail speak more sharply.
+            const double slope = .5 - pos - .5 * clampd(d / width, -1., 1.);
+            const double edge = (.10 + 1.37*force*force) * (1. - .58*dampingParam_) *
+                                (muted ? .57 : nail ? .99 : .70);
+            return (t <= .5 ? y : -y) + edge * slope;
+        };
+        const double increment = (1. + pitchGlideDrop_) / period;
+        // Start with zero bridge excursion. Fill just the occupied history
+        // plus the allpass predecessor, inside the already prepared ring.
+        for (int i=0; i<=delayInt_; ++i)
+            buffer_[(i-1-delayInt_)&bufferMask_] = static_cast<float>(
+                height * shape((i-1+delayFrac_)*increment));
+        prevApY_ = prevRaw_ = static_cast<float>(height * shape(-increment));
+        dispersionState_ = prevRaw_ * (1.f - dispersion_);
+        // The wire springs clear at a finite velocity. More of that
+        // impulse survives a hard nail than the yielding pad of a finger.
+        excGain_ *= static_cast<float>((.074 + .23*force*force) * (muted ? .61 : nail ? 1.24 : 1.));
+        for (size_t i=0; i<cross_.size(); ++i) {
+            auto& m = cross_[i];
+            const double k = i+1.;
+            m.x = .26 * height * std::sin(kPi*k*pos) / (k*k*std::sin(kPi*pos));
+            m.y = 0;
+        }
+        tuneCross(f0);
+    }
+
     // Direct pick/finger transient, before the first loop period arrives.
     pickNoiseActive_ = true;
     pickEnv_ = 1.0f;
     const double transient = params.pickTransient >= 0 ? clampd(params.pickTransient, 0., 1.) : noiseMix;
     pickGain_ = static_cast<float>(out * (0.07 + 0.17 * vel) *
                                    (0.65 + 0.35 * (1.0 - dampingParam_)) * transient);
+    contactWaves_.stop();
+    releaseState_ = muteDrive_ = 0;
+    if (displacement_) {
+        const double bite = nail ? 1. : muted ? .21 : .45;
+        const double wound = clampd((65. - midi_) / 31., 0., 1.);
+        const double drive = out * transient * (.61 + .63 * vel);
+        pickGain_ *= static_cast<float>((.45 + .66 * bite) * std::sqrt(sr / 48000.));
+        // The wire slips along the pad and finally clears the nail.
+        // The short, local string segment up to the player's hand moves
+        // with the pick position. The bridge and air modes do not.
+        const double segment = clampd(f0 / pos, 430., 3810.);
+        const float edge = static_cast<float>(bite * (.64 + .96 * vel));
+        const BodyResonanceSpec slip[]{
+            {186., 13., 1.07f}, {357., 18., 1.32f}, {694., 14., 1.28f},
+            {segment, 20., 1.12f}, {1.97 * segment, 15., 1.08f * edge},
+            {1725., 7., 1.35f}, {2870., 11., 1.24f * edge}, {4580., 8., 1.11f * edge}};
+        const auto seed = mixSeed(params.strikeSeed ? params.strikeSeed : noteId, midi_ + 0x7193);
+        const double tip = muted ? .00088 : nail ? .00049 : .00095;
+        const double width = tip * (1.26 - .55 * vel);
+        const double slipTime = .007 + .005 * wound + (muted ? .005 : 0.);
+        // A yielding pad transfers less coherent force than a nail.
+        // Keep its moving fibres audible without piling up simultaneous
+        // pressure impulses on the first millisecond of a wide chord.
+        const double pressure = drive * (muted ? 1.24 : nail ? 1.36 : .75);
+        const double brush = drive * (1.78 + 1.2 * wound) * (muted ? .94 : 1.);
+        contactWaves_.strike(sr, slip, .13, width, slipTime, pressure, brush, seed);
+        muteDrive_ = static_cast<float>(drive * (muted ? .46 : .31));
+        muteSeed_ = mixSeed(seed, 0x778a);
+        releaseRate_ = static_cast<float>(1. - std::exp(-kTwoPi * (520. + .64 * f0) / sr));
+    }
     pickDecay_ = static_cast<float>(std::exp(-1.0 / ((0.0028 + 0.0010 * vel) * sr)));
     pickLp1_ = pickLp2_ = 0.0f;
     const double pickHighHz =
@@ -352,7 +470,16 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     const double pickLowHz = 450.0 + 700.0 * vel;
     pickA1_ = static_cast<float>(1.0 - std::exp(-kTwoPi * pickHighHz / sr));
     pickA2_ = static_cast<float>(1.0 - std::exp(-kTwoPi * pickLowHz / sr));
-    pickAttackTotal_ = std::max(1, static_cast<int>(std::lround(0.00035 * sr)));
+    double contactSeconds = .00035;
+    if (displacement_) {
+        // The pad rolls clear over a finite distance. Allow part of
+        // the travel time from the pick to the bridge for the string to
+        // open up. A rigid nail frees the string almost immediately.
+        const double travel = .5 * pos / f0;
+        contactSeconds = (.00154 - .00057 * vel) * (nail ? .55 : muted ? 3.88 : 2.87)
+                       + travel * (nail ? 0. : muted ? 1.35 : .61);
+    }
+    pickAttackTotal_ = std::max(1, static_cast<int>(std::lround(contactSeconds * sr)));
     pickAttackRemaining_ = pickAttackTotal_;
 
     const double spread = clampd(static_cast<double>(params.stereoSpread), 0.0, 1.0);
@@ -361,7 +488,7 @@ void PluckedStringVoice::start(uint64_t noteId, int midi, float velocity, const 
     const double angle = (pan + 1.0) * kPi * 0.25;
     panL_ = static_cast<float>(std::cos(angle));
     panR_ = static_cast<float>(std::sin(angle));
-    radSideGain_ = static_cast<float>(1.60 * spread);
+    radSideGain_ = static_cast<float>((displacement_ ? 1.12 : 1.60) * spread);
     radHpCoeff_ = static_cast<float>(1.0 - std::exp(-kTwoPi * 280.0 / sr));
     radHpState_ = 0.0f;
 
@@ -407,6 +534,7 @@ void PluckedStringVoice::startCleanPathProbe(double frequencyHz, double targetAm
     bufferSize_ = activeSize;
     bufferMask_ = activeSize - 1;
 
+    displacement_ = false;
     const double d = dampingForLoop(f0, static_cast<double>(params.damping), t60_);
     baseDampingCoeff_ = d;
     calibrateLoop(f0, d, t60_);
@@ -442,7 +570,18 @@ void PluckedStringVoice::startCleanPathProbe(double frequencyHz, double targetAm
 }
 
 void PluckedStringVoice::release() {
-    if (active_ && ghostFadeRemaining_ == 0) {
+    if (active_ && ghostFadeRemaining_ == 0 && !releasing_) {
+        // The returning pad absorbs short waves first. The contact it
+        // radiates falls with the string energy remaining at key-up.
+        if (displacement_ && muteDrive_ > 0 && !contactWaves_.active()) {
+            const BodyResonanceSpec stop[]{
+                {197., 10., .92f}, {344., 12., 1.24f}, {628., 9., 1.08f}, {907., 10., 1.26f},
+                {1261., 9., 1.08f}, {1878., 8., .81f}, {2680., 9., .54f}, {3564., 9., .48f}};
+            const double separation = clampd((ageSamples_ / sampleRate_ - .13) / .055, 0., 1.);
+            const double pressure = muteDrive_ * levelEstimate_ * separation;
+            contactWaves_.strike(sampleRate_, stop, .09, .00163, .0073,
+                                 pressure, pressure * .84, muteSeed_);
+        }
         releasing_ = true;
     }
 }
@@ -487,6 +626,7 @@ void PluckedStringVoice::setPitchRatio(double pitchRatio) {
     pitchGlideDrop_ = 0.0;
     pitchGlideElapsed_ = pitchGlideTotal_ = 1;
     calibrateLoop(f0, d, t60_);
+    if (displacement_) tuneCross(f0);
     dampingCoeff_ = static_cast<float>(d);
     pitchRatio_ = applied;
     targetPitchRatio_ = applied;
@@ -563,16 +703,15 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
     // ghost fade/release): one tight pass with the loop and body state in
     // locals. The arithmetic matches the general path below, so the output
     // stays bit-identical.
-    if (pitchGlideElapsed_ >= pitchGlideTotal_ && excPos_ >= excTotalSamples_ && !pickNoiseActive_ &&
-        ghostFadeRemaining_ == 0 && !releasing_) {
-        BodyResonator::State bodyState = body_.captureState();
+    if (!contactWaves_.active() && pitchGlideElapsed_ >= pitchGlideTotal_ && excPos_ >= excTotalSamples_ &&
+        !pickNoiseActive_ && ghostFadeRemaining_ == 0 && !releasing_) {
+        Plate::State bodyState = body_.captureState();
         float* const ring = buffer_.data();
         const int mask = bufferMask_;
         const int delayInt = delayInt_;
         const float delayFrac = delayFrac_;
         const float allpassCoeff = allpassCoeff_;
         const float loopGain = loopGain_;
-        const float dampingCoeff = dampingCoeff_;
         const float panL = panL_;
         const float panR = panR_;
         const float radSideGain = radSideGain_;
@@ -586,9 +725,9 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         uint64_t age = ageSamples_;
         int writePos = writePos_;
         auto emit = [&](int i, float raw) -> bool {
-            const float dry = BodyResonator::processWith(bodyState, raw);
+            float dry = Plate::processWith(bodyState, bridgeForce(raw));
             radHp += radHpCoeff * (dry - radHp);
-            const float side = (dry - radHp) * radSideGain * releaseGain;
+            const float side = radiation(dry, dry - radHp, radSideGain) * releaseGain;
             const float sample = dry * releaseGain;
             if (!std::isfinite(sample) || !std::isfinite(side)) {
                 prevApY_ = prevApY;
@@ -621,21 +760,17 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         if (delayFrac <= 0.0001f) {
             for (int i = 0; i < frames; ++i) {
                 const float raw = ring[(writePos - delayInt) & mask];
-                const float avg = 0.5f * (raw + prevRaw);
-                const float loopFiltered = dampingCoeff * raw + (1.0f - dampingCoeff) * avg;
-                prevRaw = raw;
+                const float loopFiltered = filterReturn(raw, prevRaw);
                 ring[writePos] = loopGain * loopFiltered + 0.0f;
                 writePos = (writePos + 1) & mask;
                 if (!emit(i, raw)) {
                     return;
                 }
             }
-        } else if (delayFrac >= 0.999999f) {
+        } else if (delayFrac >= 0.999999f && !displacement_) {
             for (int i = 0; i < frames; ++i) {
                 const float raw = ring[(writePos - delayInt - 1) & mask];
-                const float avg = 0.5f * (raw + prevRaw);
-                const float loopFiltered = dampingCoeff * raw + (1.0f - dampingCoeff) * avg;
-                prevRaw = raw;
+                const float loopFiltered = filterReturn(raw, prevRaw);
                 ring[writePos] = loopGain * loopFiltered + 0.0f;
                 writePos = (writePos + 1) & mask;
                 if (!emit(i, raw)) {
@@ -650,9 +785,7 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
                 const float raw1 = ring[idxB];
                 const float raw = allpassCoeff * raw0 + raw1 - allpassCoeff * prevApY;
                 prevApY = raw;
-                const float avg = 0.5f * (raw + prevRaw);
-                const float loopFiltered = dampingCoeff * raw + (1.0f - dampingCoeff) * avg;
-                prevRaw = raw;
+                const float loopFiltered = filterReturn(raw, prevRaw);
                 ring[writePos] = loopGain * loopFiltered + 0.0f;
                 writePos = (writePos + 1) & mask;
                 if (!emit(i, raw)) {
@@ -695,17 +828,14 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         float raw;
         if (delayFrac_ <= 0.0001f) {
             raw = raw0;
-        } else if (delayFrac_ >= 0.999999f) {
+        } else if (delayFrac_ >= 0.999999f && !displacement_) {
             raw = raw1;
         } else {
             raw = allpassCoeff_ * raw0 + raw1 - allpassCoeff_ * prevApY_;
             prevApY_ = raw;
         }
 
-        // Loop damping filter: d*raw + (1-d)*average(raw[n], raw[n-1]).
-        const float avg = 0.5f * (raw + prevRaw_);
-        const float loopFiltered = dampingCoeff_ * raw + (1.0f - dampingCoeff_) * avg;
-        prevRaw_ = raw;
+        const float loopFiltered = filterReturn(raw, prevRaw_);
 
         float excitation = 0.0f;
         if (excPos_ < excTotalSamples_) {
@@ -755,7 +885,11 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
         buffer_[static_cast<size_t>(writePos_)] = loopGain_ * loopFiltered + excitation;
         writePos_ = (writePos_ + 1) & bufferMask_;
 
-        float sample = raw;
+        float sample = bridgeForce(raw);
+        if (displacement_ && ageSamples_ < static_cast<uint64_t>(pickAttackTotal_)) {
+            const float t = static_cast<float>(ageSamples_) / pickAttackTotal_;
+            sample *= t*t*(3.f-2.f*t);
+        }
         if (pickNoiseActive_) {
             float white = rng_.bipolar();
             if (contactBlend_ > 0.f)
@@ -775,9 +909,17 @@ void PluckedStringVoice::addSamples(float* left, float* right, int frames) {
                 pickNoiseActive_ = false;
             }
         }
-        const float drySample = body_.process(sample);
+        if (displacement_) {
+            if (releasing_) {
+                releaseState_ += releaseRate_ * (sample - releaseState_);
+                const float open = releaseGain_ * releaseGain_;
+                sample = releaseState_ + open * (sample - releaseState_);
+            }
+            sample += contactWaves_.tick();
+        }
+        float drySample = body_.process(sample);
         radHpState_ += radHpCoeff_ * (drySample - radHpState_);
-        float sideOut = (drySample - radHpState_) * radSideGain_ * releaseGain_;
+        float sideOut = radiation(drySample, drySample - radHpState_, radSideGain_) * releaseGain_;
         sample = drySample * releaseGain_;
 
         bool ghostDone = false;

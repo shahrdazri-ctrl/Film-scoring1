@@ -137,6 +137,88 @@ void rhythm() {
     check(rms(down.l, 60000, 12000) < 1.e-6, "held impact decays completely");
 }
 
+void tempoChange() {
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        Kinetic synth;
+        synth.prepare(rate);
+        Performance p;
+        p.air = p.motion = 0.f;
+        p.bpm = 120.f;
+        KineticParams k;
+        k.unison = k.sub = k.attack = 0.f;
+        k.sweep = 1.f;
+        k.length = .5f;
+        synth.noteOn(5, 440.f, .83f);
+        // One beat at 120 and three beats at 180. The four-beat rise
+        // must land 1.5 seconds after key-down even as the tempo changes.
+        render(synth, rate / 2, p, k);
+        p.bpm = 180.f;
+        const Audio a = render(synth, rate * 5 / 4, p, k);
+        auto target = [&](int offset) { return magnitude(a.l, offset, rate / 10, 44); };
+        const double after = target(rate);
+        check(after > .06 && target(rate / 2) < .1 * after, "lift follows new tempo");
+        check(target(9 * rate / 10) > .82 * after, "pitch settles into the destination beat");
+    }
+}
+
+void lowReed() {
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        Kinetic synth;
+        synth.prepare(rate);
+        Performance p;
+        p.motion = p.air = 0.f;
+        p.timbre = .51f;
+        p.dynamics = .66f;
+        KineticParams k;
+        k.sub = .5f;
+        k.edge = .81f;
+        k.resonance = .71f;
+        k.unison = 0.f;
+        synth.noteOn(1, 80.f, .73f);
+        const Audio a = render(synth, rate, p, k);
+        const int n = rate / 2;
+        const double sub = magnitude(a.l, n, n, 20);
+        const double root = magnitude(a.l, n, n, 40);
+        // Reproduce the reed on smaller speakers, without attenuating the
+        // sub or pushing the entire sound up. Use 400–720 Hz harmonics.
+        double body = 0;
+        for (int i = 5; i <= 9; ++i) {
+            const double overtone = magnitude(a.l, n, n, 40 * i);
+            body += overtone * overtone;
+        }
+        check(sub > .038 && sub < .042 && root > .083 && root < .092, "stable bass and sub");
+        check(std::sqrt(body) > .43 * root && std::sqrt(body) < .56 * root, "low reed presence");
+    }
+}
+
+void repeatedContact() {
+    // With a low, dark voice the inharmonic modes stand clear of the
+    // filter. Measure the second stroke of a held note, not its key-on.
+    for (int rate : {32000, 44100, 48000, 96000, 192000}) {
+        Performance p;
+        p.air = p.motion = 0.f;
+        p.timbre = .25f;
+        p.dynamics = .45f;
+        p.bpm = 120.f;
+        KineticParams k;
+        k.unison = k.sub = k.attack = 0.f;
+        k.edge = .87f;
+        k.resonance = .5f;
+        k.pulse = 1.f;
+        Kinetic synth;
+        synth.prepare(rate);
+        synth.noteOn(3, 74.f, .86f);
+        const Audio a = render(synth, rate / 2, p, k);
+        const int n = rate / 50;
+        const int edge = rate / 4;
+        const double body = magnitude(a.l, edge, n, 38); // 1.9 kHz
+        const double rim = magnitude(a.l, edge, n, 63);  // 3.15 kHz
+        check(body > .0015 && rim > .0025, "gate re-excites both contact bands");
+        check(body > 5. * magnitude(a.l, edge + rate / 10, n, 38),
+              "contact decays while the key is held");
+    }
+}
+
 Audio performance(Kinetic& synth, int block) {
     synth.reset();
     Performance p;
@@ -267,6 +349,9 @@ void extremes() {
 int main() {
     tone();
     rhythm();
+    repeatedContact();
+    lowReed();
+    tempoChange();
     repeatability();
     spectral();
     extremes();

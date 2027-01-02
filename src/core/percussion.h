@@ -2,6 +2,7 @@
 
 #include "core/body_resonator.h"
 #include "core/dsp_util.h"
+#include "core/impact.h"
 #include "core/modal_bank.h"
 #include "core/poly_instrument.h"
 #include "core/sine_table.h"
@@ -66,6 +67,7 @@ public:
 
 private:
     ModalBank bank_{};
+    Impact impact_{};
     BodyResonator body_{};
     double sampleRate_ = 48000.0;
     double pitchRatio_ = 1.0;
@@ -170,6 +172,7 @@ public:
 
 private:
     ModalBank bank_{};
+    Impact impact_{};
     BodyResonator body_{};
     double sampleRate_ = 48000.0;
     double pitchRatio_ = 1.0;

@@ -121,10 +121,40 @@ void freeze() {
         check(shortHold.rms(3 * rate, 4 * rate) > .02,
               "early hold adapts long grains and distant lookback to the available signal");
     }
+    // A long lookback on a short capture used to pin every randomized
+    // read to exactly the same point, making Scatter ineffective.
+    Buffer narrow(3 * rate);
+    narrow.sine(rate, 0, rate, 196.);
+    Buffer wide = narrow;
+    p = {1, 1, 1, 0, 5, 0, 0, true};
+    g.reset();
+    narrow.run(g, p, 0, narrow.size(), 193);
+    p.scatter = 1;
+    g.reset();
+    wide.run(g, p, 0, wide.size(), 193);
+    double diff = 0;
+    for (int i = 2 * rate; i < wide.size(); ++i)
+        diff += std::abs(wide.l[i] - narrow.l[i]);
+    check(diff / rate > .02, "scatter still changes the texture in a short held loop");
     g.reset();
     Buffer blank(4 * rate);
     blank.run(g, p, 0, blank.size(), 64);
     check(blank.rms(0, blank.size()) == 0, "reset invalidates all history");
+}
+
+void spacing() {
+    // A constant isolates the window sum from phase cancellation between
+    // grains. Let the launch clocks run long enough to reveal clustering.
+    constexpr int rate = 32000;
+    Grains g;
+    g.prepare(rate);
+    GrainParams p{1, .34f, .19f, .49f, 2, .49f, 0, false};
+    Buffer a(13 * rate);
+    std::fill(a.l.begin(), a.l.end(), .25f);
+    a.run(g, p, 0, a.size(), 127);
+    const auto [lo, hi] = std::minmax_element(a.l.begin() + 2 * rate, a.l.end());
+    check(*lo > .35f && *hi < .54f, "continuous windows without holes or clustered peaks");
+    check(a.r == std::vector<float>(a.size()), "silent opposite channel");
 }
 
 void stability(int rate) {
@@ -165,6 +195,7 @@ void stability(int rate) {
 int main() {
     transposition();
     freeze();
+    spacing();
     stability(32000);
     stability(48000);
     stability(192000);

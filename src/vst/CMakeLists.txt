@@ -47,10 +47,12 @@ if(STRATA_VST3_HOST_TEST)
   else()
     target_sources(strata_vst_tests PRIVATE "${hosting}/module_linux.cpp")
   endif()
+  target_include_directories(strata_vst_tests PRIVATE "${PROJECT_SOURCE_DIR}/tools")
   target_link_libraries(strata_vst_tests PRIVATE sdk_hosting strata ${CMAKE_DL_LIBS})
   add_dependencies(strata_vst_tests Strata)
   get_target_property(package_path Strata SMTG_PLUGIN_PACKAGE_PATH)
-  add_test(NAME strata_vst_tests COMMAND strata_vst_tests "${package_path}")
+  add_test(NAME strata_vst_tests COMMAND strata_vst_tests "${package_path}"
+           "${PROJECT_SOURCE_DIR}/artifacts/strata/Scoring")
 endif()
 
 # Optional Apple development wrapper. The SDK installs a linked component
