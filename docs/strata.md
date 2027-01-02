@@ -61,7 +61,7 @@ The MIDI file uses 960 ticks per quarter with one tempo. Knob edits are encoded 
 
 ## Working with Between Tides
 
-The original 24-bar cue uses 13 instances and six tempo regions. The [score generator](../examples/between_tides.py) includes pickups, pedal, note overlaps, dynamics rides, stepped tempo, pitch bends and granular edits. The MP3 audition copy has a 4 dB level lift. The 24-bit prints keep the session gain.
+The original 24-bar cue uses 13 instances and six tempo regions. The [score generator](../examples/between_tides.py) includes pickups, pedal, note overlaps, dynamics rides, stepped tempo, pitch bends and granular edits. The 0.4.0 MP3 and 24-bit WAV both keep the session gain.
 
 | Cue marker | Beat | BPM | Listen for |
 | --- | ---: | ---: | --- |

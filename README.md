@@ -4,7 +4,7 @@
 
 Strata 0.4.0 is a playable development build. Six layers share one set of performance controls, a live granular processor and a stereo effects rack. The editor, VST3 and offline MIDI renderer use the same C++ engine and 48 factory sounds. The instrument synthesizes its sources and rooms mathematically. It needs no sample downloads.
 
-[Hear eight before-and-after pairs](artifacts/strata/listen-0.4.mp3) · [Hear the six scoring patches](artifacts/strata/scoring-set.mp3) · [Download patches](artifacts/strata/Scoring) · [Sound audit and tests](docs/strata-0.4.md)
+[Hear eight before-and-after pairs](artifacts/strata/listen-0.4.mp3) · [Hear the six scoring patches](artifacts/strata/scoring-set.mp3) · [Studio patches](artifacts/strata/Scoring) · [VST3 presets](artifacts/strata/VST3-Scoring) · [Sound audit and tests](docs/strata-0.4.md)
 
 **Before upgrading**, print any cues that must sound exactly as approved. Strata keeps the same 48 program slots and 108 patch controls as 0.3.0. The models, rooms and factory settings have changed. The Linux VST3 recalled all saved values in 48 edited test sessions. All 48 rendered differently.
 

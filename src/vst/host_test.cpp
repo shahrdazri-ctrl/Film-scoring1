@@ -1,6 +1,7 @@
 // Load the built VST3 package. No processor or editor implementations are
 // linked into this executable. Compare its output with direct engine calls.
-#include "ids.h"
+#include "session.h"
+#include "strata_bank.h"
 #include "strata/instrument.h"
 
 #include "pluginterfaces/vst/ivstmidicontrollers.h"
@@ -10,8 +11,11 @@
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include "public.sdk/source/vst/hosting/plugprovider.h"
+#include "public.sdk/source/vst/vstpresetfile.h"
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <vector>
 
@@ -29,7 +33,8 @@ void check(bool condition, const char* label) {
 }
 
 template<class Sample>
-void exercise(IComponent& component, IEditController& controller, int rate) {
+void exercise(IComponent& component, IEditController& controller, int rate,
+              const FUID& classId, const char* scoring = nullptr, const char* output = nullptr) {
     FUnknownPtr<IAudioProcessor> processor(&component);
     FUnknownPtr<IMidiMapping> mapping(&controller);
     check(processor && mapping,"audio processor and MIDI mapping");
@@ -223,12 +228,59 @@ void exercise(IComponent& component, IEditController& controller, int rate) {
         check(std::abs(controller.getParamNormalized(id(static_cast<P>(i))) - expected) < 1.e-6,
               "legacy controls and default extension");
     }
+    // A host with a generic editor can load a component preset even when
+    // the plug-in's graphical .strata import button is unavailable.
+    if (scoring) {
+        for (int i = static_cast<int>(strata::factory().size()); i < strata::audit::count; ++i) {
+            const auto sound = strata::audit::sound(i, scoring);
+            Session session;
+            session.patch = sound.patch;
+            MemoryStream state, file;
+            check(session.save(&state), "serialize scoring patch");
+            PresetFile writer(&file);
+            writer.setClassID(classId);
+            check(writer.writeHeader() &&
+                  writer.writeChunk(state.getData(), static_cast<int32>(state.getSize())) &&
+                  writer.writeChunkList(), "write VST3 preset");
+            file.seek(0, IBStream::kIBSeekSet, nullptr);
+            check(PresetFile::loadPreset(&file, classId, &component, &controller), "import VST3 preset");
+            for (int k = 0; k < strata::parameterCount; ++k) {
+                const auto v = controller.getParamNormalized(id(static_cast<P>(k)));
+                check(std::abs(v - sound.patch.values[k]) < 1.e-6, "scoring preset parameters");
+            }
+
+            notes.clear();
+            event(0, 32, .77f);
+            check(processor->setProcessing(true) == kResultOk, "start scoring preset");
+            check(processor->process(data) == kResultOk, "play scoring preset");
+            processor->setProcessing(false);
+            ref.reset();
+            ref.setPatch(sound.patch);
+            ref.sync(context.projectTimeMusic);
+            ref.noteOn(3, 54, .77f, 32);
+            ref.render(l.data(), r.data(), frames);
+            check(*std::max_element(l.begin(), l.end()) > .001f &&
+                  std::equal(l.begin(), l.end(), left.begin()) &&
+                  std::equal(r.begin(), r.end(), right.begin()), "preset audio matches .strata");
+
+            if (output) {
+                const auto path = std::filesystem::path(output) / (sound.name + ".vstpreset");
+                std::ofstream out(path, std::ios::binary);
+                out.write(file.getData(), file.getSize());
+                out.close();
+                check(out.good(), "write preset file");
+            }
+        }
+    }
     component.setActive(false);
 }
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) return 2;
+    if (argc < 2 || argc > 4) {
+        std::fprintf(stderr, "Usage: strata_vst_tests BUNDLE [SCORING_DIR [EXPORT_DIR]]\n");
+        return 2;
+    }
     try {
         std::string reason;
         HostApplication host;
@@ -245,8 +297,10 @@ int main(int argc, char** argv) {
             auto component = provider.getComponentPtr();
             auto controller = provider.getControllerPtr();
             check(component && controller,"component and controller");
-            exercise<float>(*component,*controller,44100);
-            exercise<double>(*component,*controller,96000);
+            const auto classId = FUID::fromTUID(cls.ID().data());
+            exercise<float>(*component, *controller, 44100, classId, argc > 2 ? argv[2] : nullptr,
+                            argc > 3 ? argv[3] : nullptr);
+            exercise<double>(*component, *controller, 96000, classId);
             ran = true;
         }
         check(ran,"found instrument");

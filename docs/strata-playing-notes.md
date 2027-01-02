@@ -96,7 +96,7 @@ The voice model produces sustained vowels. It does not sing lyrics or infer syll
 
 ## Additional scoring patches
 
-Import the [six patch files](../artifacts/strata/Scoring) in Studio. They are separate from the 48 factory slots. The [scoring demo](../artifacts/strata/scoring-set.mp3) gives each patch about eight seconds in order.
+Import the [six patch files](../artifacts/strata/Scoring) in Studio or use the [VST3 presets](../artifacts/strata/VST3-Scoring) in a compatible host. They are separate from the 48 factory slots. The [scoring demo](../artifacts/strata/scoring-set.mp3) gives each patch about eight seconds in order.
 
 | Sound | Start | Try this in a cue |
 |---|---|---|
