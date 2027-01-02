@@ -75,7 +75,7 @@ The improvement persists at similar measured levels across 40 sounds. Since the 
 - GCC 14.2 on Linux x86-64 passed 12 native test suites in both portable Release and local CPU builds, 10 targeted suites under AddressSanitizer and UndefinedBehaviorSanitizer, and 11 Python tests. The standalone core verification and preset analysis also passed. The older prototype is only one layer of this product.
 - The 54 ten-second gestures agreed sample for sample with 257-frame reference blocks when rendered in blocks of 1, 64, 128, 511 and 1,024 frames at 44.1, 48 and 96 kHz. All 810 comparisons used the same binary. Comparing portable and locally optimized builds at 48 kHz, all 54 renders differed in samples but their total RMS levels agreed within 0.001 dB.
 - The Linux VST3 with the host parameter editor passed the SDK host comparison and all 537 extended validator checks. For the [six extra VST3 presets](../artifacts/strata/VST3-Scoring), the SDK host checked every parameter and matched the rendered samples to the original patches. Pedalboard loaded the files and reproduced the audio and saved preset data obtained by editing the controls directly. Some hosts can leave the original factory name or control display visible after importing a preset. Pedalboard rendered 48 distinct programs and exercised state and buffer changes at 32, 44.1, 48, 96 and 192 kHz. This pass did not validate Windows, macOS, Audio Unit or the optional graphical plug-in editor.
-- Headless Chromium ran Studio and the listening room over a private loopback server. Tests covered playback, editing, saved patches, WAV and MIDI, a mobile viewport, all 108 decoded previews, switching during playback, mono, repeat and review export. Direct local-file playback and physical MIDI hardware were not tested here.
+- Headless Chromium ran Studio and the listening room over a private loopback server. Studio recorded all 54 audition gestures, including the six imported files. Every resulting WAV decoded with audible signal on both channels. Tests also covered playback, editing, saved patches, WAV and MIDI, a mobile viewport, all 108 decoded previews, switching during playback, mono, repeat and review export. Direct local-file playback and physical MIDI hardware were not tested here.
 - [Between Tides](../artifacts/strata/between-tides.mp3) was printed at 48 kHz, 24-bit stereo. Its 13 stems summed exactly to the 3,340,860-frame master, with six markers and a start sample of 172,800,000. The WAV measured −25.82 LUFS and −8.73 dBTP. The DAWproject export contains printed tracks. Import in a commercial DAW still needs checking.
 
 ## Playback cost
@@ -90,11 +90,12 @@ All 54 sounds received repeated entrances, one to four simultaneous note-ons, pe
 
 | Rate | Frames | Seconds per sound | Blocks | Mean CPU budget used | CPU overruns | Late finishes |
 |---|---:|---:|---:|---:|---:|---:|
+| 48 kHz | 128 | 20 | 405,000 | 10.79% | 1,646 (0.41%) | 7,561 (1.87%) |
 | 48 kHz | 256 | 60 | 607,500 | 12.34% | 2,493 (0.41%) | 7,457 (1.23%) |
 | 48 kHz | 512 | 40 | 202,500 | 10.20% | 301 (0.15%) | 822 (0.41%) |
 | 96 kHz | 512 | 60 | 607,500 | 17.40% | 3,506 (0.58%) | 9,622 (1.58%) |
 
-The runs differ in length and machine load. Across 144 minutes, the harness found no nonfinite samples, peaks above full scale or tracked calls to C++ allocation operators during performance and rendering. At 48 kHz and 256 frames, Low Cloud, Airlock and Porcelain Ice had the most CPU overruns. At 96 kHz and 512 frames, Fall Line exceeded its budget on 508 of 11,250 blocks.
+The runs differ in length and machine load. Across 162 minutes and 1,822,500 blocks, the harness found no nonfinite samples, peaks above full scale or tracked calls to C++ allocation operators during performance and rendering. At 48 kHz and 256 frames, Low Cloud, Airlock and Porcelain Ice had the most CPU overruns. At 96 kHz and 512 frames, Fall Line exceeded its budget on 508 of 11,250 blocks.
 
 ### Playing many parts together
 

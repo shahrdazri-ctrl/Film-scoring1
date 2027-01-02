@@ -14,7 +14,7 @@ See the [audit](../../../../docs/strata-0.4.md) for interpretation and limitatio
 | [preview-levels.csv](preview-levels.csv) | Measurements of the MP3s embedded in the listening room. |
 | [listening-key.csv](listening-key.csv) | **Reveals the answers.** Integrated LUFS and true peak before and after matching each WAV, plus the applied gain. |
 | [between-tides.json](between-tides.json) | Channel list, peaks, timing, alignment and cue metadata from the MIDI renderer. |
-| [48 kHz, 256 frames](soak-48000-256-60.csv), [48 kHz, 512](soak-48000-512-40.csv) and [96 kHz, 512](soak-96000-512-60.csv) | One paced single-instrument run at each setting. Times in the filenames give seconds per sound. |
+| [48 kHz, 128 frames](soak-48000-128-20.csv), [48 kHz, 256 frames](soak-48000-256-60.csv), [48 kHz, 512](soak-48000-512-40.csv) and [96 kHz, 512](soak-96000-512-60.csv) | One paced single-instrument run at each setting. Times in the filenames give seconds per sound. |
 | [templates.csv](templates.csv) | Idle and active serial playback on both releases. Each row comes from one run of the benchmark. |
 | [core.json](core.json) | Standalone prototype verification, including stress levels before the Strata output guard. |
 
@@ -93,12 +93,18 @@ With Playwright for Node and Chromium installed, pass the browser binary in `CHR
 
 ```sh
 node tests/review_smoke.cjs build/listen/Listening-room.html
+mkdir -p build/browser
+cp artifacts/strata/Strata.html build/browser/
+node tests/studio_smoke.cjs build/browser --bank
 python3 tests/strata_host.py build/vst/VST3/Release/Strata.vst3 build/current/strata_catalog
 build/current/strata_bench 13 256 8 48000
+build/current/strata_soak 48000 128 20 --paced
 build/current/strata_soak 48000 256 60 --paced
 build/current/strata_soak 96000 512 60 --paced
 build/current/strata_soak 48000 512 40 --paced
 ```
+
+The optional `--bank` pass records the complete Studio audition of every factory program and each imported scoring patch. Chromium decodes the resulting WAVs at 48 kHz. The test checks for signal on both channels, the correct name and a duration over one second. It also runs the usual Studio interaction and export checks. These tests do not measure audio interface latency or establish glitch-free playback.
 
 The [paced test](../../../../tools/strata_soak.cpp) resets one instrument per sound, varies articulation and controllers at 120 BPM, changes between one and four notes every two seconds and leaves four seconds to decay. It reports per-sound peak, guard action and tracked C++ allocations. Timing is measured against frames divided by sample rate. `cpu_over` counts buffers whose thread CPU time exceeded that budget. `wall_over` counts slow calls, including preemption. `deadline_misses` counts finishes after the scheduled end of a buffer, including late wake-ups. A stall can affect multiple deadlines. This is a user-space simulation on a shared Linux machine. No physical audio driver or real-time priority was used.
 
