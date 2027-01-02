@@ -30,6 +30,16 @@ python3 examples/between_tides.py build/between-tides.mid
   --report build/prints/between-tides.json --stems build/prints/stems
 ```
 
+For the [six scoring sounds](../artifacts/strata/scoring-set.mid), assign one patch per channel in the order below. Without these assignments the file plays the default sound on every channel. The rendered [scoring demo](../artifacts/strata/scoring-set.mp3) includes 1.5 seconds for the final decay.
+
+```sh
+patches=artifacts/strata/Scoring
+./build/strata_bounce artifacts/strata/scoring-set.mid build/scoring.wav --tail 1.5 \
+  --channel "1=$patches/Close Felt.strata" --channel "2=$patches/Open Upright.strata" \
+  --channel "3=$patches/Muted Pulse.strata" --channel "4=$patches/Glass Chimes.strata" \
+  --channel "5=$patches/Soft Low Hit.strata" --channel "6=$patches/Bowed Soundboard.strata"
+```
+
 For a three-part score, export each part on a separate MIDI channel and include the tempo track. This example uses factory ID 0 on channel 1, Velvet Arc on 2 and a user patch on 3. The score starts one hour into the picture at 48 kHz. Change the paths and assignments to match your cue.
 
 ```sh

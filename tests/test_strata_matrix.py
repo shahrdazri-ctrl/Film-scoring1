@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from strata_matrix import RATES, VELOCITIES, jobs, read_rows, summarize
+from strata_matrix import RATES, VELOCITIES, compare_chords, jobs, read_rows, summarize
 
 
 class MatrixTests(unittest.TestCase):
@@ -28,6 +28,22 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(report["velocity_drops"], 1)
         self.assertEqual(report["max_step_v99_LU"], .25)
         self.assertEqual(report["median_span_LU"], 9.8)
+
+    def test_paired_chord_boundaries(self):
+        old = [dict(program=0, rate=48000, note=60 + i, velocity=99, take=0,
+                    wheel=110, reduction=2.1, momentary=-18.2) for i in range(4)]
+        new = [dict(r, momentary=v, reduction=2) for r, v in
+               zip(old, [-18.7001, -18.7, -17.7, -17.6999])]
+        report = {r["group"]: r for r in compare_chords(0, "Test", old, new)}
+        self.assertEqual(report["similar"]["events"], 2)
+        self.assertEqual(report["similar"]["previous_over_2dB"], 2)
+        self.assertEqual(report["similar"]["current_over_2dB"], 0)
+        self.assertEqual(report["louder"]["events"], 1)
+        self.assertEqual(report["quieter"]["events"], 1)
+        with self.assertRaises(ValueError):
+            list(compare_chords(0, "Test", old, new[::-1]))
+        with self.assertRaises(ValueError):
+            list(compare_chords(0, "Test", old, new[:-1]))
 
     def test_malformed_measurements(self):
         with tempfile.TemporaryDirectory() as tmp:

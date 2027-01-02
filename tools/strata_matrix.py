@@ -73,6 +73,25 @@ def summarize(suite, program, name, root, rows):
     return {k: round(v, 4) if isinstance(v, float) else v for k, v in result.items()}
 
 
+def compare_chords(program, name, previous, current):
+    """Stratify identical performances by their measured change in output level."""
+    groups = {"quieter": [], "similar": [], "louder": []}
+    fields = ("program", "rate", "note", "velocity", "take", "wheel")
+    for old, new in zip(previous, current, strict=True):
+        if any(old[k] != new[k] for k in fields):
+            raise ValueError(f"Chord events differ for {name}")
+        # The driver reports four decimal places. Keep both 0.5000 boundaries
+        # inclusive even when subtraction rounds just beyond them.
+        delta = round(new["momentary"] - old["momentary"], 4)
+        group = "similar" if abs(delta) <= .5 else ("quieter" if delta < 0 else "louder")
+        groups[group].append((delta, old["reduction"], new["reduction"]))
+    for group, entries in groups.items():
+        yield dict(sound=program + 1, name=name, group=group, events=len(entries),
+                   median_change_LU=round(median(r[0] for r in entries), 4) if entries else "",
+                   previous_over_2dB=sum(r[1] > 2 for r in entries),
+                   current_over_2dB=sum(r[2] > 2 for r in entries))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="Keep one directory per build")
@@ -80,7 +99,12 @@ def main():
     parser.add_argument("--scoring", type=Path, default=Path("artifacts/strata/Scoring"))
     parser.add_argument("--suite", choices=("keys", "chords", "takes"), default="keys")
     parser.add_argument("--rates", type=int, choices=RATES, nargs="+", help="Keyboard rates, default 48000")
+    parser.add_argument("--compare-to", type=Path, help="Previous chord results folder for a paired report")
     args = parser.parse_args()
+    if args.compare_to and args.suite != "chords":
+        parser.error("--compare-to needs --suite chords")
+    if args.compare_to and args.compare_to.resolve() == args.folder.resolve():
+        parser.error("Keep previous and current chord measurements in separate folders")
     if args.rates and (args.suite != "keys" or len(set(args.rates)) != len(args.rates)):
         parser.error("Choose distinct rates for the keys suite only")
     suite = args.suite
@@ -92,12 +116,15 @@ def main():
         if bank.exists() and bank.read_text(encoding="utf-8") != library:
             parser.error("Program list changed. Choose a fresh output folder")
         bank.write_text(library, encoding="utf-8")
-    sounds = list(csv.reader(bank.read_text(encoding="utf-8").splitlines(), delimiter="\t"))
+    listing = bank.read_text(encoding="utf-8")
+    if args.compare_to and (args.compare_to / "bank.tsv").read_text(encoding="utf-8") != listing:
+        parser.error("Cannot pair performances across different program lists")
+    sounds = list(csv.reader(listing.splitlines(), delimiter="\t"))
     if [int(row[0]) for row in sounds] != list(range(54)):
         raise ValueError("Expected programs 0 through 53 in bank.tsv")
-    report = []
+    report, comparison = [], []
     for program, (_, root, name) in enumerate(sounds):
-        all_rows = []
+        all_rows, previous = [], []
         for filename, keys, rate, take in jobs(suite, program, int(root), args.rates or [48000]):
             path = args.folder / filename
             if args.probe:
@@ -108,16 +135,22 @@ def main():
                 with path.open("w") as f:
                     subprocess.run([probe, *flags, *map(str, numbers), args.scoring], stdout=f, check=True)
             rows = read_rows(path, program, keys, rate, take, suite == "chords")
+            if args.compare_to:
+                previous.extend(read_rows(args.compare_to / filename, program, keys, rate, take, True))
             if suite == "keys":
                 report.append(summarize(suite, program, name, int(root), rows))
             else:
                 all_rows.extend(rows)
         if all_rows:
             report.append(summarize(suite, program, name, int(root), all_rows))
-    with (args.folder / (suite + ".csv")).open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=report[0], lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(report)
+            if previous:
+                comparison.extend(compare_chords(program, name, previous, all_rows))
+    for filename, data in [(suite, report), ("chord-comparison", comparison)]:
+        if data:
+            with (args.folder / (filename + ".csv")).open("w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=data[0], lineterminator="\n")
+                writer.writeheader()
+                writer.writerows(data)
     print(f"{suite} · {sum(row['events'] for row in report):,} events across {len(sounds)} sounds")
 
 

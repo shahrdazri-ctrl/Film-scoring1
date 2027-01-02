@@ -54,6 +54,16 @@ The reference is 0.3.0 at commit `abc7f0f`. The tables use the instrument output
 
 **Chords.** The test sends four simultaneous notes, keeping the patch’s own mono or legato policy, at seven roots, three velocities, three CC1 settings and two takes. The worst cases include Three Against Two, Relay Runner and Soft Low Hit. Leave space for transients when playing those loudly. The guard readings are the deepest attenuation during each event. They are not true peaks or average loudness.
 
+**Does playing more quietly explain the difference?** The median change in maximum momentary level across all chord pairs was −0.49 LU. To check the effect of level, we paired each performance by sound, pitch, velocity, take and CC1. The [per-sound comparison](../artifacts/strata/validation/0.4.0/chord-comparison.csv) groups those pairs by the change in measured output level. No gain adjustment was applied.
+
+| 0.4.0 relative to 0.3.0 | Matched events | Over 2 dB of guard reduction in 0.3.0 | In 0.4.0 |
+|---|---:|---:|---:|
+| More than 0.5 LU quieter | 3,388 | 489 | 92 |
+| Within 0.5 LU | 1,594 | 214 | 20 |
+| More than 0.5 LU louder | 1,822 | 475 | 31 |
+
+The improvement persists at similar measured levels across 40 sounds. Since the meter sits after the guard and the new voicings also changed tone and duration, this comparison cannot isolate the effect of output trim. Four sounds had more events above 2 dB of reduction overall. Bone Marimba rose from 3 to 15 of its 126 events. Ash Dialect and Pressure Lock rose from 0 to 2 each and Stone Organ from 0 to 1. Check the attack when bringing these forward in a mix.
+
 **Pedal.** Five piano-led sounds each received eight pedal depths on 88 keys at four velocities. The pedal was set before the note. Each comparison measures stereo energy 0.5–1.2 seconds after releasing a key held for 600 ms. The summary focuses on MIDI 21–85, below the undamped treble, for 260 comparisons per patch. The largest 63→64 jump on Close Felt fell from 25.00 dB to 0.031 dB. This test compares static depths. It does not measure mechanical pedal noise or the feel of a hardware pedal.
 
 **Repeated takes.** The test changes Take with a fresh instrument reset for each note. It covers 24 takes at six pitches and five velocities for each patch, or 38,880 events. Several 0.3.0 sounds produced identical levels across these takes. In 0.4.0 the largest within-note range was 4.24 LU on High Pass. The widest Stone Organ spread fell from 7.00 LU during development to 2.05 LU after the change to seating. That comparison is against an intermediate build. A live repeated phrase can differ further because earlier notes and rooms are still sounding.
@@ -62,11 +72,44 @@ The reference is 0.3.0 at commit `abc7f0f`. The tables use the instrument output
 
 ## Production checks
 
-- GCC 14.2 on Linux x86-64 passed 12 native test suites in both portable Release and local CPU builds, 10 targeted suites under AddressSanitizer and UndefinedBehaviorSanitizer, and 10 Python tests. The standalone core verification and preset analysis also passed. The older prototype is only one layer of this product.
+- GCC 14.2 on Linux x86-64 passed 12 native test suites in both portable Release and local CPU builds, 10 targeted suites under AddressSanitizer and UndefinedBehaviorSanitizer, and 11 Python tests. The standalone core verification and preset analysis also passed. The older prototype is only one layer of this product.
 - The 54 ten-second gestures agreed sample for sample with 257-frame reference blocks when rendered in blocks of 1, 64, 128, 511 and 1,024 frames at 44.1, 48 and 96 kHz. All 810 comparisons used the same binary. Comparing portable and locally optimized builds at 48 kHz, all 54 renders differed in samples but their total RMS levels agreed within 0.001 dB.
 - The Linux VST3 with the host parameter editor passed the SDK host comparison and all 537 extended validator checks. For the [six extra VST3 presets](../artifacts/strata/VST3-Scoring), the SDK host checked every parameter and matched the rendered samples to the original patches. Pedalboard loaded the files and reproduced the audio and saved preset data obtained by editing the controls directly. Some hosts can leave the original factory name or control display visible after importing a preset. Pedalboard rendered 48 distinct programs and exercised state and buffer changes at 32, 44.1, 48, 96 and 192 kHz. This pass did not validate Windows, macOS, Audio Unit or the optional graphical plug-in editor.
 - Headless Chromium ran Studio and the listening room over a private loopback server. Tests covered playback, editing, saved patches, WAV and MIDI, a mobile viewport, all 108 decoded previews, switching during playback, mono, repeat and review export. Direct local-file playback and physical MIDI hardware were not tested here.
 - [Between Tides](../artifacts/strata/between-tides.mp3) was printed at 48 kHz, 24-bit stereo. Its 13 stems summed exactly to the 3,340,860-frame master, with six markers and a start sample of 172,800,000. The WAV measured −25.82 LUFS and −8.73 dBTP. The DAWproject export contains printed tracks. Import in a commercial DAW still needs checking.
+
+## Playback cost
+
+Start at **48 kHz and 512 frames** if the playing latency is acceptable. For an exposed live line, freeze heavy background layers first. When synchronizing to picture, check the audio interface and host compensation as well as the instrument’s 2 ms lookahead. A larger buffer alone cannot rescue a session whose average processing time already exceeds the time available.
+
+These are simulations on a shared Linux x86-64 VM with an AMD EPYC 9V74 CPU and a four-CPU quota, using GCC 14.2 Release with local CPU optimizations. Both drivers render on **one thread**. The tests use no physical interface or real-time priority. A host can distribute independent tracks across cores. Plug-in wrappers, effects, other tracks and a different CPU can all change the result.
+
+### Playing one sound at a time
+
+All 54 sounds received repeated entrances, one to four simultaneous note-ons, pedal changes and continuous controller rides at 120 BPM. Each test resets the instrument before the next sound. A CPU overrun means the calling thread consumed more than one buffer’s time. Late finishes include the scheduling delay before a call even starts. A stall can affect several deadlines.
+
+| Rate | Frames | Seconds per sound | Blocks | Mean CPU budget used | CPU overruns | Late finishes |
+|---|---:|---:|---:|---:|---:|---:|
+| 48 kHz | 256 | 60 | 607,500 | 12.34% | 2,493 (0.41%) | 7,457 (1.23%) |
+| 48 kHz | 512 | 40 | 202,500 | 10.20% | 301 (0.15%) | 822 (0.41%) |
+| 96 kHz | 512 | 60 | 607,500 | 17.40% | 3,506 (0.58%) | 9,622 (1.58%) |
+
+The runs differ in length and machine load. Across 144 minutes, the harness found no nonfinite samples, peaks above full scale or tracked calls to C++ allocation operators during performance and rendering. At 48 kHz and 256 frames, Low Cloud, Airlock and Porcelain Ice had the most CPU overruns. At 96 kHz and 512 frames, Fall Line exceeded its budget on 508 of 11,250 blocks.
+
+### Playing many parts together
+
+For each [serial template](../artifacts/strata/validation/0.4.0/templates.csv), the same driver ran against both releases. Each active run starts with a simultaneous entrance, then staggers further strikes. The table shows medians across three eight-second runs per version. The final column counts blocks that took longer than the budget on the rendering thread.
+
+| Active parts | Rate | Frames | 0.3.0 mean CPU | 0.4.0 mean CPU | 0.4.0 overruns |
+|---:|---|---:|---:|---:|---:|
+| 1 | 48 kHz | 256 | 2.2% | 2.9% | 0 / 1,500 |
+| 13 | 48 kHz | 256 | 48.2% | 82.1% | 202 / 1,500 |
+| 13 | 48 kHz | 512 | 50.3% | 74.9% | 60 / 750 |
+| 20 | 48 kHz | 256 | 92.8% | 121.3% | 1,095 / 1,500 |
+| 20 | 48 kHz | 512 | 82.1% | 126.8% | 599 / 750 |
+| 13 | 96 kHz | 512 | 108.3% | 138.9% | 1,433 / 1,500 |
+
+A separate **three-minute** run at 48 kHz and 512 frames with 13 parts used 50.3% of the budget on 0.3.0 and 73.2% on 0.4.0. CPU overruns increased from 204 to 730 out of 16,875 blocks. The 99th percentile rose from 11.45 to 14.36 ms against a 10.67 ms budget. The mean hides the cost of bursts. The next performance pass should profile simultaneous attacks and overlapping releases separately, then repeat the test on a scoring workstation before recommending a live instance count.
 
 ## What to test with composers
 
